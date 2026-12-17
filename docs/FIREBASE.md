@@ -412,6 +412,9 @@ Reglas de la sala:
 - El invitado puede entrar una sola vez y liberar su lado en la sala de espera;
   el anfitrión puede borrar la sala entera. Si alguien abandona durante la carrera,
   la sala pasa a `finished` con el ganador correspondiente.
+- Solo el anfitrión necesita tener desbloqueado el mapa de la sala. El invitado
+  puede unirse sin poseerlo y juega con el escenario y la semilla del anfitrión;
+  al terminar no se le desbloquea el mapa en su colección.
 
 ---
 

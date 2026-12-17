@@ -487,11 +487,28 @@ window.ENTS = (function () {
     const botY = pipe.gap + pipe.gapHalf;
     const botH = H - groundH - botY;
 
-    ctx.fillStyle = col;
-    // superior
-    ctx.fillRect(pipe.x, 0, pw, topH);
-    // inferior
-    ctx.fillRect(pipe.x, botY, pw, botH);
+    const paintBody = (x, y, w, h) => {
+      const g = ctx.createLinearGradient(x, 0, x + w, 0);
+      g.addColorStop(0, 'rgba(0,0,0,0.18)');
+      g.addColorStop(0.18, col);
+      g.addColorStop(0.45, lighten(col, 24));
+      g.addColorStop(0.72, col);
+      g.addColorStop(1, 'rgba(0,0,0,0.22)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x, y, w, h);
+      // brillo suave
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      ctx.fillRect(x + w * 0.16, y, w * 0.14, h);
+      ctx.fillStyle = 'rgba(255,255,255,0.07)';
+      ctx.fillRect(x + w * 0.58, y, w * 0.08, h);
+      // sombra interior
+      ctx.fillStyle = 'rgba(0,0,0,0.10)';
+      ctx.fillRect(x + w - 7, y, 7, h);
+    };
+
+    // superior / inferior
+    paintBody(pipe.x, 0, pw, topH);
+    paintBody(pipe.x, botY, pw, botH);
 
     // franjas diagonales de advertencia
     ctx.save();
@@ -499,38 +516,43 @@ window.ENTS = (function () {
     ctx.rect(pipe.x, 0, pw, topH);
     ctx.rect(pipe.x, botY, pw, botH);
     ctx.clip();
-    ctx.strokeStyle = 'rgba(0,0,0,0.14)';
-    ctx.lineWidth = 20;
+    ctx.strokeStyle = 'rgba(0,0,0,0.10)';
+    ctx.lineWidth = 18;
     ctx.beginPath();
-    for (let x = pipe.x - 60; x < pipe.x + pw + 60; x += 36) {
+    for (let x = pipe.x - 80; x < pipe.x + pw + 80; x += 38) {
       ctx.moveTo(x, 0); ctx.lineTo(x - 140, H);
     }
     ctx.stroke();
     ctx.restore();
 
-    // contorno oscuro fino
-    ctx.strokeStyle = HC ? 'rgba(0,0,0,0.5)' : 'rgba(0,0,0,0.28)';
-    ctx.lineWidth = HC ? 5 : 3;
-    ctx.strokeRect(pipe.x, 0, pw, topH);
-    ctx.strokeRect(pipe.x, botY, pw, botH);
-
-    // brillo vertical
-    ctx.fillStyle = 'rgba(255,255,255,0.2)';
-    ctx.fillRect(pipe.x + pw * 0.12, 0, pw * 0.16, topH);
-    ctx.fillRect(pipe.x + pw * 0.12, botY, pw * 0.16, botH);
+    // contorno
+    ctx.strokeStyle = HC ? 'rgba(0,0,0,0.55)' : 'rgba(0,0,0,0.24)';
+    ctx.lineWidth = HC ? 4.5 : 2.5;
+    ctx.strokeRect(pipe.x + 0.5, 0.5, pw - 1, Math.max(0, topH - 1));
+    ctx.strokeRect(pipe.x + 0.5, botY + 0.5, pw - 1, Math.max(0, botH - 1));
 
     // borde / cap remarcado
-    const cap = 28;
-    ctx.fillStyle = rim;
-    ctx.fillRect(pipe.x - 4, pipe.gap - pipe.gapHalf - cap, pw + 8, cap);
-    ctx.fillRect(pipe.x - 4, pipe.gap + pipe.gapHalf, pw + 8, cap);
-    ctx.fillStyle = 'rgba(255,255,255,0.22)';
-    ctx.fillRect(pipe.x + pw * 0.12, pipe.gap - pipe.gapHalf - cap, pw * 0.16, cap);
-    ctx.fillRect(pipe.x + pw * 0.12, pipe.gap + pipe.gapHalf, pw * 0.16, cap);
-    ctx.strokeStyle = HC ? 'rgba(0,0,0,0.55)' : 'rgba(0,0,0,0.3)';
-    ctx.lineWidth = HC ? 4.5 : 2.5;
-    ctx.strokeRect(pipe.x - 4, pipe.gap - pipe.gapHalf - cap, pw + 8, cap);
-    ctx.strokeRect(pipe.x - 4, pipe.gap + pipe.gapHalf, pw + 8, cap);
+    const cap = 30;
+    const drawCap = (x, y) => {
+      const cg = ctx.createLinearGradient(x, y, x, y + cap);
+      cg.addColorStop(0, lighten(rim, 18));
+      cg.addColorStop(0.5, rim);
+      cg.addColorStop(1, 'rgba(0,0,0,0.18)');
+      ctx.fillStyle = cg;
+      ctx.fillRect(x, y, pw + 10, cap);
+      ctx.fillStyle = 'rgba(255,255,255,0.20)';
+      ctx.fillRect(x + 6, y + 4, pw * 0.22, 4);
+      ctx.strokeStyle = HC ? 'rgba(0,0,0,0.58)' : 'rgba(0,0,0,0.30)';
+      ctx.lineWidth = HC ? 4 : 2.2;
+      ctx.strokeRect(x + 0.5, y + 0.5, pw + 9, cap - 1);
+    };
+    drawCap(pipe.x - 5, pipe.gap - pipe.gapHalf - cap);
+    drawCap(pipe.x - 5, pipe.gap + pipe.gapHalf);
+
+    // boca del tubo (acabado interior hacia el hueco)
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    ctx.fillRect(pipe.x - 2, pipe.gap - pipe.gapHalf - 4, pw + 4, 4);
+    ctx.fillRect(pipe.x - 2, pipe.gap + pipe.gapHalf, pw + 4, 4);
   }
 
   /* ============ ENEMIGOS (diablillos / murciélagos) ============ */

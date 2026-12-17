@@ -390,9 +390,14 @@ function makeClient(ws) {
     await evalJs("SAVE.setToolMode('legend','auto')");
     const relicBefore = await evalJs("({n:SAVE.itemCount('legend'), dur:SAVE.toolDur('legend')})");
     await evalJs("G.startPlay('free')");
+    await sleep(200);
+    const relicPreflight = await evalJs("({n:SAVE.itemCount('legend'), dur:SAVE.toolDur('legend'), on:G.__test.getRt().legend, waiting:G.waitingFly&&G.waitingFly()})");
+    ok(relicPreflight.waiting === true, 'la partida espera el primer aleteo antes de empezar');
+    ok(relicPreflight.on !== true && relicPreflight.dur === relicBefore.dur, 'la Reliquia no se activa ni se desgasta antes de volar', relicPreflight.dur + ' → ' + relicBefore.dur);
+    await evalJs("G.flap()");
     await sleep(900);
     const relicAfter = await evalJs("({n:SAVE.itemCount('legend'), dur:SAVE.toolDur('legend'), on:G.__test.getRt().legend})");
-    ok(relicAfter.on === true, 'la Reliquia activa su efecto en una partida real');
+    ok(relicAfter.on === true, 'la Reliquia activa su efecto en el primer aleteo real');
     ok(relicAfter.n === relicBefore.n, 'la Reliquia no consume stock al usarse', relicBefore.n + ' → ' + relicAfter.n);
     ok(relicAfter.dur < relicBefore.dur, 'la Reliquia se desgasta de verdad', relicBefore.dur + ' → ' + relicAfter.dur);
     await evalJs("G.goMenu()");

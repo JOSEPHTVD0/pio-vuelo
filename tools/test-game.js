@@ -957,6 +957,7 @@ section('17. HERRAMIENTAS EN VUELO: consumo automático y manual');
   ok(SAVE.toolUsable('magnet'), 'el imán reparado vuelve a ser usable');
   G.startPlay('free');
   ok(G.getState() === 'play', 'la partida está activa para usar la bolsa');
+  G.flap(); // empezar a volar (las habilidades manuales se usan en pleno vuelo)
   const manualStock = SAVE.itemCount('magnet');
   const manualDur = SAVE.toolDur('magnet');
   const manualUses = SAVE.get().stats.manualUses || 0;
@@ -976,6 +977,31 @@ section('17. HERRAMIENTAS EN VUELO: consumo automático y manual');
   SAVE.get().items.slow = 0; SAVE.save();
   T.useBagTool('slow');
   ok(SAVE.itemCount('slow') === 0, 'sin stock la bolsa no hace nada');
+
+  // Las herramientas automáticas se activan en el primer aleteo real, no al preparar.
+  SAVE.reset(); SAVE.load(); SAVE.addCoins(20000);
+  SAVE.buyTool('tool-slow');
+  SAVE.setToolMode('slow', 'auto');
+  const slowStock2 = SAVE.itemCount('slow');
+  G.startPlay('free');
+  ok(G.getState() === 'play', 'partida lista para comprobar activación diferida');
+  ok(SAVE.itemCount('slow') === slowStock2, 'antes del primer aleteo no se consume herramienta automática');
+  ok((T.getEff().slow || 0) <= T.getT(), 'antes del primer aleteo el efecto automático no está activo');
+  G.flap();
+  ok(SAVE.itemCount('slow') === slowStock2 - 1, 'al primer aleteo se consume la herramienta automática');
+  ok((T.getEff().slow || 0) > T.getT(), 'al primer aleteo se activa el efecto automático');
+
+  // Las herramientas manuales no se pueden usar antes de empezar a volar.
+  SAVE.reset(); SAVE.load(); SAVE.addCoins(20000);
+  SAVE.buyTool('tool-magnet');
+  SAVE.setToolMode('magnet', 'manual');
+  G.startPlay('free');
+  const mStock = SAVE.itemCount('magnet');
+  T.useBagTool('magnet'); // antes de volar
+  ok(SAVE.itemCount('magnet') === mStock, 'antes del primer aleteo no se puede usar herramienta manual');
+  G.flap();
+  T.useBagTool('magnet');
+  ok(SAVE.itemCount('magnet') === mStock - 1, 'tras el primer aleteo sí se puede usar herramienta manual');
 }
 
 /* ---------------- 18. Copia de seguridad y control ---------------- */
@@ -1252,20 +1278,25 @@ section('23. RELIQUIA DEL PASE: permanente, desgaste y reparación');
   ok(legend && legend.permanent === true, 'la Reliquia está marcada como permanente');
   ok(SAVE.itemCount('legend') === 1, 'la Reliquia llega como una unidad permanente');
 
-  // Uso automático: no consume stock, pero sí se desgasta.
+  // Uso automático: no consume stock, pero sí se desgasta. La activación
+  // ocurre en el primer aleteo real (no antes de empezar a volar).
   SAVE.setToolMode('legend', 'auto');
   G.setMode('free');
   G.resize();
   const durBefore = SAVE.toolDur('legend');
   G.startPlay('free');
-  ok(T.getRt().legend === true, 'el uso automático activa el efecto de la Reliquia');
+  ok(T.getRt().legend !== true, 'antes del primer aleteo la Reliquia automática aún no se activa');
+  ok(SAVE.toolDur('legend') === durBefore, 'antes del primer aleteo la Reliquia no se desgasta');
+  G.flap();
+  ok(T.getRt().legend === true, 'al primer aleteo se activa el efecto de la Reliquia');
   ok(SAVE.itemCount('legend') === 1, 'el uso automático no gasta la Reliquia');
-  ok(SAVE.toolDur('legend') < durBefore, 'el uso automático desgasta la Reliquia',
+  ok(SAVE.toolDur('legend') < durBefore, 'al activarse se desgasta la Reliquia',
     SAVE.toolDur('legend') + ' < ' + durBefore);
 
   // Uso manual: tampoco consume stock.
   SAVE.setToolMode('legend', 'manual');
   G.startPlay('free');
+  G.flap(); // empezar a volar
   const durMid = SAVE.toolDur('legend');
   G.useBagTool('legend');
   ok(SAVE.itemCount('legend') === 1, 'el uso manual no gasta la Reliquia');

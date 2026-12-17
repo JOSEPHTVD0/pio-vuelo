@@ -198,8 +198,15 @@ window.UI = (function () {
 
   function refreshHome() {
     const s = SAVE.get();
+    const best = (s.stats && s.stats.best) || 0;
+    const flights = (s.stats && s.stats.flights) || 0;
+    const streak = (SAVE.dailyInfo ? (SAVE.dailyInfo().streak || 0) : (s.dailyStreak || 0));
     $('homeCoins').textContent = s.coins;
-    $('homeBest').textContent = s.stats.best;
+    $('homeBest').textContent = best;
+    const hb = document.getElementById('homeBestHero'); if (hb) hb.textContent = best;
+    const hf = document.getElementById('homeFlightsHero'); if (hf) hf.textContent = flights;
+    const hs = document.getElementById('homeStreakHero'); if (hs) hs.textContent = streak;
+    const ps = document.getElementById('btnPlaySub'); if (ps) ps.textContent = best ? ('Récord: ' + best + ' pts · Nivel ' + s.level) : 'Elige un modo y supera tu récord.';
     $('homeLevel').textContent = 'Nv. ' + s.level;
     const cur = SAVE.xpFor(s.level);
     $('homeXp').style.width = Math.min(100, Math.round(s.xp / cur * 100)) + '%';
@@ -787,7 +794,7 @@ window.UI = (function () {
     const create = document.createElement('div');
     create.className = 'prog-card';
     create.innerHTML = '<h3>➕ CREAR SALA</h3>' +
-      '<div class="set-note">Solo aparecen los mapas que tienes desbloqueados. Los dos jugadores deben tener el mismo mapa para entrar.</div>';
+      '<div class="set-note">Solo aparecen los mapas que tienes desbloqueados. El invitado puede entrar aunque no tenga ese mapa: jugará en el escenario del anfitrión.</div>';
     const ruleSel = mpSelect(create, 'Regla de victoria', 'mpWinBy',
       [['survival', 'Supervivencia · gana el último vivo'],
        ['goal', 'Meta · cruza primero'],
@@ -906,7 +913,7 @@ window.UI = (function () {
       '<div class="stat-row"><span>Victoria</span><b>' + winTxt + '</b></div>' +
       '<div class="stat-row"><span>Meta</span><b>' + (cfg.mode === 'goal' && cfg.pipes > 0 ? cfg.pipes + ' tubos' : 'Sin meta') + '</b></div>' +
       '<div class="stat-row"><span>Tiempo</span><b>' + (cfg.time > 0 ? cfg.time + ' s' : 'Sin límite') + '</b></div>' +
-      '<div class="stat-row"><span>Mapa</span><b>' + esc(mapName) + (SAVE.owns(SAVE.get().mapsOwned, cfg.map) ? '' : ' ⚠️') + '</b></div>' +
+      '<div class="stat-row"><span>Mapa</span><b>' + esc(mapName) + (SAVE.owns(SAVE.get().mapsOwned, cfg.map) ? '' : ' · mapa del anfitrión') + '</b></div>' +
       '<div class="stat-row"><span>Dificultad</span><b>' + esc(diffName) + '</b></div>' +
       '<div class="stat-row"><span>Herramientas</span><b>' + (cfg.tools ? 'Sí' : 'No') + '</b></div>' +
       '<div class="stat-row"><span>Enemigos</span><b>' + (cfg.enemies ? 'Sí' : 'No') + '</b></div>' +

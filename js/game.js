@@ -50,6 +50,7 @@ window.G = (function () {
   let combo = 0;
   let readyTap = false;
   let airborne = false;
+  let pendingAutoTools = false; // diferir habilidades automáticas hasta el primer aleteo real
 
   let diff = null;
   let mapCfgCur = { speedMul: 1, gravMul: 1, gapMul: 1, spawnMul: 1, coinMul: 1, wind: false }; // mecánicas del mapa activo
@@ -215,19 +216,19 @@ window.G = (function () {
 
 function difficultyFor(sc, diffc) {
     const d = diffc || diff || DAT.getDiff(SAVE.get().set.diff);
-    // Suavizado: crece más lento, tope más bajo
-    // Las tuberías alcanzan su nivel de dificultad máximo en el nivel 50 y ahí se quedan
+    // Suavizado: crece más lento, tope más bajo y conserva margen jugable.
+    // Las tuberías alcanzan su nivel de dificultad máximo en el nivel 50 y ahí se quedan.
     const scTubo = Math.min(sc, (TUBO_MAX_LEVEL - 1) * LEVEL_STEP);
     const mcfg = mapCfgCur || {};
-    const speed = (150 + scTubo * 6.2) * d.speedMul * (mcfg.speedMul || 1);
-    const gapMin = Math.max(108 * d.gapMul, 118 - scTubo * 0.75) * (mcfg.gapMul || 1);
-    const gapVar = (H * 0.45 * d.gapMul - scTubo * 2.2) * (mcfg.gapMul || 1);
+    const speed = (145 + scTubo * 5.6) * d.speedMul * (mcfg.speedMul || 1);
+    const gapMin = Math.max(116 * d.gapMul, 126 - scTubo * 0.62) * (mcfg.gapMul || 1);
+    const gapVar = (H * 0.47 * d.gapMul - scTubo * 1.9) * (mcfg.gapMul || 1);
     const gap = Math.max(gapMin, gapVar);
     return {
-      speed: Math.min(speed, 370 * d.speedMul * (mcfg.speedMul || 1)),
+      speed: Math.min(speed, 340 * d.speedMul * (mcfg.speedMul || 1)),
       gap: gap,
-      spawnEvery: Math.max(180, ip.width * 4.1) * d.spawnMul * (mcfg.spawnMul || 1) - Math.min(scTubo * 1.0, 100),
-      enemyEvery: Math.max(1050, 1900 - sc * 32) * d.spawnMul * (mcfg.spawnMul || 1),
+      spawnEvery: Math.max(195, ip.width * 4.25) * d.spawnMul * (mcfg.spawnMul || 1) - Math.min(scTubo * 0.85, 88),
+      enemyEvery: Math.max(1150, 1980 - sc * 28) * d.spawnMul * (mcfg.spawnMul || 1),
       powerEvery: Math.max(1400, 3000 - sc * 15),
       megaEvery: Math.max(300, 430 - sc * 3),
       chainEvery: Math.max(900, 2200 - sc * 9),
@@ -270,7 +271,7 @@ function difficultyFor(sc, diffc) {
     rt.slow = false; rt.magnet = false; rt.coins = false; rt.boost = false; rt.luck = false; rt.score = false; rt.sprint = false; rt.hype = false; rt.oasis = false; rt.doble = false; rt.titan = false; rt.fenix = false; rt.para = false; rt.zoom = false; rt.mirilla = false; rt.amuleto = false; rt.rescate = false; rt.ticket = false; rt.radar = false; rt.bala = false; rt.flot = false; rt.legend = false;
     oasisLast = 0;
     clearedFlag = false;
-    readyTap = true; airborne = false;
+    readyTap = true; airborne = false; pendingAutoTools = false;
     replayTaps = []; replayIdx = 0; hitHappened = false;
     lastCy = null; lastPipeX = -1;
     wind.on = false; windZoneLast = 0; giantsMade = 0; nextWindPts = 150;
@@ -353,16 +354,18 @@ function difficultyFor(sc, diffc) {
     const low = (lastCy === null) ? lo : Math.max(lo, lastCy - maxStep);
     const high = (lastCy === null) ? hi : Math.min(hi, lastCy + maxStep);
     const cy = (low < high) ? low + rng() * (high - low) : clamp((H - groundH) / 2, lo, hi);
-    const mv = !big && rng() < 0.2 ? { ph: rng() * Math.PI * 2, amp: Math.min(gap * 0.42, 64), spd: 0.9 + rng() * 1.2, base: cy } : null;
+    // Movimiento suave y acotado: nunca roba espacio de reacción al hueco.
+    const mvAmpMax = Math.max(18, Math.min(gap * 0.28, 48));
+    const mv = !big && rng() < 0.18 ? { ph: rng() * Math.PI * 2, amp: Math.min(mvAmpMax, 48), spd: 0.75 + rng() * 0.9, base: cy } : null;
     pipes.push({ x: x, w: w, gap: cy, gapHalf, passed: false, big, mv });
     giantsMade++;
     lastCy = cy;
     lastPipeX = x;
     // Tubería doble: dos huecos APARTE (sin solapar cuerpos) y con hueco amplio
-    if (!big && rng() < 0.14 && lo < hi) {
-      const sep = Math.max(90, ip.width * 1.05);
-      const offMax = clamp(sep * 0.6, 40, 95);
-      const off = (rng() < 0.5 ? 1 : -1) * (18 + rng() * (offMax - 18));
+    if (!big && rng() < 0.12 && lo < hi) {
+      const sep = Math.max(96, ip.width * 1.1);
+      const offMax = clamp(sep * 0.45, 28, 72);
+      const off = (rng() < 0.5 ? 1 : -1) * (14 + rng() * Math.max(8, offMax - 14));
       const cy2 = clamp(cy + off, lo, hi);
       const w2 = ip.width;
       const x2 = safePipeX(x + w + sep, w2, MIN_PIPE_PAD);
@@ -804,6 +807,7 @@ function difficultyFor(sc, diffc) {
         // En el Replay la fase de "listo" se salta: los aleteos grabados (incluido el primero) se reproducen al instante
         readyTap = false; airborne = true;
         UI.showStartHint(false);
+        activatePendingAutoTools();
       } else {
         // Antes del primer toque el mundo está congelado (solo aleteo + obstáculos visibles parados)
         BG.update(dt, 18);
@@ -1108,11 +1112,24 @@ function difficultyFor(sc, diffc) {
     updateHUD();
   }
 
+  function activatePendingAutoTools() {
+    if (!pendingAutoTools) return;
+    pendingAutoTools = false;
+    consumeTools();
+  }
+
   function flap() {
     if (paused || resumeLeft > 0 || state !== 'play' || replayMode) return; // en el Replay los aleteos los pone la grabación
     SND.unlock();
     SND.sfx.flap();
-    if (readyTap) { readyTap = false; airborne = true; UI.showStartHint(false); }
+    if (readyTap) {
+      readyTap = false;
+      airborne = true;
+      UI.showStartHint(false);
+      // El primer aleteo marca el inicio real del vuelo: aquí se activan las
+      // habilidades automáticas para que su duración y efectos no se gasten antes.
+      activatePendingAutoTools();
+    }
     flapPhys(bird);
     if (!replayMode && replayTaps.length < 5000) replayTaps.push(Math.round(runSeconds * 1000));
     if (SAVE.get().set.vib && navigator.vibrate) { try { navigator.vibrate(16); } catch (e) { } }
@@ -1810,7 +1827,10 @@ function difficultyFor(sc, diffc) {
     newRun();
     state = 'play';
     if (window.RADAR) RADAR.setActive(true);
-    if (mode !== 'replay' && !(mode === 'pvp' && pvp && !pvp.cfg.tools)) consumeTools();
+    // Las habilidades automáticas se arman al preparar la partida, pero sus
+    // efectos (tiempo, puntos, invulnerabilidad…) se activan en el primer
+    // aleteo real para que no se consuman antes de empezar a volar.
+    pendingAutoTools = (mode !== 'replay' && !(mode === 'pvp' && pvp && !pvp.cfg.tools));
     if (mode === 'pvp' && pvp) { pvp.reportT = 0; pvpReport(true); }
     if (state !== 'play') { SND.startMusic(); return; }
     if (replayMode) startReplayExport();
@@ -2182,6 +2202,10 @@ function difficultyFor(sc, diffc) {
   // Activa la herramienta indicada a mitad de vuelo (botón de la barra HUD)
   function useBagTool(key) {
     if (state !== 'play' || paused || replayMode) return;
+    if (readyTap) {
+      UI.toast('Empieza a volar para usar habilidades', 'info');
+      return;
+    }
     if (mode === 'pvp' && pvp && !pvp.cfg.tools) {
       UI.toast('Las herramientas están desactivadas en esta sala', 'info');
       return;

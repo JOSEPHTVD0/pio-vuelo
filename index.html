@@ -99,32 +99,46 @@ const adBreak = adConfig = function (o) { adsbygoogle.push(o); };
         <span class="ico" id="homeSoundIco">&#128266;</span>
       </button>
     </div>
-    <div class="home-title">
-      <h1>P&#237;o <span>Vuelo</span></h1>
+    <div class="home-hero">
+      <div class="home-title">
+        <p class="home-kicker">ARCADE • AVENTURA • RÉCORDS</p>
+        <h1>P&#237;o <span>Vuelo</span></h1>
+        <p class="home-tagline">Esquiva, mejora tu ave y rompe tu mejor marca.</p>
+      </div>
       <canvas id="homeBird" width="360" height="240" aria-hidden="true"></canvas>
+      <div class="home-hero-stats">
+        <div class="hstat"><span class="hstat-k">RÉCORD</span><b id="homeBestHero">0</b></div>
+        <div class="hstat"><span class="hstat-k">VUELOS</span><b id="homeFlightsHero">0</b></div>
+        <div class="hstat"><span class="hstat-k">RACHA</span><b id="homeStreakHero">0</b></div>
+      </div>
     </div>
     <div class="home-body">
       <div id="homeNotice" class="home-notice hidden" aria-live="polite"></div>
 
       <section class="home-tutorial hidden" id="homeTutorial">
-        <div class="tut-head"><span class="tut-ico">🐤</span><b>Bienvenido a Pío Vuelo</b></div>
+        <div class="tut-head"><span class="tut-ico">&#128640;</span><b>Bienvenido a P&#237;o Vuelo</b></div>
         <ol class="tut-steps">
           <li>Toca la pantalla o pulsa <kbd>Espacio</kbd> para aletear.</li>
-          <li>Esquiva los tubos y recoge monedas 🪙.</li>
-          <li>Gasta en la tienda: aves, estelas, mapas y herramientas 🛠.</li>
+          <li>Esquiva los tubos y recoge monedas &#129689;.</li>
+          <li>Usa habilidades en pleno vuelo y mejora tu marca en cada modo.</li>
         </ol>
         <div class="tut-actions">
-          <button class="btn btn-small" id="btnTutorialGuide">Ver guía</button>
+          <button class="btn btn-small" id="btnTutorialGuide">Ver gu&#237;a</button>
           <button class="btn btn-small btn-play" id="btnTutorialDone">Entendido</button>
         </div>
       </section>
 
       <section class="hm-sec hm-play">
-        <h2 class="hm-sec-title">&#9992;&#65039; VUELA</h2>
-        <button class="btn btn-play" id="btnPlay">JUGAR</button>
-        <div class="hm-sec-sub" id="btnPlaySub"></div>
+        <div class="hm-play-head">
+          <div>
+            <h2 class="hm-sec-title">&#9992;&#65039; LISTO PARA VOLAR</h2>
+            <div class="hm-sec-sub" id="btnPlaySub">Elige un modo y supera tu récord.</div>
+          </div>
+          <div class="hm-play-pill" id="homeVersionPill">v3.5.3</div>
+        </div>
+        <button class="btn btn-play" id="btnPlay"><span class="btn-play-ico">&#9654;</span><span>JUGAR</span></button>
         <button class="home-continue" id="btnContinue">
-          <span class="bc-ico">&#9654;</span>
+          <span class="bc-ico">&#127939;</span>
           <span class="bc-txt">
             <span class="bc-title">Continuar</span>
             <span class="bc-sub">Tu primer vuelo te espera</span>
@@ -237,7 +251,7 @@ const adBreak = adConfig = function (o) { adsbygoogle.push(o); };
       <button class="btn" data-nav="settings">&#9881; Ajustes</button>
       <button class="btn" data-nav="records">&#127942; Récords</button>
       <button class="btn btn-danger" id="btnExit">&#8962; Salir</button>
-      <div class="panel-note">P&#237;o Vuelo v3.5.2 · Temporada 2026 🌍</div>
+      <div class="panel-note">P&#237;o Vuelo v3.5.3 · Temporada 2026 🌍</div>
     </div>
   </div>
 

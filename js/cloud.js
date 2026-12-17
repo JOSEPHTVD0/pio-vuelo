@@ -1552,8 +1552,8 @@ window.CLOUD = (function () {
     const snap = await M.rtdbMod.get(ref);
     if (!snap.exists()) throw new Error('Sala no encontrada, completa o ya terminada');
     const cur = snap.val();
-    const roomCfg = duelConfig(cur.config);
-    if (!ownsLocalMap(roomCfg.map)) throw new Error('Esta sala usa un mapa que no tienes desbloqueado');
+    // El invitado juega en el mapa que eligió el anfitrión aunque no lo tenga
+    // desbloqueado: la sala manda y no se le corta la partida por coleccionismo.
     if (cur.host && cur.host.uid === state.uid) return cur;   // reconexión del anfitrión
     if (cur.guest && cur.guest.uid === state.uid) return cur; // reconexión del invitado
     if (cur.guest && cur.guest.uid) throw new Error('La sala ya está completa');

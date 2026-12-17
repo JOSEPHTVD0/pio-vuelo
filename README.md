@@ -1,4 +1,4 @@
-# Pío Vuelo 3.5.2
+# Pío Vuelo 3.5.3
 
 Juego arcade de un pájaro que vuela entre tubos, con monedas, power-ups, tienda, misiones, récords y progresión. Funciona como aplicación web instalable (PWA) y también como APK Android mediante WebView.
 
@@ -64,6 +64,14 @@ completa está en [`docs/FIREBASE.md`](docs/FIREBASE.md).
 - Sonido, efectos visuales y vibración opcional.
 - PWA con caché offline mediante service worker.
 
+## Novedades de la versión 3.5.3
+
+- **Habilidades/skills corregidas:** las habilidades automáticas ya no se activan antes de empezar a volar; se aplican en el primer aleteo real (inicio del vuelo). Las manuales solo se pueden usar en pleno vuelo.
+- **Inicio rediseñado:** pantalla principal más moderna y clara, con hero, métricas visibles (récord, vuelos, racha) y CTA de juego reorganizado, manteniendo accesos y funciones existentes.
+- **Tubos y dificultad más justos:** acabado visual de tubos más pulido (sin cambiar colisiones), movimiento de tubos móviles más suave/acotado y curva de dificultad ajustada para ser desafiante pero no injusta.
+- **Multijugador / mapa del anfitrión:** un invitado puede unirse y jugar la sala aunque no tenga el mapa seleccionado por el anfitrión (juega en el mapa/semilla del anfitrión, sin desbloquearlo). El anfitrión sigue necesitando poseer el mapa para crear la sala.
+- **Caché/versión:** PWA actualiza a `piovuelo-v36`, versión `3.5.3` (Android versionCode 43).
+
 ## Novedades de la versión 3.5.2
 
 - **Arranque automático del multijugador:** al entrar el rival, la sala muestra una cuenta atrás de **10 s** y la carrera empieza sola. El anfitrión puede adelantarla con **«▶ EMPEZAR AHORA»** y el invitado ve prácticamente el mismo tiempo.
@@ -98,7 +106,7 @@ completa está en [`docs/FIREBASE.md`](docs/FIREBASE.md).
 
 - **Modo Con metas:** elige una meta exacta de **8, 10, 12, 15, 20 o 30 tubos**. El HUD muestra el progreso y la carrera termina al alcanzarla; el modo **Libre** mantiene el vuelo sin meta (∞).
 - **Multijugador libre o con metas:** al crear la sala puedes jugar sin meta o fijar una. Ambos jugadores vuelan exactamente la misma carrera y comparten mapa, dificultad, tiempo y semilla.
-- **Solo mapas desbloqueados:** el lobby y las salas online usan únicamente escenarios comprados. La propiedad se publica en `entitlements/{uid}/maps` y las reglas de Realtime Database comprueban que el anfitrión y el invitado tengan el mapa antes de crear o unirse.
+- **Solo mapas desbloqueados:** el lobby y las salas online usan únicamente escenarios comprados. La propiedad se publica en `entitlements/{uid}/maps` y las reglas de Realtime Database comprueban que el anfitrión tenga el mapa antes de crear la sala. El invitado puede entrar aunque no lo tenga: juega en el mapa del anfitrión.
 - **Radar / mapa táctico:** overlay 2D con la posición de ambos jugadores, estela, línea de seguimiento, tubos y brújula. Se puede personalizar tamaño, posición, transparencia, estilo, colores y elementos visibles; la configuración se guarda en el dispositivo.
 - **Récords separados por modo:** cada carrera (individual u online) registra jugador, fecha, modo, mapa, tubos configurados, resultado, tiempo, estadísticas y participantes. La pantalla de récords permite filtrar por modo y ver el resumen de cada uno.
 - **Validación en servidor:** las reglas aceptan `mode` libre/metas, limitan `pipes` a 0..100, validan `dist` y `alt` en ambos lados y exigen los mapas adquiridos. Solo el anfitrión puede crear la sala y cada jugador escribe su propio lado.
@@ -285,7 +293,7 @@ Requiere Chrome o Edge instalado; se puede indicar otro ejecutable con
 
 ## Limitaciones conocidas
 
-- El APK Android se recompila con `powershell -File android\build.ps1`. En esta máquina están disponibles JDK 17 (`C:\Program Files\Java\jdk-17`) y Android SDK (`C:\AndroidSDK`); `dist/PioVuelo.apk` se ha regenerado como **v3.5.2 (versionCode 42)**: **7.084.523 bytes** y SHA-256 `71D94C89562A67D204264E8D54A84D5B54F598803E31D6A3038BD8B9F15DB18F`. No hay un dispositivo Android conectado por ADB, así que falta probar la instalación y apertura en un móvil real.
+- El APK Android se recompila con `powershell -File android\build.ps1`. En esta máquina están disponibles JDK 17 (`C:\Program Files\Java\jdk-17`) y Android SDK (`C:\AndroidSDK`); `dist/PioVuelo.apk` se ha regenerado como **v3.5.3 (versionCode 43)**: **7.088.619 bytes** y SHA-256 `E202AC43E33BAAFF9F6434018A55AC2F487D5DD137EC2CA8581C9CA56C72A7AC`. No hay un dispositivo Android conectado por ADB, así que falta probar la instalación y apertura en un móvil real.
 - La verificación incluye pruebas headless (507/507), comprobaciones HTTP, reglas con emuladores (89/89), backend (41/41 y 21/21 con emuladores) y una prueba real en Chrome headless (`node tools/browser-smoke.js`, 100/100 con emuladores y 55/55 en modo offline, incluido el modo offline, las cuentas, las salas online, la supervivencia, la clasificación de eliminaciones y el panel ampliado). Aun así, conviene revisar la portada, el Pase Prémium, los mapas nuevos, el ranking online y una carrera 1v1 en dos dispositivos Android reales antes de darlos por cerrados.
 - **Notificaciones entre jugadores:** el buzón `notifications/{uid}` es privado y las reglas solo permiten escribir en el propio. La entrega real la hace el backend de `functions/` con Admin SDK. Para desplegarlo hay que activar el plan Blaze (Cloud Functions lo exige); mientras no esté desplegado, el récord global y el historial sí se publican y el panel muestra el estado real en lugar de simular un envío que fallaría.
 - El ranking global solo muestra marcas con más de 0 puntos. Las entradas antiguas con 0 puntos que ya existan en Firestore no se muestran y no se pueden borrar desde el cliente porque las reglas lo impiden; para limpiarlas hace falta la consola de Firebase o el Admin SDK.

@@ -438,6 +438,15 @@ async function main() {
   await expectOk('el invitado publica sus mapas desbloqueados', function () {
     return set(ref(b.rtdb, 'entitlements/' + uidB), entitlementsPayload({ day: true }));
   });
+  await expectOk('el anfitrión crea una sala con un mapa que el invitado no tiene', function () {
+    return set(ref(a.rtdb, 'duels/ABC238'), duelPayload('ABC238', uidA, 'TesterA', { map: 'sunset' }));
+  });
+  await expectOk('el invitado entra aunque no tenga el mapa de la sala', function () {
+    return update(ref(b.rtdb, 'duels/ABC238'), {
+      guest: { uid: uidB, name: 'TesterB', score: 0, pipes: 0, alive: true, finished: false, time: 0 },
+      updatedAt: Date.now()
+    });
+  });
   await expectOk('un invitado se une al duelo con herramientas desactivadas', function () {
     return update(ref(b.rtdb, 'duels/' + code), {
       guest: { uid: uidB, name: 'TesterB', score: 0, pipes: 0, alive: true, finished: false, time: 0 },
