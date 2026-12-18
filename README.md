@@ -1,4 +1,4 @@
-# Pío Vuelo 3.5.3
+# Pío Vuelo 3.6.0
 
 Juego arcade de un pájaro que vuela entre tubos, con monedas, power-ups, tienda, misiones, récords y progresión. Funciona como aplicación web instalable (PWA) y también como APK Android mediante WebView.
 
@@ -57,12 +57,21 @@ completa está en [`docs/FIREBASE.md`](docs/FIREBASE.md).
 - Monedas, combos, power-ups, jefes y obstáculos.
 - Tienda de aves, sombreros, estelas, herramientas y cajas.
 - Misiones diarias, semanales y especiales, pase de temporada, mapas y progreso.
-- Panel de administración con roles, auditoría, tuning, eventos y sanciones.
+- Panel de administración independiente (`pio-vuelo-admin.web.app`) con roles, auditoría, economía y avisos; el juego no incluye accesos de administrador.
 - Render adaptativo con presupuesto de partículas y calidad automática por FPS.
 - Perfil local o cuenta con usuario/contraseña y récord persistente.
 - Clasificación local por dispositivo y ranking online opcional con Firebase.
 - Sonido, efectos visuales y vibración opcional.
 - PWA con caché offline mediante service worker.
+
+## Novedades de la versión 3.6.0
+
+- **Modos retirados:** `Con metas`, `Rompe récords`, `Duelo` y `Multijugador` quedan ocultos y desactivados en el selector, y bloqueados en el motor del juego. Su código y datos se conservan dormidos para no romper guardados antiguos.
+- **Navegación simplificada:** se quitan `Estadísticas` y `Progreso` del menú principal.
+- **Administración fuera del juego:** desaparece el PIN, el gesto de tres dedos y el panel oculto. Toda la gestión está ahora en una app web de Firebase separada en <https://pio-vuelo-admin.web.app>, con Auth de correo/contraseña, roles en `admins/{uid}` y auditoría inmutable. Guía completa en `docs/ADMIN.md`.
+- **Cobertura de administración:** jugadores, rankings/récords, economía/recompensas, avisos/configuración y auditoría/roles; espejo de roles en RTDB y reglas reforzadas (un jugador ya no puede borrar el récord global).
+- **Caché/versión:** PWA actualiza a `piovuelo-v37`, versión `3.6.0` (Android versionCode 44).
+- **Pruebas:** `npm test` 519/519, humo de navegador 52/52, reglas con emuladores 112/112 y configuración 70/70.
 
 ## Novedades de la versión 3.5.3
 

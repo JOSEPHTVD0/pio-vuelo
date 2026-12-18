@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1224">
+  <title>Pío Vuelo · Panel de Control</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="login" class="login-wrap">
+    <form id="loginForm" class="login-card">
+      <div class="brand">
+        <div class="brand-mark">🐤</div>
+        <div>
+          <p class="kicker">PIO VUELO · CONTROL</p>
+          <h1>Panel de administración</h1>
+        </div>
+      </div>
+      <p class="muted">Acceso privado para el equipo del juego. Tus credenciales se verifican con Firebase Auth y con el documento <code>admins/{uid}</code>.</p>
+      <label>Correo<input id="loginEmail" type="email" autocomplete="username" required placeholder="admin@tu-dominio.com"></label>
+      <label>Contraseña<input id="loginPass" type="password" autocomplete="current-password" required placeholder="••••••••"></label>
+      <button class="btn primary" id="loginBtn" type="submit">Entrar al panel</button>
+      <div id="loginError" class="error hidden"></div>
+    </form>
+  </div>
+
+  <div id="denied" class="center-wrap hidden">
+    <div class="card denied-card">
+      <h2>Acceso no autorizado</h2>
+      <p class="muted">La sesión iniciada no tiene un rol activo en <code>admins/{uid}</code>.</p>
+      <p class="mono" id="deniedUid"></p>
+      <button class="btn ghost" id="deniedOut">Cerrar sesión</button>
+    </div>
+  </div>
+
+  <div id="app" class="app hidden">
+    <aside class="sidebar">
+      <div class="side-brand"><span>🐤</span><div><b>Pío Vuelo</b><small>CONTROL CENTER</small></div></div>
+      <nav>
+        <button class="nav-btn active" data-section="players"><span>👥</span> Jugadores</button>
+        <button class="nav-btn" data-section="rankings"><span>🏆</span> Rankings</button>
+        <button class="nav-btn" data-section="economy"><span>💰</span> Economía</button>
+        <button class="nav-btn" data-section="config"><span>⚙️</span> Avisos y config</button>
+        <button class="nav-btn" data-section="audit"><span>🛡️</span> Auditoría y roles</button>
+      </nav>
+      <div class="side-foot">
+        <div class="who"><b id="whoEmail"></b><small id="whoRole"></small></div>
+        <button class="btn ghost small" id="logoutBtn">Salir</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <p class="kicker">PANEL DE CONTROL</p>
+          <h2 id="sectionTitle">Jugadores</h2>
+        </div>
+        <div class="top-actions">
+          <span class="pill" id="backendPill">Firebase conectado</span>
+          <button class="btn ghost small" id="refreshBtn">↻ Actualizar</button>
+        </div>
+      </header>
+
+      <div id="dash" class="cards">
+        <div class="stat"><span>Jugadores</span><b id="statPlayers">—</b></div>
+        <div class="stat"><span>Entradas de ranking</span><b id="statEntries">—</b></div>
+        <div class="stat"><span>Administradores</span><b id="statAdmins">—</b></div>
+        <div class="stat"><span>Acciones auditadas</span><b id="statAudit">—</b></div>
+      </div>
+
+      <section class="view" id="view-players">
+        <div class="card">
+          <div class="card-head"><h3>Buscar jugador</h3><span class="muted">Firestore · players/{uid}</span></div>
+          <div class="row">
+            <input id="playerSearch" placeholder="Nombre o UID" class="grow">
+            <button class="btn" id="playerSearchBtn">Buscar</button>
+          </div>
+          <div class="table-wrap"><table id="playersTable"><thead><tr><th>Jugador</th><th>UID</th><th>Nivel</th><th>Monedas</th><th>Récord</th><th>Vuelos</th><th></th></tr></thead><tbody></tbody></table></div>
+        </div>
+        <div class="card hidden" id="playerEditor">
+          <div class="card-head"><h3>Editar jugador</h3><span class="mono" id="editUid"></span></div>
+          <div class="form-grid">
+            <label>Nombre<input id="edName" maxlength="16"></label>
+            <label>Nivel<input id="edLevel" type="number" min="1" max="999"></label>
+            <label>XP<input id="edXp" type="number" min="0" max="999999999"></label>
+            <label>Monedas<input id="edCoins" type="number" min="0" max="999999999"></label>
+            <label>Récord<input id="edBest" type="number" min="0" max="10000000"></label>
+            <label>Vuelos<input id="edFlights" type="number" min="0" max="99999999"></label>
+            <label>Tubos<input id="edPipes" type="number" min="0" max="99999999"></label>
+            <label>Distancia<input id="edDistance" type="number" min="0" max="99999999"></label>
+            <label>Ave<input id="edSkin" maxlength="32"></label>
+            <label>Mapa<input id="edMap" maxlength="32"></label>
+          </div>
+          <div class="row wrap">
+            <button class="btn primary" id="playerSave">Guardar cambios</button>
+            <button class="btn danger" id="playerBan">Banear</button>
+            <button class="btn ghost" id="playerLoadSave">Ver copia de progreso</button>
+            <button class="btn ghost" id="playerDelete">Eliminar jugador</button>
+          </div>
+          <div class="row"><input id="notifyTitle" placeholder="Título del aviso" class="grow"><input id="notifyBody" placeholder="Mensaje" class="grow"><button class="btn" id="playerNotify">Enviar aviso</button></div>
+          <textarea id="rawSave" class="raw hidden" spellcheck="false" placeholder="Copia completa del progreso (JSON)"></textarea>
+          <button class="btn hidden" id="rawSaveBtn">Guardar copia de progreso</button>
+        </div>
+      </section>
+
+      <section class="view hidden" id="view-rankings">
+        <div class="card">
+          <div class="card-head"><h3>Ranking global</h3><span class="muted">leaderboards/global/entries</span></div>
+          <div class="table-wrap"><table id="rankTable"><thead><tr><th>#</th><th>Jugador</th><th>Récord</th><th>Nivel</th><th>UID</th><th></th></tr></thead><tbody></tbody></table></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Récord de eliminaciones</h3><span class="muted">Realtime Database · records/kills</span></div>
+          <p id="killRecordInfo" class="muted">Cargando…</p>
+          <button class="btn danger" id="resetKills">Reiniciar récord global</button>
+        </div>
+      </section>
+
+      <section class="view hidden" id="view-economy">
+        <div class="card">
+          <div class="card-head"><h3>Ajustes de progresión</h3><span class="muted">config/app</span></div>
+          <div class="form-grid">
+            <label>Multiplicador de monedas<input id="cfgCoinMul" type="number" step="0.1" min="0.1" max="10"></label>
+            <label>Multiplicador de XP<input id="cfgXpMul" type="number" step="0.1" min="0.1" max="10"></label>
+            <label>Multiplicador de recompensas<input id="cfgRewardMul" type="number" step="0.1" min="0.1" max="10"></label>
+            <label>Precio base de tienda<input id="cfgShopBase" type="number" step="1" min="1" max="100000"></label>
+          </div>
+          <label class="check"><input id="cfgEvents" type="checkbox"> Eventos activos</label>
+          <label class="check"><input id="cfgMaintenance" type="checkbox"> Modo mantenimiento</label>
+          <button class="btn primary" id="cfgSave">Guardar configuración</button>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Entregar recompensa</h3><span class="muted">Resumen del jugador</span></div>
+          <div class="row"><input id="rewardUid" placeholder="UID del jugador" class="grow"><button class="btn" id="rewardLoad">Cargar</button></div>
+          <p id="rewardInfo" class="muted">Introduce un UID para ver su progreso.</p>
+          <div class="row wrap">
+            <input id="rewardCoins" type="number" placeholder="Monedas" value="1000">
+            <input id="rewardXp" type="number" placeholder="XP" value="500">
+            <button class="btn primary" id="rewardSend">Entregar recompensa</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="view hidden" id="view-config">
+        <div class="card">
+          <div class="card-head"><h3>Aviso global</h3><span class="muted">Se envía a todos los jugadores</span></div>
+          <label>Título<input id="globalTitle" maxlength="64" placeholder="Aviso del equipo"></label>
+          <label>Mensaje<textarea id="globalBody" maxlength="160" rows="3" placeholder="Texto breve"></textarea></label>
+          <button class="btn primary" id="globalSend">Enviar a todos</button>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Banner de la app</h3><span class="muted">config/app.notice</span></div>
+          <label>Texto del banner<input id="bannerText" maxlength="160" placeholder="Mensaje que ven los jugadores"></label>
+          <button class="btn" id="bannerSave">Guardar banner</button>
+        </div>
+      </section>
+
+      <section class="view hidden" id="view-audit">
+        <div class="card">
+          <div class="card-head"><h3>Equipo de administración</h3><span class="muted">Solo superadmin puede cambiar roles</span></div>
+          <div class="form-grid">
+            <label>UID<input id="roleUid" maxlength="64" placeholder="UID de Firebase Auth"></label>
+            <label>Correo<input id="roleEmail" type="email" placeholder="admin@correo.com"></label>
+            <label>Rol<select id="roleSelect"><option value="superadmin">superadmin</option><option value="admin">admin</option><option value="support">support</option></select></label>
+            <label class="check"><input id="roleActive" type="checkbox" checked> Activo</label>
+          </div>
+          <div class="row"><button class="btn primary" id="roleSave">Guardar rol</button><button class="btn danger" id="roleDelete">Revocar acceso</button></div>
+          <div class="table-wrap"><table id="adminsTable"><thead><tr><th>Correo</th><th>UID</th><th>Rol</th><th>Estado</th></tr></thead><tbody></tbody></table></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Registro de auditación</h3><span class="muted">adminAudit</span></div>
+          <div class="table-wrap"><table id="auditTable"><thead><tr><th>Fecha</th><th>Operador</th><th>Acción</th><th>Detalle</th></tr></thead><tbody></tbody></table></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toastWrap" class="toast-wrap"></div>
+  <div id="modal" class="modal hidden">
+    <div class="modal-card"><h3 id="modalTitle">Confirmar</h3><p id="modalBody"></p><div class="row end"><button class="btn ghost" id="modalCancel">Cancelar</button><button class="btn danger" id="modalOk">Confirmar</button></div></div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

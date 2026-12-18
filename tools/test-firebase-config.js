@@ -52,6 +52,23 @@ function syntax(rel) {
   }
 }
 
+/* El panel admin usa módulos ES (import/export): node --check con .mjs los
+   valida sin ejecutarlos ni necesitar banderas experimentales. */
+function syntaxModule(rel) {
+  const os = require('os');
+  const tmp = path.join(os.tmpdir(), 'pio-admin-check-' + path.basename(rel, '.js') + '.mjs');
+  try {
+    fs.writeFileSync(tmp, read(rel), 'utf8');
+    require('child_process').execFileSync(process.execPath, ['--check', tmp], { stdio: 'pipe' });
+    return true;
+  } catch (err) {
+    console.error('  ✗ Error de sintaxis en ' + rel + ': ' + (err.stderr ? err.stderr.toString().trim() : err.message));
+    return false;
+  } finally {
+    try { fs.unlinkSync(tmp); } catch (_) { }
+  }
+}
+
 console.log('\nPÍO VUELO · configuración de Firebase\n');
 
 /* ---------- JSON ---------- */
@@ -100,7 +117,8 @@ ok(firestoreRules.indexOf('resource.data.uid == request.auth.uid') !== -1, 'solo
 ok(firestoreRules.indexOf("match /accounts/{uid}") !== -1, 'la copia de progreso está en accounts/{uid}');
 ok(firestoreRules.indexOf('request.resource.data.save.size() <= 950000') !== -1, 'la copia de progreso tiene límite de tamaño');
 const accountsBlock = firestoreRules.slice(firestoreRules.indexOf('match /accounts/{uid}'), firestoreRules.indexOf('match /catalog'));
-ok(accountsBlock.indexOf('allow delete: if false') !== -1, 'la copia de progreso no se borra desde el cliente');
+ok(accountsBlock.indexOf('allow delete: if isSuperadmin()') !== -1,
+  'la copia de progreso solo se borra desde el panel de administración');
 
 /* ---------- Reglas de Realtime Database ---------- */
 console.log('\nReglas de Realtime Database');
@@ -162,6 +180,33 @@ ok(sw.indexOf('./js/cloud.js') !== -1, 'el service worker cachea cloud.js');
 
 const ui = read('js/ui.js');
 ok(ui.indexOf('renderCloudBoard') !== -1, 'la pantalla de récords tiene ranking global opcional');
+
+/* ---------- Panel de administración separado ---------- */
+console.log('\nPanel de administración separado');
+['match /admins/{uid}', 'match /adminAudit/{logId}', 'function isSuperadmin()',
+  'function canManage()', "role in ['superadmin', 'admin', 'support']"].forEach(function (needle) {
+  ok(firestoreRules.indexOf(needle) !== -1, 'Firestore cubre ' + needle);
+});
+ok(rtdbRulesText.indexOf('"admins"') !== -1, 'RTDB mantiene el espejo de roles');
+ok(rtdbRulesText.indexOf("root.child('admins/' + auth.uid + '/active').val() === true") !== -1,
+  'RTDB solo delega en administradores activos');
+ok(syntaxModule('admin/firebase-config.js'), 'admin/firebase-config.js compila');
+ok(syntaxModule('admin/app.js'), 'admin/app.js compila');
+const adminHtml = read('admin/index.html');
+['id="login"', 'id="view-players"', 'id="view-rankings"', 'id="view-economy"',
+  'id="view-config"', 'id="view-audit"'].forEach(function (needle) {
+  ok(adminHtml.indexOf(needle) !== -1, 'el panel incluye ' + needle);
+});
+const adminApp = read('admin/app.js');
+['signInWithEmailAndPassword', 'collection(db, \'admins\')', 'collection(db, \'adminAudit\')',
+  "'notifications/'", "'records/kills'"].forEach(function (needle) {
+  ok(adminApp.indexOf(needle) !== -1, 'el panel usa ' + needle);
+});
+const hosting = Array.isArray(firebaseJson.hosting) ? firebaseJson.hosting : [firebaseJson.hosting];
+const adminSite = hosting.some(function (h) {
+  return (h.site && h.site.indexOf('admin') !== -1) || (h.target && h.target.indexOf('admin') !== -1);
+});
+ok(adminSite, 'Firebase Hosting publica un sitio independiente para el panel');
 
 /* ---------- Resultado ---------- */
 console.log('\n' + (failed === 0 ? 'OK' : 'FALLOS') + ': ' + passed + ' correctas, ' + failed + ' fallidas\n');

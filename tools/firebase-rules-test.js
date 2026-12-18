@@ -20,7 +20,7 @@ const { initializeApp } = require('firebase/app');
 const { getAuth, connectAuthEmulator, signInAnonymously } = require('firebase/auth');
 const {
   getFirestore, connectFirestoreEmulator, doc, setDoc, getDoc, deleteDoc,
-  collection, addDoc, serverTimestamp
+  collection, addDoc, getDocs, updateDoc, serverTimestamp
 } = require('firebase/firestore');
 const {
   getDatabase, connectDatabaseEmulator, ref, set, get, update, remove
@@ -200,8 +200,12 @@ async function main() {
   console.log('Proyecto: ' + PROJECT_ID);
 
   /* Admin solo para preparar datos de lectura pública (ignora las reglas). */
-  if (!admin.apps.length) admin.initializeApp({ projectId: PROJECT_ID });
+  if (!admin.apps.length) admin.initializeApp({
+    projectId: PROJECT_ID,
+    databaseURL: 'http://' + DATABASE_HOST + '?ns=' + PROJECT_ID + '-default-rtdb'
+  });
   const adminDb = admin.firestore();
+  const adminRt = admin.database();
   await adminDb.collection('catalog').doc('test').collection('items').doc('demo').set({
     id: 'demo', type: 'test', name: 'Demo', price: 0
   });
@@ -650,6 +654,106 @@ async function main() {
 
   await expectOk('el anfitrión puede cerrar y borrar el duelo', function () {
     return remove(ref(a.rtdb, 'duels/' + code));
+  });
+
+  console.log('\nPanel de administración · roles, auditoría y escrituras');
+  const ops = makeClient('admin-ops');
+  const credOps = await signInAnonymously(ops.auth);
+  const uidOps = credOps.user.uid;
+  /* Arranque manual (docs/ADMIN.md): el primer superadmin se siembra con
+     Admin SDK; las reglas solo confían en admins/{uid} de Firestore. */
+  await adminDb.collection('admins').doc(uidOps).set({
+    uid: uidOps, email: 'ops@pio.local', role: 'superadmin', active: true,
+    createdAt: Date.now(), updatedAt: Date.now(), createdBy: 'bootstrap'
+  });
+  await adminRt.ref('admins/' + uidOps).set({
+    uid: uidOps, email: 'ops@pio.local', role: 'superadmin', active: true, updatedAt: Date.now()
+  });
+
+  const help = makeClient('admin-support');
+  const credHelp = await signInAnonymously(help.auth);
+  const uidHelp = credHelp.user.uid;
+  await expectOk('el superadmin crea un rol de soporte', function () {
+    return setDoc(doc(ops.db, 'admins', uidHelp), {
+      uid: uidHelp, email: 'help@pio.local', role: 'support', active: true,
+      createdAt: Date.now(), updatedAt: Date.now(), createdBy: uidOps
+    });
+  });
+  await expectOk('el espejo RTDB del soporte se crea', function () {
+    return set(ref(ops.rtdb, 'admins/' + uidHelp), {
+      uid: uidHelp, email: 'help@pio.local', role: 'support', active: true, updatedAt: Date.now()
+    });
+  });
+  await expectDenied('un administrador no puede borrar su propio rol', function () {
+    return deleteDoc(doc(ops.db, 'admins', uidOps));
+  });
+  await expectDenied('un rol de soporte no puede crear otros administradores', function () {
+    return setDoc(doc(help.db, 'admins', 'otro-admin'), {
+      uid: 'otro-admin', role: 'admin', active: true, createdBy: uidHelp
+    });
+  });
+  await expectDenied('un jugador normal no puede leer el perfil de otro', function () {
+    return getDoc(doc(b.db, 'players', uidA));
+  });
+  await expectOk('el panel lee el perfil de un jugador', function () {
+    return getDoc(doc(ops.db, 'players', uidA));
+  });
+  await expectOk('el panel edita el perfil de un jugador', function () {
+    return updateDoc(doc(ops.db, 'players', uidA), { coins: 9999, updatedAt: serverTimestamp() });
+  });
+  await expectOk('el panel guarda la configuración global', function () {
+    return setDoc(doc(ops.db, 'config', 'app'), { coinMul: 2, updatedAt: serverTimestamp() }, { merge: true });
+  });
+  await expectDenied('un jugador no puede cambiar la configuración', function () {
+    return setDoc(doc(a.db, 'config', 'app'), { coinMul: 99 });
+  });
+  await expectOk('el panel escribe en la auditoría', function () {
+    return addDoc(collection(ops.db, 'adminAudit'), {
+      at: Date.now(), actorUid: uidOps, actorEmail: 'ops@pio.local', actorRole: 'superadmin',
+      action: 'prueba', targetType: 'config', targetId: 'app',
+      summary: 'Auditoría de prueba', details: '', severity: 'info'
+    });
+  });
+  await expectOk('el panel lee la auditoría', function () {
+    return getDocs(collection(ops.db, 'adminAudit'));
+  });
+  await expectDenied('un jugador no lee la auditoría', function () {
+    return getDocs(collection(a.db, 'adminAudit'));
+  });
+  await expectDenied('un jugador no puede falsificar la auditoría', function () {
+    return addDoc(collection(a.db, 'adminAudit'), {
+      at: Date.now(), actorUid: uidA, action: 'falso', summary: 'No debería guardarse'
+    });
+  });
+  await expectOk('el panel oculta una entrada del ranking', async function () {
+    await setDoc(doc(ops.db, 'hiddenEntries/global/entries', uidA), {
+      name: 'TesterA', best: 12, hiddenAt: Date.now(), hiddenBy: uidOps
+    });
+    return deleteDoc(doc(ops.db, 'leaderboards/global/entries', uidA));
+  });
+  await expectDenied('un jugador no lee entradas ocultas', function () {
+    return getDoc(doc(a.db, 'hiddenEntries/global/entries', uidA));
+  });
+  await expectOk('el panel envía un aviso al buzón de otro jugador', function () {
+    return set(ref(ops.rtdb, 'notifications/' + uidA + '/admin1'), {
+      type: 'admin', title: 'Aviso del equipo', body: 'Hola desde el panel',
+      from: uidOps, fromName: 'Equipo Pio Vuelo', at: Date.now(), read: false
+    });
+  });
+  await expectOk('el jugador recibe el aviso del panel', function () {
+    return get(ref(a.rtdb, 'notifications/' + uidA));
+  });
+  await expectOk('el panel reinicia el récord global', function () {
+    return set(ref(ops.rtdb, 'records/kills'), null);
+  });
+  await expectDenied('un jugador no puede borrar el récord global', function () {
+    return set(ref(a.rtdb, 'records/kills'), null);
+  });
+  await expectOk('el soporte lee la configuración', function () {
+    return getDoc(doc(help.db, 'config', 'app'));
+  });
+  await expectDenied('el soporte no puede editar la configuración', function () {
+    return setDoc(doc(help.db, 'config', 'app'), { coinMul: 5 }, { merge: true });
   });
 
   console.log('\n' + (failed === 0 ? 'OK' : 'FALLOS') + ': ' + passed + ' correctas, ' + failed + ' fallidas\n');

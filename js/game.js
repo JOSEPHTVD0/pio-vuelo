@@ -51,6 +51,10 @@ window.G = (function () {
   let readyTap = false;
   let airborne = false;
   let pendingAutoTools = false; // diferir habilidades automáticas hasta el primer aleteo real
+  // Modos retirados del juego: se conservan en el código para no romper guardados antiguos,
+  // pero ningún acceso puede volver a iniciarlos.
+  const BLOCKED_MODES = new Set(['goal', 'record', 'duel', 'pvp']);
+  function blockedMode(m) { return BLOCKED_MODES.has(m); }
 
   let diff = null;
   let mapCfgCur = { speedMul: 1, gravMul: 1, gapMul: 1, spawnMul: 1, coinMul: 1, wind: false }; // mecánicas del mapa activo
@@ -1772,6 +1776,10 @@ function difficultyFor(sc, diffc) {
 
   // Arranca una carrera ya acordada en la sala (tras la cuenta atrás).
   function startPvp(room) {
+    if (blockedMode('pvp')) {
+      if (typeof UI !== 'undefined' && UI.toast) UI.toast('El multijugador ya no está disponible', 'info');
+      return;
+    }
     if (!room || !room.config || !window.MP) {
       UI.toast('La sala de multijugador no es válida', 'warning');
       return;
@@ -1817,9 +1825,13 @@ function difficultyFor(sc, diffc) {
   }
 
   function startPlay(m) {
-    const valid = m === undefined || m === 'free' || m === 'goal' || m === 'challenge' || m === 'duel' || m === 'replay' || m === 'zen' || m === 'boss' || m === 'wind' || m === 'record' || m === 'pvp';
+    const valid = m === undefined || m === 'free' || m === 'challenge' || m === 'replay' || m === 'zen' || m === 'boss' || m === 'wind';
     if (m !== undefined && !valid) return; // modos no disponibles no inician vuelo
-    if (m === 'pvp' && !pvp) return;       // el multijugador exige una sala activa
+    if (blockedMode(m) || blockedMode(mode)) {
+      // Con metas, Rompe récords, Duelo y Multijugador están retirados.
+      if (typeof UI !== 'undefined' && UI.toast) UI.toast('Ese modo ya no está disponible', 'info');
+      return;
+    }
     if (valid && m !== undefined) mode = m;
     SND.unlock();
     challengeMap = null;
@@ -2238,9 +2250,14 @@ function difficultyFor(sc, diffc) {
   }
 
   function setMode(m) {
-    if (m !== 'free' && m !== 'goal' && m !== 'challenge' && m !== 'duel' && m !== 'zen' && m !== 'boss' && m !== 'wind' && m !== 'record') return;
+    if (blockedMode(m)) {
+      // Modo retirado: ni se selecciona ni se guarda como preferencia.
+      if (blockedMode(mode)) mode = 'free';
+      return;
+    }
+    if (m !== 'free' && m !== 'challenge' && m !== 'zen' && m !== 'boss' && m !== 'wind') return;
     mode = m;
-    if (m !== 'challenge' && m !== 'duel' && m !== 'record') SAVE.setSetting('mode', mode);
+    if (m !== 'challenge') SAVE.setSetting('mode', mode);
   }
 
   // Cuenta atrás al reanudar: el mundo sigue congelado hasta que llega a 0.
@@ -2301,7 +2318,11 @@ function difficultyFor(sc, diffc) {
     if (typeof UI !== 'undefined' && UI.updateEffectTimers) UI.updateEffectTimers([]);
     pvpCleanup(); // salir del multijugador cierra/libera la sala
     if (window.RADAR) RADAR.setActive(false);
-    if (mode === 'challenge' || mode === 'duel' || mode === 'replay' || mode === 'pvp') mode = SAVE.get().set.mode; // salir del modo especial libera el modo
+    if (mode === 'challenge' || mode === 'replay') {
+      const saved = SAVE.get().set.mode;
+      mode = blockedMode(saved) || !['free', 'challenge', 'zen', 'boss', 'wind'].includes(saved) ? 'free' : saved;
+    } // salir del modo especial libera el modo
+    if (blockedMode(mode)) mode = 'free';
     replayMode = false;
     if (replayRec) { try { replayRec.stop(); } catch (e) { } replayRec = null; }
     challengeMap = null;

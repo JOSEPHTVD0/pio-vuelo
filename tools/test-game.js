@@ -1425,7 +1425,7 @@ section('24. TIENDA AMPLIADA, HERRAMIENTAS HASTA NIVEL 8 Y PASE DE 20 NIVELES');
 }
 
 /* ---------------- 25. Multijugador online ---------------- */
-section('25. MULTIJUGADOR ONLINE: SALAS, SEMILLAS Y RESULTADOS');
+section('25. MULTIJUGADOR ONLINE: LÓGICA DORMIDA Y SALAS BLOQUEADAS');
 {
   const MP = sandbox.MP;
   ok(!!MP, 'el módulo de multijugador está disponible');
@@ -1475,57 +1475,21 @@ section('25. MULTIJUGADOR ONLINE: SALAS, SEMILLAS Y RESULTADOS');
   ok(MP.autoStartLeft({ state: 'waiting', host: { uid: 'a' }, guest: { uid: 'b' } }, 1000) === 10000,
     'sin marca de tiempo se espera el máximo');
 
-  // Integración con el juego y una nube simulada.
+  // Integración retirada: las salas antiguas ya no arrancan carreras.
+  // MP queda como código dormido; el backend sigue igual para compatibilidad.
   const calls = { progress: [], finish: [], leave: 0 };
-  const uid = 'uid-mp-1';
-  sandbox.CLOUD = {
-    session: () => ({ uid: uid }),
-    watchDuel: () => { return () => { }; },
-    updateDuelProgress: (code, p) => { calls.progress.push({ code: code, p: p }); return Promise.resolve(true); },
-    finishDuel: (code, p) => { calls.finish.push({ code: code, p: p }); return Promise.resolve(true); },
-    leaveDuel: () => { calls.leave++; return Promise.resolve(true); }
-  };
   const room = {
-    code: 'ABC234', state: 'playing', startAt: 0, seed: 4321, winner: '',
-    config: { mode: 'goal', pipes: 15, time: 60, map: 'night', diff: 'hard', tools: false, seedMode: 'manual', seed: 4321 },
-    host: { uid: uid, name: 'Tester', score: 0, pipes: 0, alive: true, finished: false, time: 0 },
-    guest: { uid: 'uid-mp-2', name: 'Rival', score: 9, pipes: 4, alive: true, finished: false, time: 0 }
+    code: 'ABC234', state: 'playing', seed: 4321, config: { mode: 'goal', pipes: 15, time: 60, map: 'night' },
+    host: { uid: 'uid-mp-1', name: 'Tester', score: 0 }, guest: { uid: 'uid-mp-2', name: 'Rival', score: 0 }
   };
   G.setMode('free');
   G.startPvp(room);
-  ok(G.getMode() === 'pvp', 'la sala arranca el modo multijugador');
-  ok(G.getSeed() === 4321, 'la carrera usa la semilla compartida', G.getSeed());
-  const info = G.getPvp();
-  ok(info && info.goal === 15, 'la meta de tubos viene de la sala', info && info.goal);
-  ok(info && info.timeLimit === 60, 'el límite de tiempo viene de la sala');
-  ok(info && info.rival && info.rival.pipes === 4, 'el rival se refleja en el HUD');
-  ok(calls.progress.length >= 1 && calls.progress[0].p.finished === false, 'el progreso se publica al empezar');
-
-  // Herramientas desactivadas: la bolsa no se consume.
-  SAVE.get().items.start = 1;
-  const before = SAVE.get().items.start;
-  T.useBagTool('start');
-  ok(SAVE.get().items.start === before, 'con herramientas off no se consume la bolsa');
-
-  // El rival termina peor: victoria local.
-  const winBefore = SAVE.get().stats.mpWins || 0;
-  const coinsBefore = SAVE.get().coins;
-  T.pvpFinish(true);
-  T.pvpDecide();
-  ok(calls.finish.length === 1 && calls.finish[0].p.finished === true, 'al terminar se envía el resultado final');
-  ok((SAVE.get().stats.mpMatches || 0) >= 1, 'la carrera online cuenta en las estadísticas');
-  ok((SAVE.get().stats.mpWins || 0) === winBefore + 1, 'la victoria online se registra');
-  ok(SAVE.get().coins > coinsBefore, 'la victoria online da monedas');
-  const onlineLog = SAVE.getMatches('online');
-  ok(onlineLog.length >= 1 && onlineLog[0].mode === 'pvp' && onlineLog[0].participants.length === 2,
-    'la partida online queda en el historial con ambos participantes');
-  ok(onlineLog[0] && onlineLog[0].map === 'night' && onlineLog[0].online === true,
-    'el récord online guarda mapa y marca de partida online');
-
-  // Limpieza de la sala al salir.
-  G.leavePvp();
-  ok(G.getPvp() === null, 'salir libera la sesión multijugador');
-  ok(calls.leave === 1, 'salir avisa a la nube para cerrar la sala', calls.leave);
+  ok(G.getMode() !== 'pvp', 'startPvp ya no activa el modo multijugador');
+  ok(G.getState() !== 'play', 'una sala antigua no arranca ninguna carrera');
+  ok(calls.progress.length === 0 && calls.finish.length === 0 && calls.leave === 0,
+    'el juego no publica ni cierra salas del modo retirado');
+  G.setMode('pvp');
+  ok(G.getMode() !== 'pvp', 'setMode rechaza el modo multijugador');
   sandbox.CLOUD = undefined;
 }
 
@@ -1588,17 +1552,16 @@ section('26. MODO CON METAS, RÉCORDS POR MODO Y RADAR');
 
   SAVE.setGoalPipes(8);
   G.setMode('goal');
-  ok(G.getMode() === 'goal', 'el modo Con metas se activa');
+  ok(G.getMode() !== 'goal', 'el modo Con metas ya no se puede seleccionar');
   G.startPlay('goal');
-  ok(G.getGoal() === 8, 'la carrera arranca con la meta exacta', G.getGoal());
-  ok(G.getState() === 'play', 'la carrera Con metas empieza a volar');
+  ok(G.getState() !== 'play', 'Con metas ya no arranca ninguna carrera');
   G.goMenu();
-  ok(G.getMode() === 'goal', 'salir de la carrera mantiene el modo Con metas');
+  ok(G.getMode() !== 'goal', 'salir no restaura el modo Con metas');
   G.setMode('free');
 }
 
 /* ---------------- 27. SUPERVIVENCIA, ROMPE RÉCORDS Y ADMIN v3.5.0 ---------------- */
-section('27. SUPERVIVENCIA, ROMPE RÉCORDS Y ADMIN');
+section('27. SUPERVIVENCIA, DATOS DORMIDOS Y ADMIN EXTERNO');
 {
   const MPX = sandbox.MP;
   // La partida no termina al morir el primero: gana el último vivo.
@@ -1653,7 +1616,7 @@ section('27. SUPERVIVENCIA, ROMPE RÉCORDS Y ADMIN');
 
   // Panel de administración: roles, auditoría, sanciones y eventos.
   SAVE.reset(); SAVE.load();
-  ok(SAVE.getAdmin().role === 'admin', 'el panel arranca con rol admin');
+  ok(SAVE.getAdmin().role === 'admin', 'los datos locales antiguos del panel se conservan por compatibilidad');
   SAVE.setAdminRole('moderador');
   ok(SAVE.getAdmin().role === 'moderador', 'el rol se guarda');
   SAVE.setAdminRole('inventado');
@@ -1665,13 +1628,40 @@ section('27. SUPERVIVENCIA, ROMPE RÉCORDS Y ADMIN');
   const ev = SAVE.addEvent({ name: 'Doble XP', desc: 'Fin de semana' });
   ok(ev.kind === 'comunidad' && SAVE.getEvents().length === 1, 'los eventos se guardan');
 
-  // Modo Rompe récords como modo jugable real.
+  // Rompe récords: los datos siguen guardándose, pero el modo no se juega.
   G.setMode('record');
-  ok(G.getMode() === 'record', 'el modo Rompe récords se activa');
+  ok(G.getMode() !== 'record', 'el modo Rompe récords ya no se puede seleccionar');
   G.startPlay('record');
-  ok(G.getState() === 'play' && G.getMode() === 'record', 'Rompe récords arranca una carrera real');
+  ok(G.getState() !== 'play', 'Rompe récords ya no arranca una carrera');
   G.goMenu();
   G.setMode('free');
+}
+
+/* ---------------- 28. Retirada efectiva y admin externo ---------------- */
+section('28. MODOS RETIRADOS, ESTADÍSTICAS/PROGRESO Y ADMIN EXTERNO');
+{
+  ['goal', 'record', 'duel', 'pvp'].forEach(m => {
+    G.goMenu();
+    G.setMode(m);
+    ok(G.getMode() !== m, 'setMode bloquea el modo retirado ' + m);
+    G.startPlay(m);
+    ok(G.getState() !== 'play', 'startPlay bloquea el modo retirado ' + m);
+  });
+  G.goMenu();
+  G.setMode('free');
+  G.startPlay('free');
+  ok(G.getState() === 'play' && G.getMode() === 'free', 'los modos permitidos siguen funcionando');
+  G.goMenu();
+
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  ok(!/data-nav="stats"|data-nav="progress"/.test(html), 'Estadísticas y Progreso no están en la navegación');
+  ok(!/adminModal|adminPin|adminPerks/.test(html), 'no queda panel admin dentro del juego');
+  ['mpGoal', 'mpRecord', 'mpDuel', 'mpPvp'].forEach(id => {
+    ok(new RegExp('id="' + id + '"[^>]*hidden[^>]*disabled').test(html), id + ' queda oculto y desactivado');
+  });
+  const main = fs.readFileSync(path.join(ROOT, 'js/main.js'), 'utf8');
+  ok(!/ADMIN_PIN|bindAdmin\(|openAdmin\(|renderAdminExtras\(/.test(main), 'el juego no contiene accesos al panel admin');
+  ok(fs.existsSync(path.join(ROOT, 'admin', 'app.js')), 'existe la app de administración independiente');
 }
 
 /* ---------------- Resumen ---------------- */

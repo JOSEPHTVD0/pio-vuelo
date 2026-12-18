@@ -213,51 +213,12 @@ function makeClient(ws) {
     ok(await evalJs("SAVE.get().coins >= 0"), 'el guardado existe y tiene saldo válido');
     ok(await evalJs("!document.getElementById('homeScreen') || getComputedStyle(document.getElementById('homeScreen')).display !== 'none'"), 'la portada es visible al arrancar');
 
-    // Acceso privado al panel de administración tocando la moneda superior.
+    // El panel admin ya no vive dentro del juego: solo existe en la app admin independiente.
     await evalJs("document.getElementById('homeCoinChip').click()");
-    await sleep(300);
-    const adminGate = await evalJs("(function(){var m=document.getElementById('adminModal');var p=document.getElementById('adminPin');var l=document.getElementById('adminLock');return {visible:!m.classList.contains('hidden'),lock:!l.classList.contains('hidden'),password:p.type==='password',hint:l.textContent.indexOf('Pista')!==-1,title:m.textContent.indexOf('293031')!==-1}})()");
-    ok(adminGate.visible && adminGate.lock, 'la moneda superior abre el panel privado de administración');
-    ok(adminGate.password && !adminGate.hint && !adminGate.title, 'la clave está oculta y ya no se muestra la pista');
-    await evalJs("document.getElementById('adminPin').value='5102'; document.getElementById('adminUnlock').click()");
     await sleep(250);
-    ok(await evalJs("!document.getElementById('adminLock').classList.contains('hidden') && document.getElementById('adminPerks').classList.contains('hidden')"), 'una clave incorrecta no da acceso');
-    await evalJs("document.getElementById('adminPin').value='293031'; document.getElementById('adminUnlock').click()");
-    await sleep(250);
-    ok(await evalJs("document.getElementById('adminLock').classList.contains('hidden') && !document.getElementById('adminPerks').classList.contains('hidden')"), 'la clave privada concede acceso al panel');
-    // Panel ampliado v3.5.0: roles, tuning, auditoría, récords y sanciones.
-    ok(await evalJs("!!document.getElementById('admRole') && document.querySelectorAll('#admSanctionType option').length === 3 && !!document.getElementById('admTuneSave')"),
-      'el panel incluye roles, tuning y sanciones reales');
-    // Avisos reales: el panel tiene envío y comprobación explícita del backend.
-    ok(await evalJs("!!document.getElementById('admNotifSend') && !!document.getElementById('admNotifCheck') && !!document.getElementById('admNotifOut')"),
-      'el panel incluye envío de avisos y comprobación del backend');
-    ok(await evalJs("document.getElementById('admNotifOut').textContent.indexOf('Comprobar backend') !== -1 || document.getElementById('admNotifOut').textContent.indexOf('Conecta la nube') !== -1"),
-      'el panel explica el estado del backend sin lanzar peticiones automáticas');
-    await evalJs("document.getElementById('admRole').value='moderador'; document.getElementById('admRoleSave').click()");
-    await sleep(200);
-    ok(await evalJs("SAVE.getAdmin().role === 'moderador' && SAVE.getAdminLog(1).length >= 1"),
-      'el rol se guarda y la acción queda auditada');
-    await evalJs("document.getElementById('admXpBase').value='90'; document.getElementById('admXpCurve').value='1.6'; document.getElementById('admXpFlat').value='20'; document.getElementById('admTuneSave').click()");
-    await sleep(200);
-    ok(await evalJs("SAVE.getTuning().xpBase === 90 && SAVE.getTuning().xpCurve === 1.6"),
-      'el tuning de XP se aplica desde el panel');
-    await evalJs("document.getElementById('admTuneReset').click()");
-    await evalJs("document.getElementById('admRecordLoad').click()");
-    await sleep(400);
-    ok(await evalJs("document.getElementById('admRecordOut').textContent.indexOf('Récord local') !== -1"),
-      'el panel consulta el récord local de eliminaciones');
-    await evalJs("document.getElementById('admPlayerLoad').click()");
-    await sleep(200);
-    ok(await evalJs("document.getElementById('admPlayerOut').textContent.indexOf('Mejor:') !== -1"),
-      'el panel muestra las estadísticas del jugador elegido');
-    await evalJs("document.getElementById('admSeasonLoad').click()");
-    await sleep(200);
-    ok(await evalJs("document.getElementById('admSeasonOut').textContent.indexOf('Pase:') !== -1"),
-      'el panel informa de la temporada y el pase activos');
-    await evalJs("SAVE.setAdminRole('admin')");
-    await evalJs("document.getElementById('adminClose2').click()");
-    await sleep(300);
-    ok(await evalJs("document.getElementById('adminModal').classList.contains('hidden') && !document.getElementById('screen-home').classList.contains('hidden')"), 'el panel se cierra y vuelve a la portada');
+    const adminGone = await evalJs("(function(){var m=document.getElementById('adminModal');return {modal:!!m,visible:!!m&&!m.classList.contains('hidden'),stats:!!document.querySelector('.acc-nav[data-nav=stats]'),progress:!!document.querySelector('.acc-nav[data-nav=progress]')}})()");
+    ok(!adminGone.modal && !adminGone.visible, 'la moneda superior ya no abre ningún panel admin dentro del juego');
+    ok(!adminGone.stats && !adminGone.progress, 'Estadísticas y Progreso no aparecen en la navegación');
 
     // Partida real: Jugar → modo libre
     await evalJs("document.getElementById('btnPlay').click()");
@@ -280,56 +241,22 @@ function makeClient(ws) {
     await evalJs("G.goMenu()");
     await sleep(400);
 
-    // Modo Con metas: selector exacto, carrera y radar táctico.
-    await evalJs("document.getElementById('btnPlay').click()");
-    await sleep(300);
-    await evalJs("document.getElementById('mpGoal').click()");
-    await sleep(400);
-    const goalInfo = await evalJs("(function(){var b=document.getElementById('genBody');var bs=b.querySelectorAll('button');var start=false;for(var i=0;i<bs.length;i++){if(bs[i].textContent.indexOf('EMPEZAR META')!==-1)start=true}return {title:document.getElementById('genTitle').textContent,picks:b.querySelectorAll('.goal-pick').length,start:start}})()");
-    ok(goalInfo.title.indexOf('CON METAS') !== -1, 'el selector Con metas se abre', goalInfo.title);
-    ok(goalInfo.picks === 6, 'el selector ofrece las 6 metas exactas', String(goalInfo.picks));
-    ok(goalInfo.start, 'el selector tiene un botón real para empezar');
-    await evalJs("(function(){var bs=document.querySelectorAll('#genBody .goal-pick');for(var i=0;i<bs.length;i++){if(bs[i].textContent.indexOf('15')!==-1){bs[i].click();return true}}return false})()");
-    await sleep(150);
-    ok(await evalJs("SAVE.getGoalPipes() === 15"), 'la meta elegida se guarda al instante');
-    await evalJs("(function(){var bs=document.querySelectorAll('#genBody button');for(var i=0;i<bs.length;i++){if(bs[i].textContent.indexOf('EMPEZAR META')!==-1){bs[i].click();return true}}return false})()");
-    await sleep(1200);
-    ok(await evalJs("G.getMode() === 'goal' && G.getGoal() === 15"), 'la carrera Con metas arranca con la meta exacta');
-    ok(await evalJs("!document.getElementById('radar').classList.contains('hidden')"), 'el radar aparece durante el vuelo');
-    await evalJs("G.setPaused(true)");
-    await sleep(150);
-    await evalJs("G.goMenu()");
-    await sleep(400);
-
-    // Modo Rompe récords: carrera real con proyectiles y botón de disparo.
-    await evalJs("document.getElementById('btnPlay').click()");
-    await sleep(300);
-    await evalJs("document.getElementById('mpRecord').click()");
-    await sleep(1200);
-    ok(await evalJs("G.getMode() === 'record' && G.getState() === 'play'"), 'Rompe récords inicia una carrera real');
-    ok(await evalJs("!document.getElementById('btnShoot').classList.contains('hidden')"), 'el botón de disparo aparece en Rompe récords');
-    const shotsBefore = await evalJs("G.getShots().length");
-    await evalJs("SAVE.setSetting('vib', false); G.flap()");
-    await sleep(80);
-    await evalJs("G.shoot()");
-    await sleep(120);
-    ok(await evalJs("G.getShots().length > " + shotsBefore), 'disparar crea un proyectil real');
-    await evalJs("G.setPaused(true)");
-    await sleep(120);
-    await evalJs("G.goMenu()");
-    await sleep(400);
-
-    // Salas online: la configuración de supervivencia está disponible.
-    await evalJs("document.getElementById('btnPlay').click()");
+    // Modos retirados: accesos ocultos, desactivados y sin arranque posible.
+    await evalJs("UI.showModePick()");
     await sleep(250);
-    await evalJs("document.getElementById('mpPvp').click()");
-    await sleep(500);
-    const lobby = await evalJs("(function(){var w=document.getElementById('mpWinBy');return {form:!!w,opts:w?w.options.length:0,toggles:!!document.getElementById('mpEnemies')&&!!document.getElementById('mpPowers')&&!!document.getElementById('mpTools'),warn:document.getElementById('genBody').textContent.indexOf('SIN CONEXIÓN')!==-1}})()");
-    ok((lobby.form && lobby.opts === 3 && lobby.toggles) || lobby.warn,
-      'el lobby ofrece las 3 reglas de victoria y toggles reales', JSON.stringify(lobby));
-    await evalJs("UI.closeGeneric()");
+    const retired = await evalJs("(function(){return ['mpGoal','mpRecord','mpDuel','mpPvp'].map(function(id){var b=document.getElementById(id);return {id:id,hidden:!!b&&(b.hidden||b.classList.contains('hidden')),disabled:!!b&&b.disabled}})})()");
+    ok(retired.every(function(x){return x.hidden && x.disabled}), 'Con metas, Rompe récords, Duelo y Multijugador están ocultos y desactivados', JSON.stringify(retired));
+    await evalJs("(function(){['mpGoal','mpRecord','mpDuel','mpPvp'].forEach(function(id){var b=document.getElementById(id);if(b)b.click()});return true})()");
+    await sleep(400);
+    ok(await evalJs("G.getState() !== 'play'"), 'los botones retirados no arrancan ninguna partida');
+    ok(await evalJs("G.getMode() !== 'pvp' && G.getMode() !== 'goal' && G.getMode() !== 'record' && G.getMode() !== 'duel'"), 'el modo activo nunca vuelve a uno retirado');
+    await evalJs("G.setMode('duel'); G.startPlay('pvp'); G.startPlay('goal'); G.startPlay('record'); G.startPlay('duel');");
     await sleep(300);
+    ok(await evalJs("G.getState() !== 'play' && G.getMode() === 'free'"), 'la API bloquea también los modos retirados por código');
+    await evalJs("UI.closeModePick()");
+    await sleep(200);
 
+    await evalJs("SAVE.setSetting('vib', false)");
     await evalJs("SAVE.logMatch({mode:'goal',map:'day',pipes:15,score:40,coins:3,time:22,dist:90,result:'Meta 15/15 · completada',participants:[{name:'Pío',score:40,pipes:15,finished:true}]}); SAVE.logMatch({mode:'free',map:'day',pipes:8,score:21,coins:1,time:18,dist:60,result:'Vuelo libre',participants:[{name:'Pío',score:21,pipes:8}]})");
     await evalJs("UI.openGeneric('records')");
     await sleep(500);
@@ -597,150 +524,9 @@ function makeClient(ws) {
       ok(chosen && chosen.session.account && chosen.session.username === emuUser, 'la sesión queda iniciada tras elegir la cuenta');
     }
 
-    // Multijugador online contra los emuladores: lobby, sala privada, unión de
-    // un rival real por la API REST del emulador, cuenta atrás y limpieza.
-    if (EMULATORS) {
-      const PROJ = 'demo-pio-vuelo';
-      const rtdbUrl = code => 'http://127.0.0.1:9000/duels/' + encodeURIComponent(code) + '.json?ns=' + PROJ + '-default-rtdb';
-
-      const createRoom = async () => {
-        const clicked = await evalJs("(function(){var bs=document.querySelectorAll('#genBody button');for(var i=0;i<bs.length;i++){if(bs[i].textContent==='CREAR SALA'){bs[i].click();return true}}return false})()");
-        if (!clicked) return null;
-        for (let i = 0; i < 30; i++) {
-          await sleep(300);
-          const code = await evalJs("(function(){var c=document.getElementById('mpRoomCode');return c?c.textContent:null})()").catch(() => null);
-          if (code) return code;
-        }
-        return null;
-      };
-
-      const openLobby = async () => {
-        await evalJs("(function(){try{UI.showModePick();}catch(e){}return true})()").catch(() => null);
-        await sleep(300);
-        await evalJs("(function(){try{document.getElementById('mpPvp').click();}catch(e){}return true})()").catch(() => null);
-        for (let i = 0; i < 20; i++) {
-          await sleep(400);
-          const has = await evalJs("!!document.getElementById('mpPipes')").catch(() => false);
-          if (has) return true;
-        }
-        return false;
-      };
-
-      await sleep(1600); // deja que termine cualquier recarga de la cuenta
-      // Carga limpia para que el multijugador no empiece a mitad de una recarga.
-      await c.send('Page.navigate', { url: URL });
-      await sleep(1600);
-      await waitStable("(function(){try{return !!(window.CLOUD && CLOUD.session().uid && window.SAVE && SAVE.get())}catch(e){return null}})()", 40);
-      const opened = await openLobby();
-      const lobby = opened
-        ? await evalJs("(function(){var b=document.getElementById('genBody');var mp=document.getElementById('screen-modepick');var gs=document.getElementById('screen-generic');return {create:!!document.getElementById('mpPipes'),join:!!document.getElementById('mpJoinCode'),noNet:b.textContent.indexOf('SIN CONEXIÓN')!==-1,modePickHidden:getComputedStyle(mp).display==='none',genericVisible:getComputedStyle(gs).display!=='none'}})()")
-        : { create: false, join: false, noNet: false };
-      ok(lobby.create && lobby.join, 'el lobby multijugador ofrece crear sala y unirse por código');
-      ok(lobby.modePickHidden && lobby.genericVisible, 'tocar Multijugador cierra la elección de modo y muestra el lobby', JSON.stringify(lobby));
-      ok(!lobby.noNet, 'el lobby detecta la nube conectada');
-
-      // Salir mientras se espera debe borrar la sala del servidor.
-      const tempCode = await createRoom();
-      ok(!!tempCode && /^[A-Z0-9]{6}$/.test(tempCode), 'se crea una sala de espera con código de 6 caracteres', tempCode || '');
-      if (tempCode) {
-        const left = await evalJs("(function(){var bs=document.querySelectorAll('#genBody button');for(var i=0;i<bs.length;i++){if(bs[i].textContent.indexOf('SALIR')!==-1){bs[i].click();return true}}return false})()");
-        ok(left, 'el botón de salir de la sala está disponible');
-        let tempGone;
-        for (let i = 0; i < 12; i++) {
-          await sleep(500);
-          tempGone = await fetch(rtdbUrl(tempCode)).then(r => r.json()).catch(() => undefined);
-          if (tempGone === null) break;
-        }
-        ok(tempGone === null, 'salir de la sala en espera la borra del servidor', tempGone === null ? 'null' : JSON.stringify(tempGone));
-      }
-
-      // Sala personalizada de verdad.
-      await openLobby();
-      await evalJs("(function(){" +
-        "var w=document.getElementById('mpWinBy');if(w){w.value='goal';if(w.onchange)w.onchange();}" +
-        "var p=document.getElementById('mpPipes');if(p)p.value='15';" +
-        "var t=document.getElementById('mpTime');if(t)t.value='60';" +
-        "var m=document.getElementById('mpMap');if(m)m.value='night';" +
-        "var d=document.getElementById('mpDiff');if(d)d.value='hard';" +
-        "var g=document.getElementById('mpSeedMode');if(g){g.value='manual';if(g.onchange)g.onchange();}" +
-        "var sd=document.getElementById('mpSeed');if(sd)sd.value='2026';" +
-        "var c=document.getElementById('mpTools');if(c)c.checked=false;" +
-        "return true})()");
-      const code = await createRoom();
-      ok(!!code && /^[A-Z0-9]{6}$/.test(code), 'se crea la sala personalizada', code || '');
-      if (code) {
-        const roomText = await evalJs("document.getElementById('genBody').textContent");
-        ok(roomText.indexOf('15 tubos') !== -1 && roomText.indexOf('60 s') !== -1 && roomText.indexOf('Herramientas') !== -1,
-          'la sala muestra meta, tiempo y herramientas acordadas');
-
-        // Rival real: se registra en Auth y escribe su lado con las reglas activas.
-        let guest = null;
-        try {
-          const ga = await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-api-key', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ returnSecureToken: true })
-          });
-          guest = await ga.json();
-        } catch (e) { guest = null; }
-        ok(!!(guest && guest.idToken && guest.localId), 'el segundo jugador obtiene sesión anónima real');
-        if (guest && guest.idToken) {
-          // Igual que el juego real: antes de unirse publica sus mapas.
-          const entRes = await fetch('http://127.0.0.1:9000/entitlements/' + encodeURIComponent(guest.localId) + '.json?ns=' + PROJ + '-default-rtdb&auth=' + encodeURIComponent(guest.idToken), {
-            method: 'PUT', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ maps: { day: true, night: true }, updatedAt: Date.now() })
-          }).catch(() => null);
-          ok(entRes && entRes.ok, 'el rival publica sus mapas desbloqueados', entRes ? String(entRes.status) : 'sin respuesta');
-          const joinRes = await fetch(rtdbUrl(code) + '&auth=' + encodeURIComponent(guest.idToken), {
-            method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              guest: { uid: guest.localId, name: 'RivalSmoke', score: 0, pipes: 0, alive: true, finished: false, time: 0 },
-              updatedAt: Date.now()
-            })
-          }).catch(() => null);
-          ok(joinRes && joinRes.ok, 'un rival real se une a la sala', joinRes ? String(joinRes.status) : 'sin respuesta');
-
-          await sleep(1600);
-          const ready = await evalJs("(function(){var t=document.getElementById('genBody').textContent;var bs=document.querySelectorAll('#genBody button');var start=false;for(var i=0;i<bs.length;i++)if(bs[i].textContent.indexOf('EMPEZAR')!==-1)start=true;return {ready:t.indexOf('Rival listo')!==-1,start:start,name:t.indexOf('RivalSmoke')!==-1,countdown:t.toLowerCase().indexOf('empieza en')!==-1}})()");
-          ok(ready.name && ready.ready && ready.start, 'el anfitrión ve al rival y puede empezar');
-          ok(ready.countdown, 'la sala muestra la cuenta atrás de arranque automático');
-
-          // Sin pulsar nada: el temporizador de la sala debe lanzar la carrera.
-          // Sigue la transición de pantalla hasta que arranque, sin depender de
-          // un instante exacto: 10 s de espera + 3,5 s de cuenta atrás.
-          const seen = [];
-          let pvpState = null;
-          let sawPlay = false;
-          for (let i = 0; i < 70 && !sawPlay; i++) {
-            await sleep(250);
-            const st = await evalJs("(function(){try{var p=G.getPvp();return {mode:G.getMode(),state:G.getState(),pvp:p?{goal:p.goal,time:p.timeLimit,side:p.side,code:p.code}:null}}catch(e){return null}})()").catch(() => null);
-            if (!st) continue;
-            pvpState = st;
-            const last = seen[seen.length - 1];
-            if (!last || last.mode !== st.mode || last.state !== st.state) seen.push({ mode: st.mode, state: st.state });
-            if (st.mode === 'pvp' && st.state === 'play') sawPlay = true;
-          }
-          ok(sawPlay, 'la cuenta atrás de la sala lanza la carrera automáticamente', JSON.stringify(seen));
-          ok(pvpState && pvpState.pvp && pvpState.pvp.goal === 15 && pvpState.pvp.time === 60,
-            'la carrera respeta la meta y el tiempo de la sala', JSON.stringify(pvpState && pvpState.pvp));
-
-          const serverRoom = await fetch(rtdbUrl(code)).then(r => r.json()).catch(() => null);
-          ok(serverRoom && serverRoom.state === 'playing' && serverRoom.startAt > 0,
-            'la sala queda en partida con hora de salida compartida', serverRoom && serverRoom.state);
-          ok(serverRoom && serverRoom.host && serverRoom.host.uid && serverRoom.guest && serverRoom.guest.name === 'RivalSmoke',
-            'la sala guarda a los dos jugadores');
-
-          await evalJs("G.goMenu()");
-          let afterLeave = null;
-          for (let i = 0; i < 12; i++) {
-            await sleep(500);
-            afterLeave = await fetch(rtdbUrl(code)).then(r => r.json()).catch(() => null);
-            if (afterLeave && afterLeave.state === 'finished') break;
-          }
-          ok(afterLeave && afterLeave.state === 'finished' && afterLeave.winner === 'guest',
-            'al abandonar el anfitrión, el invitado gana y la sala queda resuelta',
-            afterLeave && (afterLeave.state + '/' + afterLeave.winner + ' ' + JSON.stringify(afterLeave.host) + ' vs ' + JSON.stringify(afterLeave.guest)));
-        }
-      }
-    }
+    // El flujo online del antiguo multijugador queda retirado: la API cloud
+    // sigue intacta para la app admin, pero ningún botón del juego la abre.
+    ok(await evalJs("typeof CLOUD !== 'undefined' && typeof CLOUD.getDuel === 'function'"), 'la API de salas queda como backend inactivo para compatibilidad');
 
     // Errores reales de la consola
     const errors = c.events.filter(e =>

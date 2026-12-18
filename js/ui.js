@@ -688,6 +688,8 @@ window.UI = (function () {
   }
 
   function openMultiplayer() {
+    if (typeof toast === 'function') toast('El multijugador ya no está disponible', 'info');
+    return;
     // El lobby es una pantalla genérica (z-index 50) y la elección de modo
     // queda por encima (55): hay que cerrarla o el botón parece no hacer nada.
     modePickOpen = false;
@@ -697,6 +699,9 @@ window.UI = (function () {
 
   /* ---------- MODO CON METAS (individual) ---------- */
   function openGoalMode() {
+    if (typeof toast === 'function') toast('Con metas ya no está disponible', 'info');
+    return;
+    // CÓDIGO DORMIDO — modo retirado. Conservado solo por compatibilidad.
     modePickOpen = false;
     $('screen-modepick').classList.add('hidden');
     openGeneric('goal');
@@ -764,6 +769,7 @@ window.UI = (function () {
   }
 
   function renderMultiplayer() {
+    // CÓDIGO DORMIDO — modo retirado. Conservado solo por compatibilidad.
     const body = $('genBody');
     body.innerHTML = '';
     if (mpRoom) { mpRoomView(); return; }
@@ -1332,6 +1338,11 @@ window.UI = (function () {
 
   /* ---------- Navegación genérica ---------- */
   function openGeneric(kind, tab) {
+    // Secciones retiradas del juego: Estadísticas, Progreso y modos antiguos.
+    if (kind === 'stats' || kind === 'progress' || kind === 'pvp' || kind === 'goal') {
+      toast('Esa sección ya no está disponible', 'info');
+      return;
+    }
     if (currentGeneric === 'records') {
       const oldCloud = $('genBody').querySelector('.lb-cloud');
       if (oldCloud && oldCloud.__stopCloud) oldCloud.__stopCloud();
@@ -1339,13 +1350,12 @@ window.UI = (function () {
     currentGeneric = kind;
     $('screen-generic').classList.remove('hidden');
     $('genBody').innerHTML = '';
-    const titles = { shop: 'TIENDA', maps: 'MAPAS', progress: 'PROGRESO', settings: 'AJUSTES', ach: 'LOGROS', missions: 'MISIONES 📋', pass: 'PASE DE VUELO 🎫', home: 'HOGAR 🏡', records: 'RÉCORDS 🏆', profile: 'PERFIL 🐤', inventory: 'INVENTARIO 📦', stats: 'ESTADÍSTICAS 📊', help: 'AYUDA ❓', pvp: 'MULTIJUGADOR 🌐', goal: 'CON METAS 🎯' };
+    const titles = { shop: 'TIENDA', maps: 'MAPAS', settings: 'AJUSTES', ach: 'LOGROS', missions: 'MISIONES 📋', pass: 'PASE DE VUELO 🎫', home: 'HOGAR 🏡', records: 'RÉCORDS 🏆', profile: 'PERFIL 🐤', inventory: 'INVENTARIO 📦', help: 'AYUDA ❓' };
     $('genTitle').textContent = titles[kind] || '';
     $('genCoins').textContent = SAVE.get().coins;
     switch (kind) {
       case 'shop': renderShop(tab); break;
       case 'maps': renderMaps(); break;
-      case 'progress': renderProgress(); break;
       case 'settings': renderSettings(); break;
       case 'missions': renderMissions(); break;
       case 'pass': renderPass(); break;
@@ -1353,10 +1363,7 @@ window.UI = (function () {
       case 'records': renderRecords(); break;
       case 'profile': renderProfile(); break;
       case 'inventory': renderInventory(tab); break;
-      case 'stats': renderStats(); break;
       case 'help': renderHelp(); break;
-      case 'pvp': renderMultiplayer(); break;
-      case 'goal': renderGoalMode(); break;
       default: break;
     }
     $('genBody').scrollTop = 0;

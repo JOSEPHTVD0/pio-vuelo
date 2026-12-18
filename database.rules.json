@@ -2,6 +2,31 @@
   "rules": {
     ".read": false,
     ".write": false,
+    "admins": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || root.child('admins/' + auth.uid + '/active').val() === true)",
+        ".write": "auth != null && root.child('admins/' + auth.uid + '/active').val() === true && root.child('admins/' + auth.uid + '/role').val() === 'superadmin' && $uid !== auth.uid",
+        ".validate": "newData.hasChildren(['uid', 'role', 'active'])",
+        "uid": {
+          ".validate": "newData.isString() && newData.val() === $uid"
+        },
+        "role": {
+          ".validate": "newData.isString() && (newData.val() === 'superadmin' || newData.val() === 'admin' || newData.val() === 'support')"
+        },
+        "active": {
+          ".validate": "newData.isBoolean()"
+        },
+        "email": {
+          ".validate": "newData.isString() && newData.val().length <= 120"
+        },
+        "updatedAt": {
+          ".validate": "newData.isNumber() && newData.val() > 0"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
     "presence": {
       "$uid": {
         ".read": "auth != null",
@@ -251,8 +276,8 @@
     "records": {
       "kills": {
         ".read": true,
-        ".write": "auth != null",
-        ".validate": "newData.hasChildren(['kills', 'uid', 'name', 'at']) && newData.child('uid').val() === auth.uid && newData.child('kills').isNumber() && newData.child('kills').val() >= 1 && newData.child('kills').val() <= 10000 && newData.child('name').isString() && newData.child('name').val().length >= 2 && newData.child('name').val().length <= 16 && newData.child('at').isNumber() && newData.child('at').val() > 0 && (!data.exists() || newData.child('kills').val() > data.child('kills').val())"
+        ".write": "auth != null && (newData.exists() || root.child('admins/' + auth.uid + '/active').val() === true)",
+        ".validate": "newData.val() === null || (newData.hasChildren(['kills', 'uid', 'name', 'at']) && newData.child('uid').val() === auth.uid && newData.child('kills').isNumber() && newData.child('kills').val() >= 1 && newData.child('kills').val() <= 10000 && newData.child('name').isString() && newData.child('name').val().length >= 2 && newData.child('name').val().length <= 16 && newData.child('at').isNumber() && newData.child('at').val() > 0 && (!data.exists() || newData.child('kills').val() > data.child('kills').val()))"
       }
     },
     "recordBoard": {
@@ -285,9 +310,9 @@
     },
     "notifications": {
       "$uid": {
-        ".read": "auth != null && auth.uid === $uid",
+        ".read": "auth != null && (auth.uid === $uid || root.child('admins/' + auth.uid + '/active').val() === true)",
         "$nid": {
-          ".write": "auth != null && auth.uid === $uid",
+          ".write": "auth != null && (auth.uid === $uid || root.child('admins/' + auth.uid + '/active').val() === true)",
           ".validate": "newData.hasChildren(['type', 'title', 'body', 'from', 'at', 'read']) && newData.child('from').isString() && newData.child('from').val() === (data.exists() ? data.child('from').val() : auth.uid) && newData.child('type').isString() && (newData.child('type').val() === 'info' || newData.child('type').val() === 'record' || newData.child('type').val() === 'event' || newData.child('type').val() === 'admin') && newData.child('title').isString() && newData.child('title').val().length >= 1 && newData.child('title').val().length <= 64 && newData.child('body').isString() && newData.child('body').val().length <= 160 && newData.child('at').isNumber() && newData.child('at').val() > 0 && newData.child('read').isBoolean() && (!newData.child('record').exists() || (newData.child('record').isNumber() && newData.child('record').val() >= 0 && newData.child('record').val() <= 10000)) && (!newData.child('fromName').exists() || (newData.child('fromName').isString() && newData.child('fromName').val().length <= 16))",
           "type": { ".validate": "newData.isString() && (newData.val() === 'info' || newData.val() === 'record' || newData.val() === 'event' || newData.val() === 'admin')" },
           "title": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 64" },
