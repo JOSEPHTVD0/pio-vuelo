@@ -53,6 +53,7 @@ window.APP = (function () {
 
   /* --- Avisos reales de la nube (récords superados y panel admin) --- */
   let notificationStop = null;
+  let banStop = null;
   const seenNotifications = new Set();
   function startNotifications() {
     if (!window.CLOUD || typeof CLOUD.watchNotifications !== 'function') return;
@@ -68,13 +69,58 @@ window.APP = (function () {
         seenNotifications.add(n.id);
         const title = String(n.title || 'Pío Vuelo').slice(0, 64);
         const body = String(n.body || '').slice(0, 160);
-        const icon = n.type === 'record' ? '🏆 ' : '🔔 ';
+        const icon = n.type === 'record' ? '🏆 ' : (n.type === 'event' ? '🎪 ' : '🔔 ');
         UI.toast(icon + title + (body ? ' · ' + body : ''), n.type === 'record' ? 'good' : 'info');
         if (typeof CLOUD.markNotificationRead === 'function') {
           CLOUD.markNotificationRead(n.id);
         }
       });
     });
+  }
+
+  // El panel puede bloquear una cuenta en tiempo real. Si el jugador está
+  // volando, lo devolvemos al menú y mostramos el motivo.
+  function applyBanState(ban) {
+    const b = ban && ban.active ? { active: true, reason: String(ban.reason || '') } : { active: false, reason: '' };
+    if (UI.setRemoteState) UI.setRemoteState({ ban: b });
+    if (b.active) {
+      UI.toast('⛔ Tu cuenta está bloqueada' + (b.reason ? ': ' + b.reason : ''), 'warning');
+      if (G.isPlay && G.isPlay()) { try { G.goMenu(); } catch (e) { } }
+    }
+    if (UI.refreshHome) UI.refreshHome();
+  }
+
+  function startBanWatch() {
+    if (!window.CLOUD || typeof CLOUD.watchMyBan !== 'function') return;
+    if (banStop) { try { banStop(); } catch (e) { } banStop = null; }
+    banStop = CLOUD.watchMyBan(applyBanState);
+  }
+
+  function localDateStr() {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  // Configuración global, eventos activos y bloqueo publicados por el panel.
+  async function refreshRemoteState() {
+    if (!window.CLOUD || typeof CLOUD.configured !== 'function' || !CLOUD.configured()) return;
+    try {
+      const cfg = (typeof CLOUD.fetchAppConfig === 'function') ? await CLOUD.fetchAppConfig(true) : null;
+      const events = (typeof CLOUD.fetchActiveEvents === 'function') ? await CLOUD.fetchActiveEvents(8) : [];
+      const ban = (typeof CLOUD.getMyBan === 'function') ? await CLOUD.getMyBan() : { active: false };
+      const daily = (typeof CLOUD.fetchDailyChallenge === 'function') ? await CLOUD.fetchDailyChallenge(localDateStr()) : null;
+      if (typeof SAVE.setRemoteDailyChallenge === 'function') SAVE.setRemoteDailyChallenge(daily);
+      if (cfg && typeof SAVE.applyRemoteConfig === 'function') SAVE.applyRemoteConfig(cfg);
+      if (typeof CLOUD.fetchAdminCatalog === 'function' && window.DAT && typeof DAT.applyAdminCatalog === 'function') {
+        const catalog = await CLOUD.fetchAdminCatalog();
+        DAT.applyAdminCatalog(catalog);
+      }
+      if (UI.setRemoteState) UI.setRemoteState({ config: cfg || {}, events: events || [], ban: ban || { active: false } });
+      if (cfg && cfg.maintenance) UI.toast('🛠️ Mantenimiento en curso. Algunas funciones pueden fallar.', 'warning');
+      if (cfg && cfg.notice) UI.toast('📢 ' + String(cfg.notice).slice(0, 120), 'info');
+      if (ban && ban.active) applyBanState(ban);
+      if (UI.refreshHome) UI.refreshHome();
+    } catch (e) { /* sin red: se juega igual */ }
   }
 
   function finishLoading() {
@@ -111,10 +157,14 @@ window.APP = (function () {
     window.addEventListener('piovuelo:accountchanged', () => {
       if (UI.current() === 'profile') UI.openGeneric('profile');
       startNotifications();
+      startBanWatch();
+      refreshRemoteState();
     });
     // Escucha el buzón privado: el backend entrega ahí los avisos de récord
     // y los mensajes del panel. Sin nube configurada no se hace ninguna red.
     startNotifications();
+    startBanWatch();
+    refreshRemoteState();
     const st = SAVE.get().set;
     SND.setSfx(st.sfx);
     SND.setMusic(st.music);
@@ -190,6 +240,38 @@ window.APP = (function () {
   /* --- Aviso de registro en el primer vuelo --- */
   let pendingFirstRun = null;
 
+  // Un bloqueo del panel impide iniciar cualquier partida, incluso sin red
+  // (mientras la sesión siga siendo la del jugador sancionado).
+  function isBanned() {
+    const ban = (UI.getRemoteBan && UI.getRemoteBan()) || {};
+    return ban.active === true;
+  }
+
+  function warnBan() {
+    const ban = (UI.getRemoteBan && UI.getRemoteBan()) || {};
+    UI.toast('⛔ Tu cuenta está bloqueada' + (ban.reason ? ': ' + ban.reason : ''), 'warning');
+  }
+
+  function isMaintenance() {
+    const cfg = (UI.getRemoteConfig && UI.getRemoteConfig()) || {};
+    return cfg.maintenance === true;
+  }
+
+  function canPlay() {
+    if (isBanned()) { warnBan(); return false; }
+    if (isMaintenance()) {
+      UI.toast('🛠️ El juego está en mantenimiento. Inténtalo de nuevo en unos minutos.', 'warning');
+      return false;
+    }
+    return true;
+  }
+
+  function startPlaySafe(mode) {
+    if (!canPlay()) return false;
+    G.startPlay(mode);
+    return true;
+  }
+
   // Solo para usuarios nuevos de verdad: sin cuenta, sin vuelos y sin haber
   // visto ya el aviso. No exige que la sesión de invitado esté lista todavía,
   // para que el aviso no se pierda si el jugador pulsa Jugar muy rápido.
@@ -205,6 +287,7 @@ window.APP = (function () {
 
   // Si es su primer vuelo, muestra el aviso y guarda la acción pendiente.
   function guardFirstRun(next) {
+    if (!canPlay()) return true;
     if (!firstRunNeedsAccount()) { next(); return false; }
     pendingFirstRun = next;
     $('registerPrompt').classList.remove('hidden');
@@ -240,8 +323,9 @@ window.APP = (function () {
   function bindButtons() {
     const startMode = m => {
       SND.sfx.click();
+      if (!canPlay()) return;
       G.setMode(m);
-      G.startPlay();
+      startPlaySafe();
     };
     $('btnPlay').onclick = () => { SND.sfx.click(); guardFirstRun(() => UI.showModePick()); };
     $('mpFree').onclick = () => startMode('free');
@@ -258,7 +342,7 @@ window.APP = (function () {
     $('mpWind').onclick = () => startMode('wind');
     $('btnModeBack').onclick = () => { SND.sfx.click(); UI.closeModePick(); };
     const btnReplay = document.getElementById('btnReplay');
-    if (btnReplay) btnReplay.onclick = () => { SND.sfx.click(); G.startPlay('replay'); };
+    if (btnReplay) btnReplay.onclick = () => { SND.sfx.click(); startPlaySafe('replay'); };
     const btnContinue = document.getElementById('btnContinue');
     if (btnContinue) btnContinue.onclick = () => {
       SND.sfx.click();
@@ -271,7 +355,7 @@ window.APP = (function () {
       }
       guardFirstRun(() => {
         G.setMode(safeMode);
-        G.startPlay();
+        startPlaySafe();
       });
     };
     const tutGuide = document.getElementById('btnTutorialGuide');
@@ -285,7 +369,7 @@ window.APP = (function () {
     };
     $('btnNextLevel').onclick = () => {
       SND.sfx.click();
-      G.startPlay();
+      startPlaySafe();
     };
     $('btnClearHome').onclick = () => { SND.sfx.click(); G.goMenu(); };
     $('btnPause').onclick = () => { SND.sfx.click(); G.togglePause(); };
@@ -293,12 +377,12 @@ window.APP = (function () {
     $('btnRestart').onclick = () => {
       G.setPaused(false);
       SND.sfx.click();
-      G.startPlay();
+      startPlaySafe();
     };
     $('btnExit').onclick = () => { G.setPaused(false); SND.sfx.click(); G.goMenu(); };
     $('btnRetry').onclick = () => {
       SND.sfx.click();
-      G.startPlay();
+      startPlaySafe();
     };
     $('btnOverHome').onclick = () => { SND.sfx.click(); G.goMenu(); };
     $('btnShare').onclick = () => {
@@ -328,7 +412,7 @@ window.APP = (function () {
         return;
       }
       SND.sfx.click();
-      guardFirstRun(() => G.startPlay('challenge'));
+      guardFirstRun(() => startPlaySafe('challenge'));
     };
     document.querySelectorAll('[data-nav]').forEach(b => {
       b.onclick = () => { SND.sfx.click(); UI.openGeneric(b.getAttribute('data-nav'), b.getAttribute('data-tab')); };

@@ -1,6 +1,9 @@
 import { PIO_ADMIN_FIREBASE } from './firebase-config.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js';
-import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js';
+import {
+  getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut,
+  updatePassword, reauthenticateWithCredential, EmailAuthProvider, sendPasswordResetEmail
+} from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js';
 import {
   getFirestore, collection, getDocs, getDoc, doc, setDoc, updateDoc,
   deleteDoc, query, orderBy, limit, serverTimestamp
@@ -74,6 +77,75 @@ async function audit(action, targetType, targetId, summary, details = '', severi
   }
 }
 
+/* ---------- Utilidades de progreso (accounts/{uid}.save) ---------- */
+function blankSave(name) {
+  return {
+    v: 1, coins: 0, coinsEarned: 0, parts: 0, level: 1, xp: 0,
+    stats: { best: 0, flights: 0, pipes: 0, dist: 0, timePlayed: 0, coinsGot: 0 },
+    items: {}, toolUp: {}, toolMode: {}, toolDur: {},
+    dailyC: { date: '', best: 0, played: false }, dailyH: {}, maxCombo: 0, achieved: [],
+    skin: 'classic', skinsOwned: [{ id: 'classic' }], hat: null, hatsOwned: [],
+    fx: 'fx-none', fxOwned: [{ id: 'fx-none' }], map: 'day', mapsOwned: [{ id: 'day' }],
+    set: { sfx: true, music: true, vib: true, diff: 'normal', gfx: 'auto', mode: 'free' },
+    tutorialDone: true, registrationPrompted: true, history: [],
+    dailyM: { date: '', claimed: [] }, weeklyM: { week: '', claimed: [] },
+    specialM: { claimed: [] }, passClaimed: [], passSeason: '', passPremiumSeason: '',
+    passPremiumClaimed: [], seasonClaimed: [], dailyStreak: 0, firstRun: false,
+    profile: { id: '', name: name || 'Jugador', created: Date.now() },
+    players: [], runs: [], matchLog: [], shields: 0,
+    nest: { decor: { bg: 'bg-cielo', floor: 'fl-pasto', poster: 'po-estrella', rug: 'rug-nada' },
+      decorOwned: ['bg-cielo', 'fl-pasto', 'po-estrella', 'rug-nada'], eggs: [] }
+  };
+}
+async function loadSave(uid) {
+  const snap = await getDoc(doc(db, 'accounts', uid));
+  if (!snap.exists()) return { data: blankSave(''), exists: false, meta: null };
+  const d = snap.data();
+  try {
+    return { data: JSON.parse(d.save || '{}'), exists: true, meta: d };
+  } catch (_) {
+    return { data: blankSave(''), exists: true, meta: d, broken: true };
+  }
+}
+async function writeSave(uid, save, meta) {
+  const uidDoc = meta && meta.uid === uid ? meta.uid : uid;
+  await setDoc(doc(db, 'accounts', uid), {
+    uid: uidDoc,
+    username: String(save.profile?.name || save.username || meta?.username || 'Jugador').slice(0, 16),
+    nameKey: String(meta?.nameKey || (save.profile?.name || 'jugador').toLowerCase()),
+    save: JSON.stringify(save),
+    saveLevel: Math.max(1, Math.min(999, num(save.level, 1))),
+    saveBest: Math.max(0, Math.min(10000000, num(save.stats?.best != null ? save.stats.best : save.best, 0))),
+    saveFlights: Math.max(0, Math.min(100000000, num(save.stats?.flights != null ? save.stats.flights : save.flights, 0))),
+    saveAt: Date.now(), updatedAt: Date.now(), schema: 1
+  }, { merge: true });
+}
+async function patchSave(uid, label, fn) {
+  const cur = await loadSave(uid);
+  const next = fn(cur.data);
+  if (!next || typeof next !== 'object') throw new Error('La copia de progreso no es válida');
+  await writeSave(uid, next, cur.meta);
+  await audit(label, 'account', uid, 'Modificó la copia de progreso');
+  return next;
+}
+function syncProfileSummary(uid, patch) {
+  return updateDoc(doc(db, 'players', uid), { ...patch, updatedAt: Date.now() }).catch(() => null);
+}
+function logTool(text) {
+  const el = $('toolsLog');
+  if (!el) return;
+  el.value = '[' + new Date().toLocaleTimeString() + '] ' + text + '\n' + el.value;
+}
+function sortDocs(docs, key, desc = true) {
+  return docs.slice().sort((a, b) => {
+    const d = desc ? -1 : 1;
+    return (num(a[key]) - num(b[key])) * d;
+  });
+}
+function dateStr(d) {
+  return d.toISOString().slice(0, 10);
+}
+
 function showOnly(id) {
   $('login').classList.add('hidden');
   $('denied').classList.add('hidden');
@@ -124,7 +196,7 @@ document.querySelectorAll('.nav-btn').forEach(btn => {
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
     currentSection = btn.dataset.section;
-    const titles = { players: 'Jugadores', rankings: 'Rankings y récords', economy: 'Economía y recompensas', config: 'Avisos y configuración', audit: 'Auditoría y roles' };
+    const titles = { players: 'Jugadores', rankings: 'Rankings y récords', economy: 'Economía y recompensas', events: 'Eventos', seasons: 'Pases y temporada', challenges: 'Desafíos diarios', catalog: 'Catálogo', sanctions: 'Sanciones', config: 'Avisos y configuración', audit: 'Auditoría y roles', tools: 'Herramientas', account: 'Mi cuenta' };
     $('sectionTitle').textContent = titles[currentSection] || '';
     document.querySelectorAll('.view').forEach(v => v.classList.add('hidden'));
     $('view-' + currentSection).classList.remove('hidden');
@@ -141,22 +213,47 @@ function loadSection() {
   if (currentSection === 'players') loadPlayers($('playerSearch').value.trim());
   if (currentSection === 'rankings') loadRankings();
   if (currentSection === 'economy') loadConfig();
-  if (currentSection === 'config') loadConfig();
+  if (currentSection === 'events') { loadEvents(); loadConfig(); }
+  if (currentSection === 'seasons') loadSeasons();
+  if (currentSection === 'challenges') loadChallenges();
+  if (currentSection === 'catalog') loadCatalog();
+  if (currentSection === 'sanctions') loadSanctions();
+  if (currentSection === 'config') { loadConfig(); loadConfigView(); }
   if (currentSection === 'audit') { loadAdmins(); loadAudit(); }
+  if (currentSection === 'tools') loadToolsInfo();
+  if (currentSection === 'account' && me) $('resetEmail').value = me.email || '';
 }
 
 async function loadDashboard() {
   try {
-    const [players, entries, admins, logs] = await Promise.all([
+    const [players, entries, admins, logs, events, sanctions, challenges, bans] = await Promise.all([
       getDocs(collection(db, 'players')),
       getDocs(collection(db, 'leaderboards/global/entries')),
       getDocs(collection(db, 'admins')),
-      getDocs(collection(db, 'adminAudit'))
+      getDocs(collection(db, 'adminAudit')),
+      getDocs(collection(db, 'adminEvents')),
+      getDocs(collection(db, 'adminSanctions')).catch(() => ({ docs: [] })),
+      getDocs(collection(db, 'dailyChallenges')),
+      get(ref(rtdb, 'bans')).catch(() => ({ val: () => null }))
     ]);
+    const now = Date.now();
+    const activeEvents = events.docs.filter(d => {
+      const e = d.data();
+      return e.active !== false && (!e.start || num(e.start) <= now) && (!e.end || num(e.end) >= now);
+    }).length;
+    const activeSanctions = sanctions.docs.filter(d => {
+      const s = d.data();
+      return !s.until || num(s.until) >= now;
+    }).length;
+    const banMap = bans.val() || {};
     $('statPlayers').textContent = players.size;
     $('statEntries').textContent = entries.size;
+    $('statEvents').textContent = activeEvents;
+    $('statSanctions').textContent = activeSanctions;
     $('statAdmins').textContent = admins.size;
     $('statAudit').textContent = logs.size;
+    $('statChallenges').textContent = challenges.docs.filter(d => d.data().active !== false).length;
+    $('statBanned').textContent = Object.keys(banMap).filter(k => banMap[k] && banMap[k].active).length;
     $('backendPill').textContent = 'Firebase conectado';
   } catch (e) {
     $('backendPill').textContent = 'Sin acceso a Firebase';
@@ -196,11 +293,15 @@ function openPlayer(p) {
   $('editUid').textContent = p.uid;
   const vals = {
     edName: p.name || 'Jugador', edLevel: num(p.level, 1), edXp: num(p.xp),
-    edCoins: num(p.coins), edBest: num(p.best), edFlights: num(p.flights),
+    edCoins: num(p.coins), edParts: num(p.parts), edShields: num(p.shields),
+    edBest: num(p.best), edFlights: num(p.flights),
     edPipes: num(p.pipes || p.pipesDone), edDistance: num(p.distance),
-    edSkin: p.skin || p.equipped?.skin || '', edMap: p.map || p.equipped?.map || ''
+    edSkin: p.skin || p.equipped?.skin || '', edHat: p.hat || p.equipped?.hat || '',
+    edFx: p.fx || p.equipped?.fx || '', edMap: p.map || p.equipped?.map || ''
   };
   Object.entries(vals).forEach(([id, v]) => { $(id).value = v; });
+  $('progUid').textContent = p.uid;
+  $('runsWrap').classList.add('hidden');
   $('rawSave').value = '';
   $('rawSave').classList.add('hidden');
   $('rawSaveBtn').classList.add('hidden');
@@ -214,10 +315,18 @@ $('playerSave').onclick = async () => {
     level: Math.max(1, Math.min(999, num($('edLevel').value, 1))),
     xp: Math.max(0, num($('edXp').value)),
     coins: Math.max(0, num($('edCoins').value)),
+    parts: Math.max(0, num($('edParts').value)),
+    shields: Math.max(0, num($('edShields').value)),
     best: Math.max(0, num($('edBest').value)),
     flights: Math.max(0, num($('edFlights').value)),
     pipes: Math.max(0, num($('edPipes').value)),
     distance: Math.max(0, num($('edDistance').value)),
+    equipped: {
+      skin: $('edSkin').value.trim().slice(0, 32) || 'classic',
+      hat: $('edHat').value.trim().slice(0, 32) || null,
+      fx: $('edFx').value.trim().slice(0, 32) || 'fx-none',
+      map: $('edMap').value.trim().slice(0, 32) || 'day'
+    },
     updatedAt: Date.now()
   };
   try {
@@ -236,8 +345,12 @@ $('playerBan').onclick = async () => {
   const banning = !currentPlayer.banned;
   if (!await confirmAsk(banning ? '¿Banear jugador?' : '¿Desbanear jugador?', banning ? 'El jugador quedará marcado como baneado.' : 'Se retirará la marca de baneo.')) return;
   try {
-    await updateDoc(doc(db, 'players', currentPlayer.uid), {
+    const uid = currentPlayer.uid;
+    await updateDoc(doc(db, 'players', uid), {
       banned: banning, bannedAt: banning ? Date.now() : null, updatedAt: Date.now()
+    });
+    await set(ref(rtdb, 'bans/' + uid), {
+      uid, active: banning, at: Date.now(), reason: 'Panel de administración', by: me.uid
     });
     currentPlayer.banned = banning;
     await audit(banning ? 'ban' : 'unban', 'player', currentPlayer.uid, `${banning ? 'Baneó' : 'Desbaneó'} a ${currentPlayer.name}`);
@@ -255,8 +368,13 @@ $('playerDelete').onclick = async () => {
     await Promise.all([
       deleteDoc(doc(db, 'players', uid)),
       deleteDoc(doc(db, 'leaderboards/global/entries', uid)).catch(() => null),
-      deleteDoc(doc(db, 'accounts', uid)).catch(() => null)
+      deleteDoc(doc(db, 'accounts', uid)).catch(() => null),
+      remove(ref(rtdb, 'bans/' + uid)).catch(() => null),
+      remove(ref(rtdb, 'entitlements/' + uid)).catch(() => null),
+      remove(ref(rtdb, 'leaderboard_live/global/' + uid)).catch(() => null)
     ]);
+    const runs = await getDocs(collection(db, 'players', uid, 'runs')).catch(() => null);
+    if (runs) for (const d of runs.docs) await deleteDoc(d.ref).catch(() => null);
     await audit('eliminar_jugador', 'player', uid, 'Eliminó al jugador ' + currentPlayer.name, '', 'warn');
     toast('Jugador eliminado');
     $('playerEditor').classList.add('hidden');
@@ -280,18 +398,9 @@ $('rawSaveBtn').onclick = async () => {
   if (!raw || raw === 'Sin copia en la nube') { toast('No hay una copia válida', true); return; }
   try {
     const parsed = JSON.parse(raw);
-    await setDoc(doc(db, 'accounts', currentPlayer.uid), {
-      uid: currentPlayer.uid,
-      username: currentPlayer.name || 'Jugador',
-      nameKey: (currentPlayer.name || 'jugador').toLowerCase(),
-      save: raw,
-      saveLevel: num(parsed.level, 1),
-      saveBest: num(parsed.stats?.best, 0),
-      saveFlights: num(parsed.stats?.flights, 0),
-      saveAt: Date.now(),
-      updatedAt: Date.now(),
-      schema: 1
-    }, { merge: true });
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Debe ser un objeto JSON');
+    const cur = await loadSave(currentPlayer.uid);
+    await writeSave(currentPlayer.uid, parsed, cur.meta);
     await audit('editar_progreso', 'player', currentPlayer.uid, 'Reemplazó la copia de progreso');
     toast('Copia de progreso guardada');
   } catch (e) { toast('JSON inválido o sin permiso: ' + e.message, true); }
@@ -309,49 +418,300 @@ $('playerNotify').onclick = async () => {
   } catch (e) { toast(e.message, true); }
 };
 
-async function sendNotice(uid, title, body) {
+async function sendNotice(uid, title, body, type = 'admin') {
   return set(push(ref(rtdb, 'notifications/' + uid)), {
-    type: 'admin', title: title.slice(0, 64), body: body.slice(0, 160),
-    from: me.uid, fromName: 'Equipo Pío Vuelo', at: Date.now(), read: false
+    type: ['admin', 'event', 'info', 'record'].includes(type) ? type : 'admin',
+    title: String(title).slice(0, 64), body: String(body || '').slice(0, 160),
+    from: me.uid, fromName: 'Equipo Pío', at: Date.now(), read: false
   });
 }
 
+/* ---------- Herramientas de progreso y altas ---------- */
+$('newPlayerBtn').onclick = async () => {
+  const uid = $('newUid').value.trim();
+  const name = $('newName').value.trim().slice(0, 16);
+  if (!uid || name.length < 2) { toast('UID y nombre (mín. 2 caracteres) son obligatorios', true); return; }
+  if (!await confirmAsk('Crear jugador', `Se creará el perfil de ${name} con UID ${uid}.`)) return;
+  try {
+    await setDoc(doc(db, 'players', uid), {
+      uid, name, level: Math.max(1, Math.min(999, num($('newLevel').value, 1))),
+      xp: 0, coins: 0, parts: 0, shields: 0, best: 0, flights: 0, pipes: 0,
+      distance: 0, schema: 1, app: '3.7', createdAt: Date.now(), updatedAt: Date.now()
+    }, { merge: true });
+    await writeSave(uid, blankSave(name), null);
+    await audit('crear_jugador', 'player', uid, 'Creó el perfil de ' + name);
+    toast('Jugador creado');
+    $('newUid').value = ''; $('newName').value = '';
+    loadPlayers($('playerSearch').value.trim());
+  } catch (e) { toast(e.message, true); }
+};
+
+$('playerRuns').onclick = async () => {
+  if (!currentPlayer) return;
+  try {
+    const snap = await getDocs(query(collection(db, 'players', currentPlayer.uid, 'runs'), orderBy('createdAt', 'desc'), limit(40)));
+    $('runsTable').querySelector('tbody').innerHTML = snap.docs.map(d => {
+      const r = d.data();
+      return `<tr><td>${fmt(r.createdAt)}</td><td>${esc(r.mode || 'free')}</td><td>${num(r.score)}</td><td>${num(r.pipes)}</td><td>${num(r.coins)}</td><td><button class="btn small danger" data-run="${esc(d.id)}">Borrar</button></td></tr>`;
+    }).join('') || '<tr><td colspan="6" class="muted">Sin vuelos registrados</td></tr>';
+    $('runsWrap').classList.remove('hidden');
+    $('runsWrap').querySelectorAll('[data-run]').forEach(b => b.onclick = async () => {
+      if (!await confirmAsk('Borrar vuelo', 'Se eliminará este vuelo del historial.')) return;
+      await deleteDoc(doc(db, 'players', currentPlayer.uid, 'runs', b.dataset.run));
+      await audit('borrar_vuelo', 'run', b.dataset.run, 'Borró un vuelo de ' + currentPlayer.name);
+      toast('Vuelo borrado');
+      $('playerRuns').click();
+    });
+  } catch (e) { toast(e.message, true); }
+};
+
+$('progGrant').onclick = async () => {
+  if (!currentPlayer) { toast('Selecciona un jugador', true); return; }
+  const uid = currentPlayer.uid;
+  const coins = Math.max(0, num($('progCoins').value));
+  const xp = Math.max(0, num($('progXp').value));
+  const parts = Math.max(0, num($('progParts').value));
+  const shields = Math.max(0, num($('progShields').value));
+  const tools = Math.max(0, num($('progTools').value));
+  const streak = Math.max(0, num($('progStreak').value));
+  if (!await confirmAsk('Entregar lote', `${coins} monedas · ${xp} XP · ${parts} piezas · ${shields} escudos · ${tools} herramientas a ${currentPlayer.name}.`)) return;
+  try {
+    const summary = await patchSave(uid, 'lote_progreso', s => {
+      s.coins = num(s.coins) + coins;
+      s.xp = num(s.xp) + xp;
+      s.parts = num(s.parts) + parts;
+      s.shields = num(s.shields) + shields;
+      s.dailyStreak = streak || num(s.dailyStreak);
+      s.items = s.items && typeof s.items === 'object' ? s.items : {};
+      Object.keys(s.items).forEach(k => { s.items[k] = num(s.items[k]) + tools; });
+      return s;
+    });
+    const p = (await getDoc(doc(db, 'players', uid))).data() || {};
+    await syncProfileSummary(uid, {
+      coins: num(p.coins) + coins, xp: num(p.xp) + xp,
+      parts: num(p.parts) + parts, shields: num(p.shields) + shields
+    });
+    await sendNotice(uid, 'Recompensa recibida', `+${coins}monedas +${xp}XP +${parts}piezas`);
+    toast('Lote entregado · ' + num(summary.coins) + ' monedas');
+    loadPlayers($('playerSearch').value.trim());
+  } catch (e) { toast(e.message, true); }
+};
+
+$('progUnlockAll').onclick = async () => {
+  if (!currentPlayer) { toast('Selecciona un jugador', true); return; }
+  if (!await confirmAsk('Desbloquear todo', 'Se marcarán todas las skins, sombreros, efectos, mapas, logros y decoraciones.')) return;
+  try {
+    await patchSave(currentPlayer.uid, 'desbloquear_todo', s => {
+      const all = (key, id) => {
+        const arr = Array.isArray(s[key]) ? s[key] : [];
+        const items = (window.PIO_ADMIN_CATALOG && window.PIO_ADMIN_CATALOG[key]) || [];
+        items.forEach(x => { if (!arr.some(a => (a && a.id) === x)) arr.push({ id: x }); });
+        if (!arr.some(a => a && a.id === id)) arr.push({ id });
+        s[key] = arr;
+      };
+      all('skinsOwned', 'classic'); all('hatsOwned', 'none');
+      all('fxOwned', 'fx-none'); all('mapsOwned', 'day');
+      all('decorOwned', 'bg-cielo');
+      s.decor = s.decor || {};
+      s.decor.decorOwned = s.decorOwned;
+      s.achieved = Array.isArray(s.achieved) ? s.achieved : [];
+      (window.PIO_ADMIN_CATALOG?.achievements || []).forEach(a => {
+        if (!s.achieved.some(x => (x && x.id) === a)) s.achieved.push({ id: a });
+      });
+      return s;
+    });
+    toast('Objetos desbloqueados');
+  } catch (e) { toast(e.message, true); }
+};
+
+$('progMaxTools').onclick = async () => {
+  if (!currentPlayer) { toast('Selecciona un jugador', true); return; }
+  try {
+    await patchSave(currentPlayer.uid, 'herramientas_max', s => {
+      s.toolUp = s.toolUp && typeof s.toolUp === 'object' ? s.toolUp : {};
+      Object.keys(s.items || {}).forEach(k => { s.toolUp[k] = 10; });
+      (window.PIO_ADMIN_CATALOG?.tools || []).forEach(k => { s.toolUp[k] = 10; });
+      return s;
+    });
+    toast('Herramientas al máximo');
+  } catch (e) { toast(e.message, true); }
+};
+
+$('progPassAll').onclick = async () => {
+  if (!currentPlayer) { toast('Selecciona un jugador', true); return; }
+  try {
+    await patchSave(currentPlayer.uid, 'pase_completo', s => {
+      s.passClaimed = Array.from({ length: 100 }, (_, i) => i + 1);
+      s.passPremiumClaimed = Array.from({ length: 100 }, (_, i) => i + 1);
+      s.seasonClaimed = Array.from({ length: 100 }, (_, i) => i + 1);
+      return s;
+    });
+    toast('Pase y temporada completos');
+  } catch (e) { toast(e.message, true); }
+};
+
+$('progDailyReset').onclick = async () => {
+  if (!currentPlayer) { toast('Selecciona un jugador', true); return; }
+  try {
+    await patchSave(currentPlayer.uid, 'desafio_reset', s => {
+      s.dailyC = { date: '', best: 0, played: false };
+      return s;
+    });
+    toast('Desafío diario reiniciado');
+  } catch (e) { toast(e.message, true); }
+};
+
+$('progResetAll').onclick = async () => {
+  if (!currentPlayer) { toast('Selecciona un jugador', true); return; }
+  if (role !== 'superadmin') { toast('Solo un superadmin puede reiniciar progresos', true); return; }
+  if (!await confirmAsk('Reiniciar progreso', 'La copia en la nube volverá al estado inicial. Esta acción no se puede deshacer.')) return;
+  try {
+    const name = currentPlayer.name || 'Jugador';
+    await writeSave(currentPlayer.uid, blankSave(name), (await loadSave(currentPlayer.uid)).meta);
+    await syncProfileSummary(currentPlayer.uid, {
+      level: 1, xp: 0, coins: 0, parts: 0, shields: 0, best: 0, flights: 0, pipes: 0, distance: 0
+    });
+    await audit('reiniciar_progreso', 'account', currentPlayer.uid, 'Reinició el progreso', '', 'warn');
+    toast('Progreso reiniciado');
+    loadPlayers($('playerSearch').value.trim());
+  } catch (e) { toast(e.message, true); }
+};
+
 async function loadRankings() {
   try {
-    const snap = await getDocs(collection(db, 'leaderboards/global/entries'));
+    const [snap, hidden, recSnap, boardSnap, liveSnap] = await Promise.all([
+      getDocs(collection(db, 'leaderboards/global/entries')),
+      getDocs(collection(db, 'hiddenEntries/global/entries')).catch(() => ({ docs: [] })),
+      get(ref(rtdb, 'records/kills')),
+      get(ref(rtdb, 'recordBoard')),
+      get(ref(rtdb, 'leaderboard_live/global'))
+    ]);
     const rows = [];
     snap.forEach(d => rows.push({ uid: d.id, ...d.data() }));
     rows.sort((a, b) => num(b.best) - num(a.best));
     $('rankTable').querySelector('tbody').innerHTML = rows.map((p, i) => `<tr data-uid="${esc(p.uid)}">
       <td>${i + 1}</td><td>${esc(p.name)}</td><td>${num(p.best)}</td><td>${num(p.level)}</td>
-      <td class="mono">${esc(p.uid)}</td><td><button class="btn small" data-act="hide">Ocultar</button> <button class="btn small danger" data-act="del">Borrar</button></td></tr>`).join('') ||
+      <td class="mono">${esc(p.uid)}</td><td><button class="btn small" data-act="edit">✏️</button> <button class="btn small" data-act="hide">Ocultar</button> <button class="btn small danger" data-act="del">Borrar</button></td></tr>`).join('') ||
       '<tr><td colspan="6" class="muted">Sin entradas</td></tr>';
     $('rankTable').querySelectorAll('tr[data-uid]').forEach(tr => {
       tr.querySelectorAll('button').forEach(b => b.onclick = async e => {
         e.stopPropagation();
         const uid = tr.dataset.uid;
         const entry = rows.find(p => p.uid === uid);
-        if (b.dataset.act === 'hide') {
+        if (b.dataset.act === 'edit') {
+          const name = window.prompt('Nombre del jugador', entry.name || '');
+          if (name === null) return;
+          const best = window.prompt('Mejor puntuación', String(num(entry.best)));
+          if (best === null) return;
+          const level = window.prompt('Nivel', String(num(entry.level, 1)));
+          if (level === null) return;
+          await setDoc(doc(db, 'leaderboards/global/entries', uid), {
+            ...entry, name: String(name).trim().slice(0, 16) || 'Jugador',
+            best: Math.max(0, Math.min(10000000, num(best))),
+            level: Math.max(1, Math.min(999, num(level, 1))), updatedAt: Date.now()
+          });
+          await audit('editar_ranking', 'entry', uid, 'Editó la entrada de ' + entry.name);
+          toast('Entrada editada');
+        } else if (b.dataset.act === 'hide') {
           if (!await confirmAsk('Ocultar entrada', 'Se guarda una copia en hiddenEntries y se retira del ranking.')) return;
           await setDoc(doc(db, 'hiddenEntries/global/entries', uid), { ...entry, hiddenAt: Date.now(), hiddenBy: me.uid });
           await deleteDoc(doc(db, 'leaderboards/global/entries', uid));
+          await remove(ref(rtdb, 'leaderboard_live/global/' + uid)).catch(() => null);
           await audit('ocultar_ranking', 'entry', uid, 'Ocultó a ' + entry.name);
         } else {
           if (!await confirmAsk('Borrar entrada', 'Se elimina permanentemente del ranking.')) return;
           await deleteDoc(doc(db, 'leaderboards/global/entries', uid));
           await audit('borrar_ranking', 'entry', uid, 'Borró a ' + entry.name, '', 'warn');
         }
-        toast('Entrada actualizada');
         loadRankings();
       });
     });
-    const rec = await get(ref(rtdb, 'records/kills'));
-    const v = rec.val();
+    const hiddenRows = hidden.docs.map(d => ({ uid: d.id, ...d.data() }));
+    $('hiddenTable').querySelector('tbody').innerHTML = hiddenRows.map(p => `<tr>
+      <td>${esc(p.name)}</td><td>${num(p.best)}</td><td>${esc(p.hiddenBy || '—')}</td>
+      <td><button class="btn small" data-restore="${esc(p.uid)}">Restaurar</button> <button class="btn small danger" data-hidden-del="${esc(p.uid)}">Borrar</button></td></tr>`).join('') ||
+      '<tr><td colspan="4" class="muted">Sin entradas ocultas</td></tr>';
+    $('hiddenTable').querySelectorAll('[data-restore]').forEach(b => b.onclick = async () => {
+      const p = hiddenRows.find(x => x.uid === b.dataset.restore);
+      const { hiddenAt, hiddenBy, ...clean } = p;
+      await setDoc(doc(db, 'leaderboards/global/entries', p.uid), { ...clean, updatedAt: Date.now() });
+      await deleteDoc(doc(db, 'hiddenEntries/global/entries', p.uid));
+      await audit('restaurar_ranking', 'entry', p.uid, 'Restauró a ' + p.name);
+      toast('Entrada restaurada'); loadRankings();
+    });
+    $('hiddenTable').querySelectorAll('[data-hidden-del]').forEach(b => b.onclick = async () => {
+      if (!await confirmAsk('Borrar copia oculta', 'Se elimina la copia de seguridad.')) return;
+      await deleteDoc(doc(db, 'hiddenEntries/global/entries', b.dataset.hiddenDel));
+      await audit('borrar_oculta', 'entry', b.dataset.hiddenDel, 'Borró una entrada oculta', '', 'warn');
+      loadRankings();
+    });
+
+    const v = recSnap.val();
     $('killRecordInfo').textContent = v
       ? `Récord actual: ${num(v.kills)} eliminaciones · ${esc(v.name || 'Jugador')} · ${fmt(v.at)}`
       : 'No hay récord global registrado.';
+    if (v) { $('killUid').value = v.uid || ''; $('killName').value = v.name || ''; $('killKills').value = num(v.kills); }
+
+    const board = boardSnap.val() || {};
+    $('recordBoardTable').querySelector('tbody').innerHTML = Object.keys(board).map(uid => {
+      const r = board[uid];
+      return `<tr><td>${esc(r.name || uid)}</td><td>${num(r.kills)}</td><td>${fmt(r.at)}</td><td><button class="btn small danger" data-board="${esc(uid)}">Quitar</button></td></tr>`;
+    }).join('') || '<tr><td colspan="4" class="muted">Sin clasificación de eliminaciones</td></tr>';
+    $('recordBoardTable').querySelectorAll('[data-board]').forEach(b => b.onclick = async () => {
+      if (!await confirmAsk('Quitar del ranking', 'Se eliminará esa entrada del tablero de eliminaciones.')) return;
+      await remove(ref(rtdb, 'recordBoard/' + b.dataset.board));
+      await audit('quitar_recordboard', 'record', b.dataset.board, 'Quitó una entrada del tablero', '', 'warn');
+      loadRankings();
+    });
+
+    const live = liveSnap.val() || {};
+    $('liveBoardTable').querySelector('tbody').innerHTML = Object.keys(live).map(uid => {
+      const r = live[uid];
+      return `<tr><td>${esc(r.name || uid)}</td><td>${num(r.best)}</td><td class="mono">${esc(uid)}</td><td><button class="btn small danger" data-live="${esc(uid)}">Quitar</button></td></tr>`;
+    }).join('') || '<tr><td colspan="4" class="muted">Sin ranking en vivo</td></tr>';
+    $('liveBoardTable').querySelectorAll('[data-live]').forEach(b => b.onclick = async () => {
+      await remove(ref(rtdb, 'leaderboard_live/global/' + b.dataset.live));
+      await audit('quitar_live', 'entry', b.dataset.live, 'Quitó una entrada del ranking en vivo');
+      loadRankings();
+    });
   } catch (e) { toast(e.message, true); }
 }
+
+$('killSet').onclick = async () => {
+  const uid = $('killUid').value.trim();
+  const name = $('killName').value.trim().slice(0, 16);
+  const kills = Math.max(1, Math.min(10000, num($('killKills').value, 1)));
+  if (!uid || name.length < 2) { toast('UID y nombre son obligatorios', true); return; }
+  if (!await confirmAsk('Fijar récord', `Se fijará ${kills} eliminaciones para ${name}.`)) return;
+  try {
+    await set(ref(rtdb, 'records/kills'), { kills, uid, name, at: Date.now() });
+    await set(ref(rtdb, 'recordBoard/' + uid), { name, kills, at: Date.now() }).catch(() => null);
+    await audit('fijar_record', 'record', uid, `Fijó ${kills} eliminaciones`, '', 'warn');
+    toast('Récord fijado'); loadRankings();
+  } catch (e) { toast(e.message, true); }
+};
+
+async function syncRank() {
+  const players = await getDocs(collection(db, 'players'));
+  let n = 0;
+  for (const d of players.docs) {
+    const p = d.data();
+    await setDoc(doc(db, 'leaderboards/global/entries', d.id), {
+      uid: d.id, name: p.name || 'Jugador', best: num(p.best), last: num(p.last, num(p.best)),
+      games: num(p.flights), level: num(p.level, 1), updatedAt: Date.now()
+    }).catch(() => null);
+    await set(ref(rtdb, 'leaderboard_live/global/' + d.id), {
+      name: p.name || 'Jugador', best: num(p.best), updatedAt: Date.now()
+    }).catch(() => null);
+    n++;
+  }
+  await audit('sincronizar_ranking', 'leaderboard', 'global', `Sincronizó ${n} jugadores`);
+  return n;
+}
+$('syncRankBtn').onclick = async () => {
+  try { const n = await syncRank(); toast('Ranking sincronizado: ' + n + ' jugadores'); loadRankings(); }
+  catch (e) { toast(e.message, true); }
+};
 $('resetKills').onclick = async () => {
   if (!await confirmAsk('Reiniciar récord', 'Se borrará el récord global de eliminaciones.')) return;
   try {
@@ -368,24 +728,41 @@ async function loadConfig() {
   try {
     const snap = await getDoc(doc(db, 'config', 'app'));
     const c = { ...DEFAULT_CFG, ...(snap.exists() ? snap.data() : {}) };
+    const feat = c.features || {};
     $('cfgCoinMul').value = c.coinMul ?? 1;
     $('cfgXpMul').value = c.xpMul ?? 1;
     $('cfgRewardMul').value = c.rewardMul ?? 1;
     $('cfgShopBase').value = c.shopBase ?? 100;
-    $('cfgEvents').checked = !!c.events;
+    $('cfgVersion').value = c.version || '3.7.0';
+    $('cfgMinVersion').value = c.minVersion || '2.5.0';
+    $('cfgEvents').checked = c.events !== false;
     $('cfgMaintenance').checked = !!c.maintenance;
+    $('cfgFeatLeaderboard').checked = feat.leaderboard !== false;
+    $('cfgFeatPresence').checked = feat.presence !== false;
+    $('cfgFeatCloudSave').checked = feat.cloudSave !== false;
+    $('cfgFeatCatalog').checked = feat.catalog !== false;
+    $('cfgFeatDuels').checked = feat.duels !== false;
     $('bannerText').value = c.notice || '';
   } catch (e) { toast(e.message, true); }
 }
 async function saveConfig(extra = {}) {
   const patch = {
-    coinMul: Math.max(0.1, num($('cfgCoinMul').value, 1)),
-    xpMul: Math.max(0.1, num($('cfgXpMul').value, 1)),
-    rewardMul: Math.max(0.1, num($('cfgRewardMul').value, 1)),
-    shopBase: Math.max(1, num($('cfgShopBase').value, 100)),
+    coinMul: Math.max(0.1, Math.min(10, num($('cfgCoinMul').value, 1))),
+    xpMul: Math.max(0.1, Math.min(10, num($('cfgXpMul').value, 1))),
+    rewardMul: Math.max(0.1, Math.min(10, num($('cfgRewardMul').value, 1))),
+    shopBase: Math.max(1, Math.min(100000, num($('cfgShopBase').value, 100))),
+    version: $('cfgVersion').value.trim().slice(0, 16) || '3.7.0',
+    minVersion: $('cfgMinVersion').value.trim().slice(0, 16) || '2.5.0',
     events: $('cfgEvents').checked,
     maintenance: $('cfgMaintenance').checked,
     notice: $('bannerText').value.trim(),
+    features: {
+      leaderboard: $('cfgFeatLeaderboard').checked,
+      presence: $('cfgFeatPresence').checked,
+      cloudSave: $('cfgFeatCloudSave').checked,
+      catalog: $('cfgFeatCatalog').checked,
+      duels: $('cfgFeatDuels').checked
+    },
     updatedAt: Date.now(),
     ...extra
   };
@@ -410,29 +787,64 @@ $('rewardLoad').onclick = async () => {
       : 'No existe ese jugador.';
   } catch (e) { toast(e.message, true); }
 };
+async function grantReward(uid, coins, xp, parts, shields, item, itemN) {
+  const snap = await getDoc(doc(db, 'players', uid));
+  if (!snap.exists()) throw new Error('No existe ese jugador: ' + uid);
+  const p = snap.data();
+  await updateDoc(doc(db, 'players', uid), {
+    coins: num(p.coins) + coins, xp: num(p.xp) + xp,
+    parts: num(p.parts) + parts, shields: num(p.shields) + shields, updatedAt: Date.now()
+  });
+  await patchSave(uid, 'recompensa', s => {
+    s.coins = num(s.coins) + coins;
+    s.xp = num(s.xp) + xp;
+    s.parts = num(s.parts) + parts;
+    s.shields = num(s.shields) + shields;
+    if (item) {
+      s.items = s.items && typeof s.items === 'object' ? s.items : {};
+      s.items[item] = num(s.items[item]) + Math.max(1, itemN);
+    }
+    return s;
+  });
+  const bits = [];
+  if (coins) bits.push('+' + coins + ' monedas');
+  if (xp) bits.push('+' + xp + ' XP');
+  if (parts) bits.push('+' + parts + ' piezas');
+  if (shields) bits.push('+' + shields + ' escudos');
+  if (item) bits.push(item + ' ×' + Math.max(1, itemN));
+  await sendNotice(uid, 'Recompensa recibida', bits.join(' · '));
+  await audit('recompensa', 'player', uid, 'Entregó ' + bits.join(', '));
+  return bits.join(', ');
+}
 $('rewardSend').onclick = async () => {
   const uid = $('rewardUid').value.trim();
-  const coins = Math.max(0, num($('rewardCoins').value, 0));
-  const xp = Math.max(0, num($('rewardXp').value, 0));
-  if (!uid || (!coins && !xp)) { toast('UID y cantidades son obligatorios', true); return; }
+  const coins = Math.max(0, num($('rewardCoins').value));
+  const xp = Math.max(0, num($('rewardXp').value));
+  const parts = Math.max(0, num($('rewardParts').value));
+  const shields = Math.max(0, num($('rewardShields').value));
+  const item = $('rewardItem').value.trim().slice(0, 32);
+  const itemN = Math.max(1, num($('rewardItemN').value, 1));
+  if (!uid || (!coins && !xp && !parts && !shields && !item)) { toast('UID y cantidades son obligatorios', true); return; }
   try {
-    const snap = await getDoc(doc(db, 'players', uid));
-    if (!snap.exists()) { toast('No existe ese jugador', true); return; }
-    const p = snap.data();
-    await updateDoc(doc(db, 'players', uid), { coins: num(p.coins) + coins, xp: num(p.xp) + xp, updatedAt: Date.now() });
-    const acc = await getDoc(doc(db, 'accounts', uid));
-    if (acc.exists()) {
-      try {
-        const save = JSON.parse(acc.data().save || '{}');
-        save.coins = num(save.coins) + coins;
-        save.xp = num(save.xp) + xp;
-        await setDoc(doc(db, 'accounts', uid), { ...acc.data(), save: JSON.stringify(save), saveAt: Date.now(), updatedAt: Date.now() }, { merge: true });
-      } catch (_) { /* copia no parseable: queda intacta */ }
-    }
-    await sendNotice(uid, 'Recompensa recibida', `+${coins} monedas · +${xp} XP`);
-    await audit('recompensa', 'player', uid, `Entregó ${coins} monedas y ${xp} XP`);
-    toast('Recompensa entregada');
+    const txt = await grantReward(uid, coins, xp, parts, shields, item, itemN);
+    toast('Recompensa entregada: ' + txt);
     $('rewardLoad').click();
+  } catch (e) { toast(e.message, true); }
+};
+
+$('batchSend').onclick = async () => {
+  const coins = Math.max(0, num($('batchCoins').value));
+  const xp = Math.max(0, num($('batchXp').value));
+  if (!coins && !xp) { toast('Indica monedas o XP', true); return; }
+  if (!await confirmAsk('Recompensa masiva', `Se entregará a todos los jugadores: ${coins} monedas y ${xp} XP.`)) return;
+  try {
+    const snap = await getDocs(collection(db, 'players'));
+    let ok = 0;
+    for (const d of snap.docs) {
+      await grantReward(d.id, coins, xp, 0, 0, '', 1).then(() => ok++).catch(() => null);
+    }
+    await audit('recompensa_masiva', 'players', 'all', `Entregó ${coins} monedas y ${xp} XP a ${ok} jugadores`, '', 'warn');
+    toast('Recompensa entregada a ' + ok + ' jugadores');
   } catch (e) { toast(e.message, true); }
 };
 
@@ -449,6 +861,13 @@ $('globalSend').onclick = async () => {
     toast(`Aviso enviado a ${sent} jugadores`);
   } catch (e) { toast(e.message, true); }
 };
+
+async function loadConfigView() {
+  try {
+    const snap = await getDoc(doc(db, 'config', 'app'));
+    $('configView').value = snap.exists() ? JSON.stringify(snap.data(), null, 2) : '{}';
+  } catch (e) { toast(e.message, true); }
+}
 
 async function loadAdmins() {
   try {
@@ -501,9 +920,583 @@ async function loadAudit() {
   try {
     const q = query(collection(db, 'adminAudit'), orderBy('at', 'desc'), limit(150));
     const snap = await getDocs(q);
+    auditRowsCache = snap.docs.map(d => d.data());
     $('auditTable').querySelector('tbody').innerHTML = snap.docs.map(d => {
       const a = d.data();
       return `<tr><td>${fmt(a.at)}</td><td>${esc(a.actorEmail || a.actorUid)}</td><td>${esc(a.action)}</td><td>${esc(a.summary)} ${esc(a.details || '')}</td></tr>`;
     }).join('') || '<tr><td colspan="4">Sin acciones registradas</td></tr>';
   } catch (e) { toast('No se pudo leer la auditoría: ' + e.message, true); }
 }
+
+/* ==================================================================
+   EVENTOS
+   ================================================================== */
+let evEditing = null;
+async function loadEvents() {
+  try {
+    const snap = await getDocs(collection(db, 'adminEvents'));
+    const rows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    rows.sort((a, b) => num(a.start) - num(b.start));
+    const now = Date.now();
+    $('eventsTable').querySelector('tbody').innerHTML = rows.map(e => {
+      const live = e.active !== false && (!e.start || num(e.start) <= now) && (!e.end || num(e.end) >= now);
+      return `<tr><td>${esc(e.name)}</td><td>${esc(e.kind || 'reto')}</td><td>${esc(e.desc || '')}</td>
+        <td>+${num(e.coins)} 🪙 · +${num(e.xp)} XP</td>
+        <td>${live ? '<span class="pill">Activo</span>' : 'Inactivo'}</td>
+        <td><button class="btn small" data-ev-edit="${esc(e.id)}">✏️</button>
+        <button class="btn small" data-ev-notify="${esc(e.id)}">Avisar</button>
+        <button class="btn small danger" data-ev-del="${esc(e.id)}">Borrar</button></td></tr>`;
+    }).join('') || '<tr><td colspan="6" class="muted">Sin eventos</td></tr>';
+    $('eventsTable').querySelectorAll('[data-ev-edit]').forEach(b => b.onclick = () => {
+      const e = rows.find(x => x.id === b.dataset.evEdit);
+      evEditing = e.id;
+      $('evName').value = e.name || ''; $('evDesc').value = e.desc || '';
+      $('evKind').value = e.kind || 'reto'; $('evCoins').value = num(e.coins);
+      $('evXp').value = num(e.xp); $('evActive').checked = e.active !== false;
+      $('evStart').value = num(e.start); $('evEnd').value = num(e.end);
+      toast('Evento cargado para editar');
+    });
+    $('eventsTable').querySelectorAll('[data-ev-notify]').forEach(b => b.onclick = async () => {
+      const e = rows.find(x => x.id === b.dataset.evNotify);
+      if (!await confirmAsk('Avisar del evento', `Se enviará "${e.name}" a todos los jugadores.`)) return;
+      try {
+        const snapP = await getDocs(collection(db, 'players'));
+        for (const d of snapP.docs) await sendNotice(d.id, e.name, String(e.desc || 'Nuevo evento').slice(0, 160), 'event');
+        await audit('aviso_evento', 'event', e.id, 'Avisó del evento ' + e.name);
+        toast('Aviso de evento enviado');
+      } catch (err) { toast(err.message, true); }
+    });
+    $('eventsTable').querySelectorAll('[data-ev-del]').forEach(b => b.onclick = async () => {
+      if (!await confirmAsk('Borrar evento', 'El evento desaparecerá de la portada.')) return;
+      await deleteDoc(doc(db, 'adminEvents', b.dataset.evDel));
+      await audit('borrar_evento', 'event', b.dataset.evDel, 'Borró un evento', '', 'warn');
+      if (evEditing === b.dataset.evDel) { evEditing = null; $('evClear').click(); }
+      loadEvents();
+    });
+  } catch (e) { toast(e.message, true); }
+}
+$('evSave').onclick = async () => {
+  const name = $('evName').value.trim();
+  if (name.length < 2) { toast('Escribe un nombre', true); return; }
+  const payload = {
+    name: name.slice(0, 48), desc: $('evDesc').value.trim().slice(0, 160),
+    kind: $('evKind').value, coins: Math.max(0, num($('evCoins').value)),
+    xp: Math.max(0, num($('evXp').value)), active: $('evActive').checked,
+    start: Math.max(0, num($('evStart').value)), end: Math.max(0, num($('evEnd').value)),
+    updatedAt: Date.now(), createdBy: me.uid
+  };
+  if (payload.end && payload.start && payload.end < payload.start) { toast('El fin no puede ser anterior al inicio', true); return; }
+  try {
+    if (evEditing) await setDoc(doc(db, 'adminEvents', evEditing), payload, { merge: true });
+    else await setDoc(doc(collection(db, 'adminEvents')), payload);
+    await audit(evEditing ? 'editar_evento' : 'crear_evento', 'event', evEditing || name, 'Evento: ' + name);
+    toast(evEditing ? 'Evento actualizado' : 'Evento publicado');
+    evEditing = null; $('evClear').click(); loadEvents(); loadDashboard();
+  } catch (e) { toast(e.message, true); }
+};
+$('evClear').onclick = () => {
+  evEditing = null;
+  ['evName', 'evDesc', 'evCoins', 'evXp', 'evStart', 'evEnd'].forEach(id => { $(id).value = id === 'evCoins' || id === 'evXp' || id === 'evStart' || id === 'evEnd' ? 0 : ''; });
+  $('evKind').value = 'reto'; $('evActive').checked = true;
+};
+$('evToggle').onclick = async () => {
+  try {
+    $('cfgEvents').checked = !$('cfgEvents').checked;
+    await setDoc(doc(db, 'config', 'app'), { events: $('cfgEvents').checked, updatedAt: Date.now() }, { merge: true });
+    await audit('toggle_eventos', 'config', 'app', 'Eventos ' + ($('cfgEvents').checked ? 'activados' : 'desactivados'));
+    toast('Módulo de eventos actualizado');
+  } catch (e) { toast(e.message, true); }
+};
+
+/* ==================================================================
+   PASES Y TEMPORADA
+   ================================================================== */
+let seEditing = null;
+function parseTiers(text) {
+  const v = JSON.parse(text || '[]');
+  if (!Array.isArray(v)) throw new Error('Los tiers deben ser un array JSON');
+  return v;
+}
+async function loadSeasons() {
+  try {
+    const snap = await getDocs(collection(db, 'seasons'));
+    const rows = snap.docs.map(d => ({ key: d.id, ...d.data() }));
+    rows.sort((a, b) => (b.active === true) - (a.active === true));
+    $('seasonsTable').querySelector('tbody').innerHTML = rows.map(s => `<tr>
+      <td class="mono">${esc(s.key)}</td><td>${esc(s.name || '')}</td><td>${esc(s.passName || '')}</td>
+      <td>${num(s.premiumPrice)}</td><td>${s.active ? '<span class="pill">Activa</span>' : '—'}</td>
+      <td><button class="btn small" data-se-edit="${esc(s.key)}">✏️</button> <button class="btn small danger" data-se-del="${esc(s.key)}">Borrar</button></td></tr>`).join('') ||
+      '<tr><td colspan="6" class="muted">Sin temporadas</td></tr>';
+    $('seasonsTable').querySelectorAll('[data-se-edit]').forEach(b => b.onclick = () => {
+      const s = rows.find(x => x.key === b.dataset.seEdit);
+      seEditing = s.key;
+      $('seKey').value = s.key; $('seName').value = s.name || '';
+      $('sePassName').value = s.passName || ''; $('seIcon').value = s.icon || '';
+      $('seAccent').value = s.accent || ''; $('sePrice').value = num(s.premiumPrice);
+      $('seMonths').value = s.months || ''; $('seYear').value = num(s.year, new Date().getFullYear());
+      $('seActive').checked = s.active === true;
+      $('seTiers').value = JSON.stringify(s.tiers || [], null, 1);
+      $('sePremiumTiers').value = JSON.stringify(s.premiumTiers || [], null, 1);
+      $('seSeasonTiers').value = JSON.stringify(s.seasonTiers || [], null, 1);
+      toast('Temporada cargada');
+    });
+    $('seasonsTable').querySelectorAll('[data-se-del]').forEach(b => b.onclick = async () => {
+      if (b.dataset.seDel === 'current') { toast('No se puede borrar el puntero "current"', true); return; }
+      if (!await confirmAsk('Borrar temporada', 'Se eliminará la temporada y sus tiers.')) return;
+      await deleteDoc(doc(db, 'seasons', b.dataset.seDel));
+      await audit('borrar_temporada', 'season', b.dataset.seDel, 'Borró una temporada', '', 'warn');
+      loadSeasons();
+    });
+    const cur = await getDoc(doc(db, 'seasons', 'current'));
+    if (cur.exists()) {
+      $('seCurrentKey').value = cur.data().key || '';
+      $('seCurrentName').value = cur.data().name || '';
+    }
+  } catch (e) { toast(e.message, true); }
+}
+$('seSave').onclick = async () => {
+  const key = $('seKey').value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  if (!key) { toast('La clave es obligatoria', true); return; }
+  if (key === 'current') { toast('"current" está reservado', true); return; }
+  try {
+    const payload = {
+      id: key, key, name: $('seName').value.trim().slice(0, 48),
+      passName: $('sePassName').value.trim().slice(0, 48),
+      icon: $('seIcon').value.trim().slice(0, 8), accent: $('seAccent').value.trim().slice(0, 16),
+      premiumPrice: Math.max(0, num($('sePrice').value)),
+      months: $('seMonths').value.trim().slice(0, 32), year: num($('seYear').value, new Date().getFullYear()),
+      active: $('seActive').checked,
+      tiers: parseTiers($('seTiers').value),
+      premiumTiers: parseTiers($('sePremiumTiers').value),
+      seasonTiers: parseTiers($('seSeasonTiers').value),
+      updatedAt: Date.now()
+    };
+    await setDoc(doc(db, 'seasons', key), payload, { merge: true });
+    await audit(seEditing ? 'editar_temporada' : 'crear_temporada', 'season', key, 'Temporada: ' + payload.name);
+    toast('Temporada guardada'); seEditing = null; loadSeasons();
+  } catch (e) { toast('JSON inválido o sin permiso: ' + e.message, true); }
+};
+$('seCurrentSave').onclick = async () => {
+  const key = $('seCurrentKey').value.trim();
+  if (!key) { toast('Escribe la clave', true); return; }
+  try {
+    await setDoc(doc(db, 'seasons', 'current'), {
+      key, id: key, name: $('seCurrentName').value.trim().slice(0, 48), updatedAt: Date.now()
+    }, { merge: true });
+    await audit('temporada_actual', 'season', 'current', 'Temporada actual: ' + key);
+    toast('Temporada actual fijada'); loadSeasons();
+  } catch (e) { toast(e.message, true); }
+};
+$('seGrantPremium').onclick = async () => {
+  const uid = $('seUid').value.trim();
+  if (!uid) { toast('Escribe un UID', true); return; }
+  try {
+    const cur = await getDoc(doc(db, 'seasons', 'current'));
+    const key = cur.exists() ? (cur.data().key || 'current') : 'current';
+    await patchSave(uid, 'pase_premium', s => {
+      s.passPremiumSeason = key;
+      s.passPremiumClaimed = Array.isArray(s.passPremiumClaimed) ? s.passPremiumClaimed : [];
+      return s;
+    });
+    toast('Pase premium activado');
+  } catch (e) { toast(e.message, true); }
+};
+$('seClaimAll').onclick = async () => {
+  const uid = $('seUid').value.trim();
+  if (!uid) { toast('Escribe un UID', true); return; }
+  try {
+    await patchSave(uid, 'pase_reclamado', s => {
+      s.passClaimed = Array.from({ length: 100 }, (_, i) => i + 1);
+      s.passPremiumClaimed = Array.from({ length: 100 }, (_, i) => i + 1);
+      s.seasonClaimed = Array.from({ length: 100 }, (_, i) => i + 1);
+      return s;
+    });
+    toast('Todos los niveles reclamados');
+  } catch (e) { toast(e.message, true); }
+};
+$('seResetPlayer').onclick = async () => {
+  const uid = $('seUid').value.trim();
+  if (!uid) { toast('Escribe un UID', true); return; }
+  if (!await confirmAsk('Reiniciar pase', 'Se borrarán los reclamos de pase y temporada de ese jugador.')) return;
+  try {
+    await patchSave(uid, 'pase_reset', s => {
+      s.passClaimed = []; s.passPremiumClaimed = []; s.seasonClaimed = [];
+      s.passSeason = ''; s.passPremiumSeason = '';
+      return s;
+    });
+    toast('Pase reiniciado');
+  } catch (e) { toast(e.message, true); }
+};
+
+/* ==================================================================
+   DESAFÍOS DIARIOS
+   ================================================================== */
+function seedForDate(date) {
+  let h = 2166136261;
+  for (let i = 0; i < date.length; i++) { h ^= date.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return Math.abs(h) % 2147483647;
+}
+async function loadChallenges() {
+  try {
+    const snap = await getDocs(collection(db, 'dailyChallenges'));
+    const rows = snap.docs.map(d => ({ date: d.id, ...d.data() }));
+    rows.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    $('challengesTable').querySelector('tbody').innerHTML = rows.map(c => `<tr>
+      <td>${esc(c.date)}</td><td>${num(c.seed)}</td><td>${esc(c.mode || 'challenge')}</td>
+      <td>${num(c.target, 30)}</td><td>${num(c.coins, 150)} 🪙</td>
+      <td>${c.active !== false ? '<span class="pill">Activo</span>' : '—'}</td>
+      <td><button class="btn small" data-ch-edit="${esc(c.date)}">✏️</button> <button class="btn small danger" data-ch-del="${esc(c.date)}">Borrar</button></td></tr>`).join('') ||
+      '<tr><td colspan="7" class="muted">Sin desafíos</td></tr>';
+    $('challengesTable').querySelectorAll('[data-ch-edit]').forEach(b => b.onclick = () => {
+      const c = rows.find(x => x.date === b.dataset.chEdit);
+      $('chDate').value = c.date; $('chSeed').value = num(c.seed);
+      $('chMode').value = c.mode || 'challenge'; $('chTarget').value = num(c.target, 30);
+      $('chCoins').value = num(c.coins, 150); $('chActive').checked = c.active !== false;
+    });
+    $('challengesTable').querySelectorAll('[data-ch-del]').forEach(b => b.onclick = async () => {
+      if (!await confirmAsk('Borrar desafío', 'Se eliminará ese día del calendario.')) return;
+      await deleteDoc(doc(db, 'dailyChallenges', b.dataset.chDel));
+      await audit('borrar_desafio', 'challenge', b.dataset.chDel, 'Borró un desafío diario');
+      loadChallenges();
+    });
+  } catch (e) { toast(e.message, true); }
+}
+$('chSave').onclick = async () => {
+  const date = $('chDate').value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Usa el formato YYYY-MM-DD', true); return; }
+  const payload = {
+    date, seed: Math.max(1, num($('chSeed').value, seedForDate(date))),
+    mode: $('chMode').value, target: Math.max(1, Math.min(1000, num($('chTarget').value, 30))),
+    coins: Math.max(0, num($('chCoins').value, 150)), active: $('chActive').checked,
+    updatedAt: Date.now()
+  };
+  try {
+    await setDoc(doc(db, 'dailyChallenges', date), payload, { merge: true });
+    await audit('guardar_desafio', 'challenge', date, 'Desafío ' + date + ' · objetivo ' + payload.target);
+    toast('Desafío guardado'); loadChallenges(); loadDashboard();
+  } catch (e) { toast(e.message, true); }
+};
+$('chGenerate').onclick = async () => {
+  if (!await confirmAsk('Generar 7 días', 'Se crearán los desafíos de hoy y los 6 días siguientes con semillas estables.')) return;
+  try {
+    const base = new Date();
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(base.getTime() + i * 86400000);
+      const date = dateStr(d);
+      await setDoc(doc(db, 'dailyChallenges', date), {
+        date, seed: seedForDate(date), mode: 'challenge', target: 30,
+        coins: 150, active: true, createdAt: Date.now(), updatedAt: Date.now()
+      }, { merge: true });
+    }
+    await audit('generar_desafios', 'challenge', 'week', 'Generó 7 desafíos diarios');
+    toast('7 desafíos generados'); loadChallenges(); loadDashboard();
+  } catch (e) { toast(e.message, true); }
+};
+$('chClear').onclick = () => {
+  $('chDate').value = ''; $('chSeed').value = ''; $('chTarget').value = 30;
+  $('chCoins').value = 150; $('chActive').checked = true;
+};
+$('chNotify').onclick = async () => {
+  const date = $('chDate').value.trim() || dateStr(new Date());
+  if (!await confirmAsk('Avisar del desafío', `Se anunciará el desafío de ${date} a todos los jugadores.`)) return;
+  try {
+    const snap = await getDocs(collection(db, 'players'));
+    for (const d of snap.docs) await sendNotice(d.id, 'Desafío del día', 'Nuevo desafío diario disponible · ' + date, 'event');
+    await audit('aviso_desafio', 'challenge', date, 'Avisó del desafío ' + date);
+    toast('Aviso enviado');
+  } catch (e) { toast(e.message, true); }
+};
+
+/* ==================================================================
+   CATÁLOGO
+   ================================================================== */
+let catSelected = null;
+async function loadCatalog() {
+  try {
+    const type = $('catType').value;
+    const snap = await getDocs(collection(db, 'catalog', type, 'items'));
+    const rows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    rows.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    window.PIO_ADMIN_CATALOG = window.PIO_ADMIN_CATALOG || {};
+    window.PIO_ADMIN_CATALOG[type] = rows.map(r => r.id);
+    $('catTable').querySelector('tbody').innerHTML = rows.map(r => `<tr>
+      <td class="mono">${esc(r.id)}</td><td>${esc(r.name || r.title || '')}</td>
+      <td>${num(r.price)}</td><td>${r.enabled === false ? 'Desactivado' : 'Activo'}</td>
+      <td><button class="btn small" data-cat-edit="${esc(r.id)}">✏️</button></td></tr>`).join('') ||
+      '<tr><td colspan="5" class="muted">Sin objetos en esta categoría</td></tr>';
+    $('catTable').querySelectorAll('[data-cat-edit]').forEach(b => b.onclick = () => {
+      const r = rows.find(x => x.id === b.dataset.catEdit);
+      catSelected = r.id;
+      $('catId').value = r.id; $('catName').value = r.name || r.title || '';
+      $('catPrice').value = num(r.price); $('catEnabled').checked = r.enabled !== false;
+    });
+  } catch (e) { toast(e.message, true); }
+}
+$('catLoad').onclick = () => { catSelected = null; loadCatalog(); };
+$('catSave').onclick = async () => {
+  const id = $('catId').value.trim();
+  if (!id) { toast('Escribe un ID', true); return; }
+  try {
+    const type = $('catType').value;
+    const cur = await getDoc(doc(db, 'catalog', type, 'items', id));
+    await setDoc(doc(db, 'catalog', type, 'items', id), {
+      ...(cur.exists() ? cur.data() : {}),
+      type, id, name: $('catName').value.trim().slice(0, 64),
+      price: Math.max(0, num($('catPrice').value)), enabled: $('catEnabled').checked,
+      updatedAt: Date.now()
+    }, { merge: true });
+    await audit('guardar_catalogo', 'catalog', type + '/' + id, 'Objeto ' + id + ' guardado');
+    toast('Objeto guardado'); catSelected = null; loadCatalog();
+  } catch (e) { toast(e.message, true); }
+};
+$('catDelete').onclick = async () => {
+  const id = $('catId').value.trim();
+  if (!id) { toast('Escribe un ID', true); return; }
+  if (!await confirmAsk('Eliminar objeto', 'Se borrará del catálogo de la nube.')) return;
+  try {
+    await deleteDoc(doc(db, 'catalog', $('catType').value, 'items', id));
+    await audit('borrar_catalogo', 'catalog', id, 'Objeto borrado', '', 'warn');
+    toast('Objeto eliminado'); $('catId').value = ''; loadCatalog();
+  } catch (e) { toast(e.message, true); }
+};
+
+/* ==================================================================
+   SANCIONES
+   ================================================================== */
+async function loadSanctions() {
+  try {
+    const snap = await getDocs(collection(db, 'adminSanctions')).catch(() => ({ docs: [] }));
+    const rows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    rows.sort((a, b) => num(b.at) - num(a.at));
+    const now = Date.now();
+    $('sanctionsTable').querySelector('tbody').innerHTML = rows.map(s => `<tr>
+      <td>${esc(s.name || s.uid || '—')}</td><td>${esc(s.type)}</td><td>${esc(s.reason || '')}</td>
+      <td>${s.until ? fmt(s.until) : 'Indefinida'}</td>
+      <td>${s.until && num(s.until) < now ? 'Caducada' : ''} <button class="btn small danger" data-san-del="${esc(s.id)}">Quitar</button></td></tr>`).join('') ||
+      '<tr><td colspan="5" class="muted">Sin sanciones</td></tr>';
+    $('sanctionsTable').querySelectorAll('[data-san-del]').forEach(b => b.onclick = async () => {
+      if (!await confirmAsk('Retirar sanción', 'Se elimina el registro de la sanción.')) return;
+      await deleteDoc(doc(db, 'adminSanctions', b.dataset.sanDel));
+      await audit('quitar_sancion', 'sanction', b.dataset.sanDel, 'Retiró una sanción');
+      loadSanctions(); loadDashboard();
+    });
+  } catch (e) { toast(e.message, true); }
+}
+$('sanAdd').onclick = async () => {
+  const uid = $('sanUid').value.trim();
+  const name = $('sanName').value.trim().slice(0, 16) || uid;
+  if (!uid) { toast('Escribe un UID', true); return; }
+  const payload = {
+    uid, name, type: $('sanType').value, reason: $('sanReason').value.trim().slice(0, 160),
+    until: Math.max(0, num($('sanUntil').value)), at: Date.now(), active: true, by: me.uid
+  };
+  try {
+    await setDoc(doc(collection(db, 'adminSanctions')), payload);
+    if (payload.type === 'suspension') {
+      await updateDoc(doc(db, 'players', uid), { banned: true, bannedAt: Date.now(), updatedAt: Date.now() }).catch(() => null);
+      await set(ref(rtdb, 'bans/' + uid), {
+        uid, active: true, at: Date.now(), reason: payload.reason || 'Suspensión', by: me.uid
+      }).catch(() => null);
+      await sendNotice(uid, 'Cuenta sancionada', payload.reason || 'Tu cuenta ha sido suspendida.', 'admin');
+    }
+    await audit('sancion', 'player', uid, `${payload.type}: ${payload.reason}`, '', 'warn');
+    toast('Sanción registrada'); $('sanReason').value = '';
+    loadSanctions(); loadDashboard(); loadPlayers($('playerSearch').value.trim());
+  } catch (e) { toast(e.message, true); }
+};
+$('sanBanPlayer').onclick = async () => {
+  const uid = $('sanUid').value.trim();
+  if (!uid) { toast('Escribe un UID', true); return; }
+  if (!await confirmAsk('Banear jugador', 'Se bloqueará el acceso del jugador.')) return;
+  try {
+    await set(ref(rtdb, 'bans/' + uid), {
+      uid, active: true, at: Date.now(), reason: $('sanReason').value.trim().slice(0, 160) || 'Panel', by: me.uid
+    });
+    await updateDoc(doc(db, 'players', uid), { banned: true, bannedAt: Date.now(), updatedAt: Date.now() }).catch(() => null);
+    await audit('ban', 'player', uid, 'Baneó a ' + ($('sanName').value.trim() || uid), '', 'warn');
+    toast('Jugador baneado'); loadDashboard();
+  } catch (e) { toast(e.message, true); }
+};
+$('sanUnbanPlayer').onclick = async () => {
+  const uid = $('sanUid').value.trim();
+  if (!uid) { toast('Escribe un UID', true); return; }
+  try {
+    await set(ref(rtdb, 'bans/' + uid), { uid, active: false, at: Date.now(), reason: 'Desbaneo', by: me.uid });
+    await updateDoc(doc(db, 'players', uid), { banned: false, bannedAt: null, updatedAt: Date.now() }).catch(() => null);
+    await audit('unban', 'player', uid, 'Desbaneó a ' + uid);
+    toast('Jugador desbaneado'); loadDashboard();
+  } catch (e) { toast(e.message, true); }
+};
+
+/* ==================================================================
+   HERRAMIENTAS GLOBALES
+   ================================================================== */
+function download(name, text, mime) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: mime || 'application/json' }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+}
+async function loadToolsInfo() {
+  try {
+    const [cfg, events, seasons, challenges, duels, bans] = await Promise.all([
+      getDoc(doc(db, 'config', 'app')),
+      getDocs(collection(db, 'adminEvents')),
+      getDocs(collection(db, 'seasons')),
+      getDocs(collection(db, 'dailyChallenges')),
+      get(ref(rtdb, 'duels')).catch(() => ({ val: () => null })),
+      get(ref(rtdb, 'bans')).catch(() => ({ val: () => null }))
+    ]);
+    const d = duels.val() || {}, b = bans.val() || {};
+    logTool('Config: ' + (cfg.exists() ? Object.keys(cfg.data()).length + ' campos' : 'sin documento') +
+      ' · Eventos: ' + events.size + ' · Temporadas: ' + seasons.size +
+      ' · Desafíos: ' + challenges.size + ' · Duelos: ' + Object.keys(d).length +
+      ' · Baneos: ' + Object.keys(b).length);
+  } catch (e) { logTool('Error: ' + e.message); }
+}
+$('toolsExport').onclick = async () => {
+  try {
+    const [cfg, events, seasons, challenges, admins] = await Promise.all([
+      getDoc(doc(db, 'config', 'app')), getDocs(collection(db, 'adminEvents')),
+      getDocs(collection(db, 'seasons')), getDocs(collection(db, 'dailyChallenges')),
+      getDocs(collection(db, 'admins'))
+    ]);
+    const out = {
+      exported: new Date().toISOString(),
+      config: cfg.exists() ? cfg.data() : {},
+      events: events.docs.map(d => ({ id: d.id, ...d.data() })),
+      seasons: seasons.docs.map(d => ({ id: d.id, ...d.data() })),
+      challenges: challenges.docs.map(d => ({ id: d.id, ...d.data() })),
+      admins: admins.docs.map(d => ({ id: d.id, ...d.data() }))
+    };
+    download('pio-vuelo-config.json', JSON.stringify(out, null, 2));
+    await audit('exportar_config', 'config', 'app', 'Exportó la configuración');
+    logTool('Configuración exportada');
+    toast('Exportación descargada');
+  } catch (e) { toast(e.message, true); }
+};
+$('toolsSync').onclick = async () => {
+  try {
+    const n = await syncRank();
+    logTool('Ranking sincronizado: ' + n + ' jugadores');
+    toast('Ranking sincronizado');
+  } catch (e) { toast(e.message, true); }
+};
+$('toolsCleanDuels').onclick = async () => {
+  if (!await confirmAsk('Limpiar duelos', 'Se borrarán los duelos terminados con más de 7 días.')) return;
+  try {
+    const snap = await get(ref(rtdb, 'duels'));
+    const val = snap.val() || {};
+    const old = Date.now() - 7 * 86400000;
+    let n = 0;
+    for (const code of Object.keys(val)) {
+      const d = val[code];
+      if (d && (d.state === 'finished' || !d.state) && num(d.updatedAt || d.createdAt) < old) {
+        await remove(ref(rtdb, 'duels/' + code)); n++;
+      }
+    }
+    await audit('limpiar_duelos', 'duels', 'all', 'Borró ' + n + ' duelos antiguos');
+    logTool('Duelos eliminados: ' + n);
+    toast('Duelos limpios: ' + n);
+  } catch (e) { toast(e.message, true); }
+};
+$('toolsPurgeBans').onclick = async () => {
+  if (!await confirmAsk('Limpiar baneos', 'Se quitarán las marcas de baneo inactivas.')) return;
+  try {
+    const snap = await get(ref(rtdb, 'bans'));
+    const val = snap.val() || {};
+    let n = 0;
+    for (const uid of Object.keys(val)) {
+      if (val[uid] && val[uid].active === false) { await remove(ref(rtdb, 'bans/' + uid)); n++; }
+    }
+    await audit('limpiar_baneos', 'bans', 'all', 'Borró ' + n + ' baneos inactivos');
+    logTool('Baneos inactivos eliminados: ' + n);
+    toast('Baneos limpios: ' + n);
+  } catch (e) { toast(e.message, true); }
+};
+
+/* ==================================================================
+   AUDITORÍA: filtro, exportación y espejo de roles
+   ================================================================== */
+let auditRowsCache = [];
+$('mirrorRoles').onclick = async () => {
+  if (role !== 'superadmin') { toast('Solo un superadmin puede reparar roles', true); return; }
+  try {
+    const snap = await getDocs(collection(db, 'admins'));
+    let n = 0;
+    for (const d of snap.docs) {
+      if (d.id === me.uid) continue;
+      const a = d.data();
+      await set(ref(rtdb, 'admins/' + d.id), {
+        uid: d.id, role: a.role, active: a.active === true,
+        email: a.email || '', updatedAt: Date.now()
+      }).then(() => n++).catch(() => null);
+    }
+    await audit('reparar_espejo', 'admin', 'all', 'Reparó ' + n + ' roles en RTDB');
+    toast('Espejo reparado: ' + n + ' roles');
+  } catch (e) { toast(e.message, true); }
+};
+$('auditFilter').addEventListener('input', () => {
+  const f = $('auditFilter').value.trim().toLowerCase();
+  const rows = auditRowsCache.filter(a =>
+    String(a.action || '').toLowerCase().includes(f) ||
+    String(a.actorEmail || a.actorUid || '').toLowerCase().includes(f) ||
+    String(a.summary || '').toLowerCase().includes(f));
+  $('auditTable').querySelector('tbody').innerHTML = rows.slice(0, 150).map(a =>
+    `<tr><td>${fmt(a.at)}</td><td>${esc(a.actorEmail || a.actorUid)}</td><td>${esc(a.action)}</td><td>${esc(a.summary)} ${esc(a.details || '')}</td></tr>`).join('') ||
+    '<tr><td colspan="4" class="muted">Sin resultados</td></tr>';
+});
+$('auditExport').onclick = () => {
+  const head = 'fecha,operador,accion,detalle\n';
+  const rows = auditRowsCache.map(a => [fmt(a.at), a.actorEmail || a.actorUid, a.action, (a.summary + ' ' + (a.details || '')).trim()]
+    .map(v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"').join(',')).join('\n');
+  download('pio-vuelo-auditoria.csv', head + rows, 'text/csv');
+  toast('Auditoría exportada');
+};
+
+/* ---------- Mi cuenta: cambiar y recuperar contraseña ---------- */
+$('passChange').onclick = async () => {
+  if (!me || !me.email) { toast('La cuenta no tiene correo asociado', true); return; }
+  const current = $('passCurrent').value;
+  const next = $('passNew').value;
+  const repeat = $('passRepeat').value;
+  if (!current || !next) { toast('Completa la clave actual y la nueva', true); return; }
+  if (next !== repeat) { toast('Las nuevas contraseñas no coinciden', true); return; }
+  if (next.length < 6) { toast('La nueva clave debe tener al menos 6 caracteres', true); return; }
+  if (next === current) { toast('La nueva clave debe ser diferente', true); return; }
+  if (!await confirmAsk('Cambiar contraseña', 'Tu acceso al panel seguirá activo con la nueva clave.')) return;
+  try {
+    await reauthenticateWithCredential(auth, EmailAuthProvider.credential(me.email, current));
+    await updatePassword(auth.currentUser, next);
+    $('passCurrent').value = '';
+    $('passNew').value = '';
+    $('passRepeat').value = '';
+    await audit('cambiar_clave', 'account', me.uid, 'Cambió su contraseña de acceso');
+    toast('Contraseña actualizada');
+  } catch (e) {
+    toast(e.code === 'auth/wrong-password' || e.code === 'auth/invalid-credential'
+      ? 'La contraseña actual no es correcta'
+      : 'No se pudo cambiar la clave: ' + e.message, true);
+  }
+};
+$('passResetSelf').onclick = async () => {
+  if (!me || !me.email) { toast('La cuenta no tiene correo asociado', true); return; }
+  if (!await confirmAsk('Enviar restablecimiento', `Se enviará un correo a ${me.email}.`)) return;
+  try {
+    await sendPasswordResetEmail(auth, me.email);
+    await audit('reset_clave', 'account', me.uid, 'Solicitó restablecimiento de su clave');
+    toast('Correo de restablecimiento enviado');
+  } catch (e) { toast(e.message, true); }
+};
+$('resetSend').onclick = async () => {
+  if (role !== 'superadmin') { toast('Solo un superadmin puede recuperar accesos ajenos', true); return; }
+  const email = $('resetEmail').value.trim();
+  if (!email) { toast('Escribe un correo', true); return; }
+  if (!await confirmAsk('Restablecer acceso', `Se enviará un correo de restablecimiento a ${email}.`)) return;
+  try {
+    await sendPasswordResetEmail(auth, email);
+    await audit('reset_clave_ajena', 'admin', email, 'Envió restablecimiento a ' + email);
+    toast('Correo de restablecimiento enviado');
+  } catch (e) { toast(e.message, true); }
+};

@@ -528,6 +528,62 @@ function makeClient(ws) {
     // sigue intacta para la app admin, pero ningún botón del juego la abre.
     ok(await evalJs("typeof CLOUD !== 'undefined' && typeof CLOUD.getDuel === 'function'"), 'la API de salas queda como backend inactivo para compatibilidad');
 
+    // Controles publicados por el panel: eventos, bloqueo, mantenimiento,
+    // precio base y catálogo. Se ejercitan aquí y se restauran al final.
+    ok(await evalJs("typeof UI.setRemoteState === 'function' && typeof UI.getRemoteBan === 'function' && typeof SAVE.applyRemoteConfig === 'function' && typeof DAT.applyAdminCatalog === 'function' && typeof CLOUD.fetchAdminCatalog === 'function'"), 'el juego expone los puentes del panel de administración');
+
+    const remoteEvents = await evalJs(`(function(){
+      UI.setRemoteState({config:{events:true,notice:'Aviso de prueba',maintenance:false},events:[{id:'e1',name:'Evento de prueba',desc:'Prueba',kind:'reto',coins:10,xp:5}],ban:{active:false,reason:''}});
+      UI.refreshHome();
+      UI.openGeneric('events');
+      var title=document.getElementById('genTitle').textContent;
+      var body=document.getElementById('genBody').textContent;
+      var badge=document.getElementById('badgeEvents');
+      return {title:title,body:body,badge:!!badge&&!badge.classList.contains('hidden')};
+    })()`);
+    ok(remoteEvents && remoteEvents.title === 'EVENTOS' && /Evento de prueba/.test(remoteEvents.body), 'la pantalla de Eventos muestra lo que publica el panel', remoteEvents && remoteEvents.title);
+    ok(remoteEvents && remoteEvents.badge, 'el acceso a Eventos muestra el contador de novedades');
+    await evalJs("UI.closeGeneric()");
+
+    const remoteBan = await evalJs(`(function(){
+      UI.setRemoteState({ban:{active:true,reason:'Prueba de baneo'}});
+      UI.refreshHome();
+      var n=document.getElementById('homeNotice');
+      return {ban:UI.getRemoteBan(),text:n?n.textContent:''};
+    })()`);
+    ok(remoteBan && remoteBan.ban.active === true, 'el juego refleja el bloqueo publicado por el panel');
+    ok(remoteBan && /Cuenta bloqueada/.test(remoteBan.text), 'la portada avisa de la cuenta bloqueada');
+
+    const maintenance = await evalJs(`(function(){
+      UI.setRemoteState({config:{events:true,maintenance:true},ban:{active:false,reason:''}});
+      document.getElementById('btnPlay').click();
+      var mp=document.getElementById('screen-modepick');
+      var blocked=!!mp&&mp.classList.contains('hidden');
+      UI.setRemoteState({config:{events:true,maintenance:false}});
+      return {blocked:blocked};
+    })()`);
+    ok(maintenance && maintenance.blocked, 'el mantenimiento del panel impide iniciar partidas');
+
+    const catalog = await evalJs(`(function(){
+      var item=DAT.TOOLS.find(function(t){return t.price>0});
+      var before=item.price;
+      DAT.applyShopBase(50); var half=item.price;
+      DAT.applyShopBase(100); var restored=item.price;
+      var patch={};patch[item.key]={price:123,enabled:false};
+      DAT.applyAdminCatalog({tools:patch});
+      var changed={price:item.price,disabled:item.adminDisabled===true};
+      var back={};back[item.key]={enabled:true};DAT.applyAdminCatalog({tools:back});
+      return {before:before,half:half,restored:restored,changed:changed};
+    })()`);
+    ok(catalog && catalog.half < catalog.before && catalog.restored === catalog.before, 'el precio base del panel reescala la tienda');
+    ok(catalog && catalog.changed.disabled && catalog.changed.price > 0, 'el catálogo del panel puede desactivar artículos y fijar precios');
+
+    await evalJs(`(function(){
+      UI.setRemoteState({config:{},events:[],ban:{active:false,reason:''}});
+      UI.refreshHome();
+      return true;
+    })()`);
+
     // Errores reales de la consola
     const errors = c.events.filter(e =>
       (e.method === 'Runtime.exceptionThrown') ||

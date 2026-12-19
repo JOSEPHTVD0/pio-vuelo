@@ -273,6 +273,19 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    /* ---------- Eventos y sanciones publicados por el panel ----------
+       Los eventos son públicos: el juego los lee para mostrarlos en la
+       portada. Las sanciones son privadas para el equipo. */
+    match /adminEvents/{eventId} {
+      allow read: if true;
+      allow write: if canManage();
+    }
+
+    match /adminSanctions/{sanctionId} {
+      allow read: if isAdmin();
+      allow write: if canManage();
+    }
+
     /* ---------- Panel de administración ---------- */
     match /admins/{uid} {
       allow read: if isSelf(uid);

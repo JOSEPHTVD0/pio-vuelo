@@ -1,4 +1,4 @@
-# Pío Vuelo 3.6.0
+# Pío Vuelo 3.7.0
 
 Juego arcade de un pájaro que vuela entre tubos, con monedas, power-ups, tienda, misiones, récords y progresión. Funciona como aplicación web instalable (PWA) y también como APK Android mediante WebView.
 
@@ -63,6 +63,16 @@ completa está en [`docs/FIREBASE.md`](docs/FIREBASE.md).
 - Clasificación local por dispositivo y ranking online opcional con Firebase.
 - Sonido, efectos visuales y vibración opcional.
 - PWA con caché offline mediante service worker.
+
+## Novedades de la versión 3.7.0
+
+- **Panel con control total:** Jugadores (baneo/desbaneo, reparación de progreso), Rankings (edición del ranking en vivo y del récord global), Economía, Eventos, Pases y temporada, Desafíos diarios, Catálogo, Sanciones, Avisos/configuración, Auditoría con filtro y exportación CSV, Herramientas y Mi cuenta. Cada sección y botón hace una acción real sobre Firebase.
+- **Cambio de contraseña:** el propio panel permite reautenticar y actualizar la contraseña del administrador (`updatePassword`) y enviar restablecimientos por correo, sin salir de la app.
+- **Controles que llegan al juego:** `config/app` (multiplicadores, `shopBase`, `notice`, `maintenance` y `events`), `adminEvents`, `dailyChallenges`, `catalog/{tipo}/items/{id}` y `bans/{uid}` se leen directamente desde Firestore/RTDB. Sin Cloud Functions: si no hay red o la nube está apagada, el juego sigue con valores locales.
+- **Eventos y bloqueo en partida:** la pantalla de Eventos muestra lo que publica el panel con aviso y contador; `events: false` oculta el acceso; un baneo activo devuelve al jugador al menú e impide iniciar partidas; `maintenance` bloquea temporalmente el juego.
+- **Desafío diario remoto:** el panel fija la semilla del escenario y la recompensa del reto del día; sin documento remoto se mantiene el desafío local.
+- **Caché/versión:** PWA actualiza a `piovuelo-v38`, versión `3.7.0` (Android versionCode 45).
+- **Pruebas:** `npm test` 520/520, humo de navegador 60/60, reglas con emuladores 127/127 y configuración 132/132.
 
 ## Novedades de la versión 3.6.0
 
@@ -296,13 +306,13 @@ real** (sin conexión, caché y reintento) y que el juego sigue funcionando offl
 Con `PIO_EMULATORS=1` añade el flujo completo de cuentas: aviso del primer vuelo,
 registro, restauración en un dispositivo nuevo, cierre de sesión y elección entre
 los dos progresos.
-Actualmente son **52 comprobaciones** y no debe haber errores de JavaScript. Verifica que la moneda superior ya no abre ningún panel admin, que `Estadísticas`/`Progreso` no están en la navegación, que los cuatro modos retirados están ocultos y desactivados y que la API del motor los bloquea, además de la partida real, la nube, los récords y el corte de red. Con los emuladores se prueba el flujo completo de cuentas. El panel de administración se valida por separado con `npm run test:firebase` y `npm run test:rules`; su guía está en `docs/ADMIN.md`.
+Actualmente son **60 comprobaciones** y no debe haber errores de JavaScript. Verifica que la moneda superior ya no abre ningún panel admin, que `Estadísticas`/`Progreso` no están en la navegación, que los cuatro modos retirados están ocultos y desactivados y que la API del motor los bloquea, además de la partida real, la nube, los récords y el corte de red. Con los emuladores se prueba el flujo completo de cuentas. El panel de administración se valida por separado con `npm run test:firebase` y `npm run test:rules`; su guía está en `docs/ADMIN.md`.
 Requiere Chrome o Edge instalado; se puede indicar otro ejecutable con
 `CHROME_PATH`. En un entorno sin red, `SKIP_ONLINE=1` omite solo el bloque online.
 
 ## Limitaciones conocidas
 
-- El APK Android se recompila con `powershell -File android\build.ps1`. En esta máquina están disponibles JDK 17 (`C:\Program Files\Java\jdk-17`) y Android SDK (`C:\AndroidSDK`); `dist/PioVuelo.apk` se ha regenerado como **v3.6.0 (versionCode 44)**: **7.080.427 bytes** y SHA-256 `D38DA92DED2E1D05E2D60ACD91367F8AF9ECB271C9F8E87C6A2AD1A5DC909F08`. No hay un dispositivo Android conectado por ADB, así que falta probar la instalación y apertura en un móvil real.
+- El APK Android se recompila con `powershell -File android\build.ps1`. En esta máquina están disponibles JDK 17 (`C:\Program Files\Java\jdk-17`) y Android SDK (`C:\AndroidSDK`); `dist/PioVuelo.apk` se ha regenerado como **v3.7.0 (versionCode 45)**: **7.084.523 bytes** y SHA-256 `C05848AF9154E6914177EBD21E3EBC6C55CE143512B30861940651D5A62C1D37`. No hay un dispositivo Android conectado por ADB, así que falta probar la instalación y apertura en un móvil real.
 - La verificación incluye pruebas headless (507/507), comprobaciones HTTP, reglas con emuladores (89/89), backend (41/41 y 21/21 con emuladores) y una prueba real en Chrome headless (`node tools/browser-smoke.js`, 100/100 con emuladores y 55/55 en modo offline, incluido el modo offline, las cuentas, las salas online, la supervivencia, la clasificación de eliminaciones y el panel ampliado). Aun así, conviene revisar la portada, el Pase Prémium, los mapas nuevos, el ranking online y una carrera 1v1 en dos dispositivos Android reales antes de darlos por cerrados.
 - **Notificaciones entre jugadores:** el buzón `notifications/{uid}` es privado y las reglas solo permiten escribir en el propio. La entrega real la hace el backend de `functions/` con Admin SDK. Para desplegarlo hay que activar el plan Blaze (Cloud Functions lo exige); mientras no esté desplegado, el récord global y el historial sí se publican y el panel muestra el estado real en lugar de simular un envío que fallaría.
 - El ranking global solo muestra marcas con más de 0 puntos. Las entradas antiguas con 0 puntos que ya existan en Firestore no se muestran y no se pueden borrar desde el cliente porque las reglas lo impiden; para limpiarlas hace falta la consola de Firebase o el Admin SDK.

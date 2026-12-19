@@ -1028,7 +1028,8 @@ window.DAT = (function () {
 
   /* Aplica el reequilibrio UNA vez a todo el catálogo de tienda.
    * Los precios 0 (iniciales/gratis) se conservan. */
-  [SKINS, HATS, EFFECTS, MAPS, TOOLS, EGGS, DECOR].forEach(list => {
+  const SHOP_LISTS = [SKINS, HATS, EFFECTS, MAPS, TOOLS, EGGS, DECOR];
+  SHOP_LISTS.forEach(list => {
     list.forEach(it => {
       if (typeof it.price === 'number' && it.price > 0) {
         it.basePrice = it.price;
@@ -1036,6 +1037,49 @@ window.DAT = (function () {
       }
     });
   });
+
+  // El panel de administración puede reescalar todos los precios a la vez.
+  // 100 = catálogo original; 50 = mitad de precio; 200 = el doble.
+  // Como la interfaz y el cobro leen `price`, un solo cambio aquí basta.
+  let shopFactor = 1;
+  function applyShopBase(base) {
+    const b = Math.max(1, Math.min(100000, Number(base) || 100));
+    shopFactor = b / 100;
+    SHOP_LISTS.forEach(list => {
+      list.forEach(it => {
+        if (typeof it.basePrice === 'number' && it.basePrice > 0) {
+          it.price = ECONOMY.price(it.basePrice * shopFactor);
+        }
+      });
+    });
+  }
+
+  // Sobrescribe precios y visibilidad de objetos concretos publicados por el
+  // panel en catalog/{type}/items/{id}. Solo afecta a objetos que ya existen
+  // en el catálogo del juego; nunca inventa objetos nuevos.
+  function applyAdminCatalog(overrides) {
+    if (!overrides || typeof overrides !== 'object') return;
+    const lists = {
+      skins: SKINS, hats: HATS, effects: EFFECTS, maps: MAPS,
+      tools: TOOLS, eggs: EGGS, decor: DECOR
+    };
+    Object.keys(lists).forEach(type => {
+      const group = overrides[type];
+      if (!group || typeof group !== 'object') return;
+      Object.keys(group).forEach(id => {
+        const it = lists[type].find(x => (x.id === id || x.key === id));
+        if (!it) return;
+        const o = group[id] || {};
+        const p = Number(o.price);
+        if (o.price != null && isFinite(p) && p > 0) {
+          it.basePrice = p;
+          it.price = ECONOMY.price(p * shopFactor);
+        }
+        if (o.enabled === false) it.adminDisabled = true;
+        else if (o.enabled === true) it.adminDisabled = false;
+      });
+    });
+  }
 
   return {
     SKINS, HATS, EFFECTS, MAPS, ACH, DIFFS, TOOLS, MISSIONS, PASS_TIERS, SEASON_TIERS,
@@ -1045,7 +1089,7 @@ window.DAT = (function () {
     getSkin, getHat, getFx, getMap, getDiff, getAch, getTool,
     isExclusive, rarityOf, mapCfg,
     skinStats, boxDef, evolveStage,
-    ECONOMY, TOOL_DUR, TOOL_MAX_LEVEL, toolMaxDur, toolWear,
+    ECONOMY, applyShopBase, applyAdminCatalog, TOOL_DUR, TOOL_MAX_LEVEL, toolMaxDur, toolWear,
     NEST_LEVELS, NEST_MAX_OBJ, nestInfo, nestObjPos,
     EGGS, getEgg, eggPool,
     DECOR, getDecor, decorsByCat

@@ -1943,6 +1943,178 @@ window.CLOUD = (function () {
   }
 
   /* ------------------------------------------------------------------ */
+  /* Config remota, eventos y sanciones (panel admin)                    */
+  /* ------------------------------------------------------------------ */
+
+  let appConfigCache = null;
+  let appConfigAt = 0;
+
+  function normalizeAppConfig(raw) {
+    const c = raw && typeof raw === 'object' ? raw : {};
+    const f = c.features && typeof c.features === 'object' ? c.features : {};
+    return {
+      coinMul: Math.max(0.1, Math.min(10, Number(c.coinMul) || 1)),
+      xpMul: Math.max(0.1, Math.min(10, Number(c.xpMul) || 1)),
+      rewardMul: Math.max(0.1, Math.min(10, Number(c.rewardMul) || 1)),
+      shopBase: Math.max(1, Math.min(100000, Number(c.shopBase) || 100)),
+      events: c.events !== false,
+      maintenance: c.maintenance === true,
+      notice: String(c.notice || '').slice(0, 160),
+      version: String(c.version || '').slice(0, 16),
+      minVersion: String(c.minVersion || '').slice(0, 16),
+      features: {
+        leaderboard: f.leaderboard !== false,
+        presence: f.presence !== false,
+        cloudSave: f.cloudSave !== false,
+        catalog: f.catalog !== false,
+        duels: f.duels !== false
+      },
+      updatedAt: Math.max(0, Number(c.updatedAt) || 0)
+    };
+  }
+
+  async function fetchAppConfig(force) {
+    const now = Date.now();
+    if (!force && appConfigCache && (now - appConfigAt) < 60000) return appConfigCache;
+    if (!configured()) return appConfigCache || normalizeAppConfig({});
+    try {
+      await init();
+      if (!state.ready || !db) return appConfigCache || normalizeAppConfig({});
+      const snap = await M.fsMod.getDoc(M.fsMod.doc(db, 'config', 'app'));
+      appConfigCache = normalizeAppConfig(snap.exists() ? snap.data() : {});
+      appConfigAt = now;
+      emit('config', appConfigCache);
+      return appConfigCache;
+    } catch (err) {
+      warn('fetchAppConfig:', err);
+      return appConfigCache || normalizeAppConfig({});
+    }
+  }
+
+  function getAppConfig() {
+    return appConfigCache || normalizeAppConfig({});
+  }
+
+  async function fetchActiveEvents(max) {
+    if (!configured()) return [];
+    try {
+      await init();
+      if (!state.ready || !db) return [];
+      const snap = await M.fsMod.getDocs(M.fsMod.collection(db, 'adminEvents'));
+      const now = Date.now();
+      const lim = clampInt(max, 1, 20);
+      return snap.docs.map(function (d) {
+        const e = d.data() || {};
+        return {
+          id: d.id,
+          name: String(e.name || 'Evento').slice(0, 48),
+          desc: String(e.desc || '').slice(0, 160),
+          kind: String(e.kind || 'reto').slice(0, 16),
+          coins: clampInt(e.coins, 0, 999999),
+          xp: clampInt(e.xp, 0, 999999),
+          active: e.active !== false,
+          start: Math.max(0, Number(e.start) || 0),
+          end: Math.max(0, Number(e.end) || 0)
+        };
+      }).filter(function (e) {
+        return e.active && (!e.start || e.start <= now) && (!e.end || e.end >= now);
+      }).sort(function (a, b) { return (a.start || 0) - (b.start || 0); }).slice(0, lim);
+    } catch (err) {
+      warn('fetchActiveEvents:', err);
+      return [];
+    }
+  }
+
+  // Catálogo editable desde el panel: solo precios y visibilidad de objetos
+  // que ya existen en el juego. Nunca se confía en el cliente para crear objetos.
+  async function fetchAdminCatalog() {
+    if (!configured()) return {};
+    try {
+      await init();
+      if (!state.ready || !db) return {};
+      const out = {};
+      const types = ['skins', 'hats', 'effects', 'maps', 'tools', 'eggs', 'decor'];
+      for (let i = 0; i < types.length; i++) {
+        const type = types[i];
+        const snap = await M.fsMod.getDocs(M.fsMod.collection(db, 'catalog', type, 'items'));
+        snap.docs.forEach(function (d) {
+          const v = d.data() || {};
+          const id = String(v.id || d.id).slice(0, 64);
+          out[type] = out[type] || {};
+          out[type][id] = {
+            id: id,
+            price: Math.max(0, Math.floor(Number(v.price) || 0)),
+            enabled: v.enabled !== false
+          };
+        });
+      }
+      return out;
+    } catch (err) {
+      warn('fetchAdminCatalog:', err);
+      return {};
+    }
+  }
+
+  async function fetchDailyChallenge(dateStr) {
+    if (!configured()) return null;
+    try {
+      await init();
+      if (!state.ready || !db) return null;
+      const id = String(dateStr || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(id)) return null;
+      const snap = await M.fsMod.getDoc(M.fsMod.doc(db, 'dailyChallenges', id));
+      if (!snap.exists()) return null;
+      const c = snap.data() || {};
+      return {
+        date: id,
+        seed: Math.max(1, Math.floor(Number(c.seed) || 1)),
+        mode: cleanMode(c.mode || 'challenge'),
+        target: clampInt(c.target, 1, 1000),
+        coins: clampInt(c.coins, 0, 999999),
+        active: c.active !== false
+      };
+    } catch (err) {
+      warn('fetchDailyChallenge:', err);
+      return null;
+    }
+  }
+
+  async function getMyBan() {
+    await init();
+    if (!state.ready || !rtdb || !state.uid) return { active: false };
+    try {
+      const snap = await M.rtdbMod.get(M.rtdbMod.ref(rtdb, 'bans/' + state.uid));
+      if (!snap.exists()) return { active: false };
+      const b = snap.val() || {};
+      return {
+        active: b.active === true,
+        reason: String(b.reason || '').slice(0, 160),
+        at: Math.max(0, Number(b.at) || 0)
+      };
+    } catch (err) {
+      warn('getMyBan:', err);
+      return { active: false };
+    }
+  }
+
+  function watchMyBan(cb) {
+    if (typeof cb !== 'function') return function () {};
+    let stop = function () {};
+    (async function () {
+      await init();
+      if (!state.ready || !rtdb || !state.uid) return;
+      const ref = M.rtdbMod.ref(rtdb, 'bans/' + state.uid);
+      const handler = function (snap) {
+        const b = snap.exists() ? (snap.val() || {}) : {};
+        cb({ active: b.active === true, reason: String(b.reason || '').slice(0, 160), at: Math.max(0, Number(b.at) || 0) });
+      };
+      M.rtdbMod.onValue(ref, handler, function (err) { warn('watchMyBan:', err); });
+      stop = function () { try { M.rtdbMod.off(ref, 'value', handler); } catch (e) {} };
+    })().catch(function (err) { warn('watchMyBan init:', err); });
+    return function () { try { stop(); } catch (e) {} };
+  }
+
+  /* ------------------------------------------------------------------ */
   /* Backend dedicado (Cloud Functions)                                  */
   /* ------------------------------------------------------------------ */
 
@@ -2158,6 +2330,13 @@ window.CLOUD = (function () {
     getAdminStatus: getAdminStatus,
     markNotificationRead: markNotificationRead,
     watchNotifications: watchNotifications,
-    stopNotifications: stopNotifications
+    stopNotifications: stopNotifications,
+    fetchAppConfig: fetchAppConfig,
+    getAppConfig: getAppConfig,
+    fetchActiveEvents: fetchActiveEvents,
+    fetchDailyChallenge: fetchDailyChallenge,
+    fetchAdminCatalog: fetchAdminCatalog,
+    getMyBan: getMyBan,
+    watchMyBan: watchMyBan
   };
 })();

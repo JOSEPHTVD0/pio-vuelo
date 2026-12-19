@@ -482,7 +482,22 @@ window.SAVE = (function () {
   }
 
   /* --- XP / nivel --- */
-  function tuning() { return (data && data.tuning) || {}; }
+  let remoteTuning = null;
+  function applyRemoteConfig(cfg) {
+    if (!cfg || typeof cfg !== 'object') return getTuning();
+    remoteTuning = {
+      coinMul: Math.max(0.1, Math.min(10, Number(cfg.coinMul) || 1)),
+      xpMul: Math.max(0.1, Math.min(10, Number(cfg.xpMul) || 1)),
+      rewardMul: Math.max(0.1, Math.min(10, Number(cfg.rewardMul) || 1)),
+      shopBase: Math.max(1, Math.min(100000, Number(cfg.shopBase) || 100))
+    };
+    if (window.DAT && typeof DAT.applyShopBase === 'function') DAT.applyShopBase(remoteTuning.shopBase);
+    return Object.assign({}, getTuning(), remoteTuning);
+  }
+  function tuning() {
+    const base = (data && data.tuning) || {};
+    return remoteTuning ? Object.assign({}, base, remoteTuning) : base;
+  }
   function xpFor(level) {
     // Curva más exigente (v3.5.0) y ajustable desde el panel de administración.
     const t = tuning();
@@ -521,7 +536,12 @@ window.SAVE = (function () {
       playBonus: Math.max(0, Math.min(10, pick(t.playBonus, 1)))
     };
   }
-  function getTuning() { return Object.assign({}, sanitizeTuning(data.tuning)); }
+  // Devuelve la configuración efectiva: la local del dispositivo con los
+  // multiplicadores publicados por el panel de administración encima.
+  function getTuning() {
+    const base = sanitizeTuning(data.tuning);
+    return remoteTuning ? Object.assign({}, base, remoteTuning) : base;
+  }
   function setTuning(patch) {
     data.tuning = sanitizeTuning(Object.assign({}, data.tuning, patch || {}));
     save();
@@ -861,6 +881,7 @@ window.SAVE = (function () {
     if (owns(data[cat.list], id)) return { ok: false, msg: 'Ya lo tienes' };
     const item = cat.DAT.find(i => i.id === id);
     if (!item) return { ok: false, msg: 'No existe' };
+    if (item.adminDisabled) return { ok: false, msg: 'No disponible' };
     if (DAT.isExclusive && DAT.isExclusive(item)) return { ok: false, msg: 'exclusivo' };
     if (item.week && !DAT.isUnlocked(item)) return { ok: false, msg: 'Se habilitará en la ' + DAT.weekLabel(item) };
     if (data.coins < item.price) return { ok: false, msg: 'no_money' };
@@ -932,6 +953,7 @@ window.SAVE = (function () {
   function buyTool(id) {
     const tool = DAT.getTool(id);
     if (!tool) return { ok: false, msg: 'No existe' };
+    if (tool.adminDisabled) return { ok: false, msg: 'No disponible' };
     if (DAT.isExclusive && DAT.isExclusive(tool)) return { ok: false, msg: 'exclusivo' };
     if (tool.week && !DAT.isUnlocked(tool)) return { ok: false, msg: 'Se habilitará en la ' + DAT.weekLabel(tool) };
     if (data.coins < tool.price) return { ok: false, msg: 'no_money' };
@@ -1228,6 +1250,26 @@ window.SAVE = (function () {
   function getEvents() { return adminStore().events.slice(0, 40); }
 
   /* --- Desafío diario 🌙 --- */
+  // El panel puede publicar el reto del día (semilla, objetivo y recompensa).
+  // Sin conexión se usa el desafío local de siempre.
+  let remoteDaily = null;
+  function setRemoteDailyChallenge(c) {
+    if (!c || c.active === false || c.date !== todayStr(new Date())) {
+      remoteDaily = null;
+      return null;
+    }
+    remoteDaily = {
+      date: c.date,
+      seed: Math.max(1, Math.floor(Number(c.seed) || 1)),
+      target: Math.max(1, Math.floor(Number(c.target) || 30)),
+      coins: Math.max(0, Math.floor(Number(c.coins) || 0))
+    };
+    return Object.assign({}, remoteDaily);
+  }
+  function getRemoteDailyChallenge() {
+    return remoteDaily ? Object.assign({}, remoteDaily) : null;
+  }
+
   function chalToday() {
     const today = todayStr(new Date());
     if (data.dailyC.date !== today) {
@@ -1251,7 +1293,10 @@ window.SAVE = (function () {
     }
     const today = todayStr(new Date());
     if (!data.dailyH[today] || score > data.dailyH[today]) data.dailyH[today] = score;
-    const bonus = score >= 35 ? 150 : score >= 15 ? 75 : score >= 5 ? 30 : 5;
+    const localBonus = score >= 35 ? 150 : score >= 15 ? 75 : score >= 5 ? 30 : 5;
+    const bonus = remoteDaily
+      ? Math.max(1, Math.round(remoteDaily.coins * Math.min(1, score / remoteDaily.target)))
+      : localBonus;
     addCoins(bonus);
     save();
     return { bonus: bonus, best: dc.best, isBest: isBest, score: score };
@@ -1573,6 +1618,7 @@ window.SAVE = (function () {
   function buyDecor(id) {
     const d = DAT.getDecor(id);
     if (!d) return { ok: false, msg: 'No existe' };
+    if (d.adminDisabled) return { ok: false, msg: 'No disponible' };
     if (owns(data.nest.decorOwned, id)) return { ok: false, msg: 'Ya lo tienes' };
     if (data.coins < d.price) return { ok: false, msg: 'no_money' };
     data.coins -= d.price;
@@ -1606,6 +1652,7 @@ window.SAVE = (function () {
   function buyEgg(id) {
     const def = DAT.getEgg(id);
     if (!def) return { ok: false, msg: 'No existe' };
+    if (def.adminDisabled) return { ok: false, msg: 'No disponible' };
     if ((data.nest.eggs || []).length >= NEST_MAX_EGGS) return { ok: false, msg: 'Incubadora llena: 2 huevos como máximo 🥚' };
     if (data.coins < def.price) return { ok: false, msg: 'no_money' };
     const pool = DAT.eggPool(SAVE);
@@ -1696,7 +1743,8 @@ window.SAVE = (function () {
     shieldCount, addShield, useShield,
     getRadar, setRadar, resetRadar, getGoalPipes, setGoalPipes,
     getMatches, logMatch, normalizeRadar, GOAL_PIPES,
-    lastSaveError, lastLoadError
+    lastSaveError, lastLoadError,
+    applyRemoteConfig, setRemoteDailyChallenge, getRemoteDailyChallenge
   };
   return SAVE;
 })();

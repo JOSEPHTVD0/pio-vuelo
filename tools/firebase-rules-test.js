@@ -756,6 +756,76 @@ async function main() {
     return setDoc(doc(help.db, 'config', 'app'), { coinMul: 5 }, { merge: true });
   });
 
+  console.log('\nPanel de administración · eventos, temporadas y control de jugadores');
+  await expectOk('el panel publica un evento', function () {
+    return setDoc(doc(ops.db, 'adminEvents', 'evento-prueba'), {
+      name: 'Evento de prueba', kind: 'reto', desc: 'Prueba de reglas',
+      coins: 10, xp: 5, active: true, start: 0, end: 0, updatedAt: Date.now()
+    });
+  });
+  await expectOk('un jugador lee los eventos activos', function () {
+    return getDocs(collection(a.db, 'adminEvents'));
+  });
+  await expectDenied('un jugador no puede publicar eventos', function () {
+    return setDoc(doc(a.db, 'adminEvents', 'falso'), { name: 'Falso' });
+  });
+  await expectOk('el panel registra una sanción', function () {
+    return setDoc(doc(ops.db, 'adminSanctions', 'sc-prueba'), {
+      uid: uidA, name: 'TesterA', type: 'aviso', reason: 'Prueba', at: Date.now(), active: true
+    });
+  });
+  await expectDenied('un jugador no lee sanciones ajenas', function () {
+    return getDocs(collection(a.db, 'adminSanctions'));
+  });
+  await expectOk('el panel banea a un jugador en RTDB', function () {
+    return set(ref(ops.rtdb, 'bans/' + uidA), {
+      uid: uidA, active: true, at: Date.now(), reason: 'Prueba', by: uidOps
+    });
+  });
+  await expectOk('el jugador ve su propio baneo', function () {
+    return get(ref(a.rtdb, 'bans/' + uidA));
+  });
+  await expectDenied('un jugador no puede auto-desbanearse', function () {
+    return set(ref(a.rtdb, 'bans/' + uidA), {
+      uid: uidA, active: false, at: Date.now(), by: uidA
+    });
+  });
+  await expectOk('el panel fija un récord de eliminaciones', function () {
+    return set(ref(ops.rtdb, 'records/kills'), {
+      kills: 42, uid: uidOps, name: 'OpsTest', at: Date.now()
+    });
+  });
+  await expectOk('el panel corrige el tablero de eliminaciones', function () {
+    return set(ref(ops.rtdb, 'recordBoard/' + uidA), {
+      name: 'TesterA', kills: 7, at: Date.now()
+    });
+  });
+  await expectOk('el panel corrige el ranking en vivo', function () {
+    return set(ref(ops.rtdb, 'leaderboard_live/global/' + uidA), {
+      name: 'TesterA', best: 99, updatedAt: Date.now()
+    });
+  });
+  await expectOk('el panel concede mapas al jugador', function () {
+    return set(ref(ops.rtdb, 'entitlements/' + uidA), {
+      maps: { day: true, night: true }, updatedAt: Date.now()
+    });
+  });
+  await expectOk('el panel crea un desafío diario', function () {
+    return setDoc(doc(ops.db, 'dailyChallenges', '2099-01-01'), {
+      date: '2099-01-01', seed: 12345, mode: 'challenge', target: 30, active: true
+    });
+  });
+  await expectOk('el panel crea una temporada', function () {
+    return setDoc(doc(ops.db, 'seasons', 't-prueba'), {
+      id: 't-prueba', key: 't-prueba', name: 'Prueba', active: true, tiers: []
+    });
+  });
+  await expectOk('el panel edita el catálogo', function () {
+    return setDoc(doc(ops.db, 'catalog/tools/items/herramienta-prueba'), {
+      type: 'tools', id: 'herramienta-prueba', name: 'Prueba', price: 10, enabled: true
+    });
+  });
+
   console.log('\n' + (failed === 0 ? 'OK' : 'FALLOS') + ': ' + passed + ' correctas, ' + failed + ' fallidas\n');
   process.exit(failed === 0 ? 0 : 1);
 }

@@ -15,11 +15,18 @@ Hosting distintos (`pio-vuelo` y `pio-vuelo-admin`). El código del panel está 
 
 | Sección | Funciones |
 | --- | --- |
-| Jugadores | Buscar, editar nivel/XP/monedas/récord/vuelos/tubos/distancia, banear, eliminar, inspeccionar y reparar la copia de progreso, enviar aviso individual. |
-| Rankings | Ver el ranking global, ocultar o borrar entradas (con copia en `hiddenEntries`), consultar y reiniciar el récord global de eliminaciones. |
-| Economía | Multiplicadores de monedas/XP/recompensas, precio base de tienda, eventos, mantenimiento y entrega manual de monedas/XP. |
-| Avisos y config | Aviso global a todos los jugadores y banner de la app (`config/app.notice`). |
-| Auditoría y roles | Alta, cambio y revocación de roles (`superadmin`, `admin`, `support`), espejo en RTDB y registro inmutable en `adminAudit`. |
+| Jugadores | Buscar, editar nivel/XP/monedas/récord/vuelos/tubos/distancia, banear, desbanear, eliminar, inspeccionar y reparar la copia de progreso, enviar aviso individual. |
+| Rankings | Ver el ranking global, ocultar o borrar entradas (con copia en `hiddenEntries`), corregir el ranking en vivo, consultar y reiniciar el récord global de eliminaciones. |
+| Economía | Multiplicadores de monedas/XP/recompensas, precio base de tienda, mantenimiento y entrega manual de monedas/XP. |
+| Eventos | Alta, edición, activación/desactivación y borrado de eventos (`adminEvents`); se muestran en el juego con aviso y contador. |
+| Pases y temporada | Alta, edición y borrado de temporadas, activación de la temporada actual y ajustes del pase. |
+| Desafíos diarios | Generación y edición de la semilla, objetivo y recompensa del reto de cada fecha (`dailyChallenges`). |
+| Catálogo | Edición de precio y visibilidad de objetos por tipo (`catalog/{tipo}/items/{id}`). |
+| Sanciones | Avisos y baneos por UID, con registro en `adminSanctions` y espejo en `bans/{uid}`; desbaneo inmediato. |
+| Avisos y config | Aviso global a todos los jugadores, banner de la app (`config/app.notice`), mantenimiento y toggle de eventos. |
+| Auditoría y roles | Alta, cambio y revocación de roles (`superadmin`, `admin`, `support`), espejo en RTDB y registro inmutable en `adminAudit`; filtro y exportación CSV. |
+| Herramientas | Exportación/importación, sincronización de rankings, reparto de recompensas, limpieza de duelos y purga de baneos. |
+| Mi cuenta | Cambio de contraseña (con reautenticación) y envío de restablecimiento al propio correo. |
 
 ## Roles
 
@@ -74,8 +81,34 @@ Firebase):
 Después, los roles adicionales se gestionan desde **Auditoría y roles** del
 panel; el alta escribe Firestore y RTDB y queda registrada en `adminAudit`.
 
+## Cambiar tu contraseña
+
+Entra en **Mi cuenta**, escribe la contraseña actual, la nueva (mínimo 6
+caracteres) y repítela. El panel pide confirmación, reautentica la sesión con
+la clave actual y llama a `updatePassword`; la sesión sigue abierta. También
+hay un botón para enviarte un correo de restablecimiento a ti mismo. Un
+`superadmin` puede enviar restablecimientos a otros correos desde **Mi cuenta**.
+
 > Si se pierde el último superadmin, repite el paso 3 con otro UID desde la
 > consola. No hay PIN ni puerta trasera dentro del juego.
+
+## Qué se aplica en el juego
+
+El juego consulta Firestore/RTDB **sin Cloud Functions**. Si la nube está
+desactivada o no hay red, todo sigue funcionando con los valores locales.
+
+- `config/app`: `coinMul`, `xpMul`, `rewardMul` y `shopBase` se aplican al
+  economy del juego; `notice` aparece en la portada y en Eventos;
+  `maintenance` bloquea el inicio de partidas; `events: false` oculta Eventos.
+- `adminEvents`: los eventos activos (y vigentes por fecha) aparecen en la
+  pantalla **Eventos**, con aviso y contador en la portada.
+- `dailyChallenges`: el reto del día cambia la semilla del escenario y la
+  recompensa; sin documento remoto se usa el desafío local.
+- `catalog/{tipo}/items/{id}`: sobreescribe precio y visibilidad de objetos
+  que ya existen en el catálogo; nunca crea objetos nuevos.
+- `bans/{uid}`: bloquea al jugador en tiempo real; si está volando vuelve al
+  menú, y no puede iniciar partidas mientras el bloqueo siga activo.
+- `notifications/{uid}`: los avisos del panel llegan al buzón del jugador.
 
 ## Reglas de seguridad
 
@@ -116,16 +149,19 @@ del juego. El panel añade `X-Frame-Options: DENY`, `nosniff` y
 ## Verificación
 
 ```bash
-npm test                 # 519 pruebas del juego y modos retirados
-npm run test:smoke       # navegador real: 52 comprobaciones
-npm run test:rules       # emuladores: reglas Firestore/RTDB, 112 comprobaciones
-npm run test:firebase    # configuración y panel separado, 70 comprobaciones
+npm test                 # 520 pruebas del juego y modos retirados
+npm run test:smoke       # navegador real: 60 comprobaciones
+npm run test:rules       # emuladores: reglas Firestore/RTDB, 127 comprobaciones
+npm run test:firebase    # configuración y panel separado, 132 comprobaciones
 ```
 
 `npm run test:rules` incluye casos de administración: bootstrap del primer
 superadmin con Admin SDK, creación de roles, lectura y edición de jugadores,
 escrituras en auditoría y configuración, ocultar rankings, avisos en RTDB,
-reinicio del récord y denegaciones para jugadores y `support`.
+reinicio del récord, eventos, sanciones, baneos, temporadas, desafíos,
+catálogo y denegaciones para jugadores y `support`. `npm run test:smoke`
+ejerce además los puentes del panel dentro del juego (eventos, bloqueo,
+mantenimiento, precio base y catálogo).
 
 ## Modos retirados
 

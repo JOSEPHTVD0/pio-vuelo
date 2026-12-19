@@ -1886,6 +1886,10 @@ function difficultyFor(sc, diffc) {
   // Escenario rotativo del desafío diario (cambia cada día)
   function dailyChallengeMap() {
     const now = new Date();
+    const remote = (SAVE.getRemoteDailyChallenge && SAVE.getRemoteDailyChallenge()) || null;
+    if (remote && remote.seed) {
+      return DAT.MAPS[(remote.seed * 7 + now.getMonth() + 3) % DAT.MAPS.length].id;
+    }
     const start = new Date(now.getFullYear(), 0, 0);
     const day = Math.floor((now - start) / 86400000);
     return DAT.MAPS[(day * 7 + now.getMonth() + 3) % DAT.MAPS.length].id;

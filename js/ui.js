@@ -266,29 +266,70 @@ window.UI = (function () {
     startEggTick();
   }
 
+  // Estado remoto publicado por el panel de administración (config, eventos, bloqueo).
+  let remoteEvents = [];
+  let remoteConfig = {};
+  let remoteBan = { active: false, reason: '' };
+
+  function setRemoteState(next) {
+    if (next && Array.isArray(next.events)) remoteEvents = next.events.slice();
+    if (next && next.config && typeof next.config === 'object') remoteConfig = Object.assign({}, next.config);
+    if (next && next.ban && typeof next.ban === 'object') remoteBan = Object.assign({ active: false, reason: '' }, next.ban);
+    updateEventBadge();
+  }
+  function getRemoteConfig() { return remoteConfig || {}; }
+  function getRemoteBan() { return remoteBan || { active: false, reason: '' }; }
+  function eventsEnabled() { return !remoteConfig || remoteConfig.events !== false; }
+  function activeRemoteEvents() {
+    return eventsEnabled() && Array.isArray(remoteEvents) ? remoteEvents : [];
+  }
+  function updateEventBadge() {
+    const nav = document.querySelector('[data-nav="events"]');
+    if (nav) nav.classList.toggle('hidden', !eventsEnabled());
+    const el = document.getElementById('badgeEvents');
+    if (!el) return;
+    const n = activeRemoteEvents().length;
+    el.textContent = n > 99 ? '99+' : String(n);
+    el.classList.toggle('hidden', !n);
+  }
+
   // Avisos de la portada, ordenados por importancia.
   function homeAlerts(s) {
     const out = [];
+    if (remoteBan && remoteBan.active) out.push({ icon: '⛔', text: 'Cuenta bloqueada: ' + (remoteBan.reason || 'contacta al equipo'), kind: 'warn', action: 'events' });
+    if (remoteConfig && remoteConfig.maintenance) out.push({ icon: '🛠️', text: 'Mantenimiento activo: algunas funciones pueden fallar', kind: 'warn', action: 'events' });
+    if (remoteConfig && remoteConfig.notice) out.push({ icon: '📢', text: String(remoteConfig.notice).slice(0, 120), kind: 'info', action: 'events' });
+    const events = activeRemoteEvents();
+    if (events.length) { var extra = events.length > 1 ? (' +' + (events.length - 1) + ')') : ''; out.push({ icon: '🎪', text: events[0].name + extra, kind: 'good', action: 'events' }); }
     const daily = SAVE.dailyInfo();
     if (daily.ready) out.push({ icon: '🎁', text: 'Recompensa diaria disponible', kind: 'good', action: 'daily' });
     const claim = DAT.MISSIONS.filter(m => SAVE.missionProgress(m) >= m.target && !SAVE.missionDoneToday(m)).length;
     if (claim) out.push({ icon: '📋', text: claim + ' misión' + (claim === 1 ? '' : 'es') + ' por reclamar', kind: 'info', action: 'missions' });
     const broken = DAT.TOOLS.filter(t => SAVE.itemCount(t.key) > 0 && !SAVE.toolUsable(t.key));
     if (broken.length) out.push({ icon: '🔧', text: broken.length + ' herramienta' + (broken.length === 1 ? '' : 's') + ' sin durabilidad', kind: 'warn', action: 'tools' });
-    if (!SAVE.challengePlayedToday()) out.push({ icon: '🌱', text: 'Desafío diario sin jugar · hasta 150 🪙', kind: 'info', action: 'dailyrun' });
+    if (!SAVE.challengePlayedToday()) {
+      const rc = (typeof SAVE.getRemoteDailyChallenge === 'function' && SAVE.getRemoteDailyChallenge()) || null;
+      const maxCoins = rc && rc.coins > 0 ? rc.coins : 150;
+      out.push({ icon: '🌙', text: 'Desafío diario sin jugar · hasta ' + maxCoins + ' monedas', kind: 'info', action: 'dailyrun' });
+    }
     return out;
   }
 
   function handleAlert(action) {
     if (action === 'daily') {
       const r = SAVE.claimDaily();
-      if (r) { SND.sfx.achieve(); FX.confetti(400, 150); toast('🎁 +' + r.reward + ' 🪙 · racha ' + r.streak + ' 🔥', 'good'); }
+      if (r) { SND.sfx.achieve(); FX.confetti(400, 150); toast('🎁 +' + r.reward + ' monedas · racha ' + r.streak, 'good'); }
       refreshHome();
     } else if (action === 'missions') openGeneric('missions');
     else if (action === 'tools') openGeneric('shop', 'tools');
+    else if (action === 'events') openGeneric('events');
     else if (action === 'dailyrun') {
-      if (SAVE.challengePlayedToday()) { toast('Ya jugaste el desafío de hoy 🌙', 'info'); return; }
-      const start = () => { G.setMode('challenge'); G.startPlay(); };
+      if (SAVE.challengePlayedToday()) { toast('Ya jugaste el desafío de hoy', 'info'); return; }
+      const start = () => {
+        if (getRemoteBan && getRemoteBan().active) { toast('Tu cuenta está bloqueada', 'warning'); return; }
+        if (getRemoteConfig && getRemoteConfig().maintenance) { toast('Juego en mantenimiento', 'warning'); return; }
+        G.setMode('challenge'); G.startPlay();
+      };
       if (typeof window.__pioFirstRunGuard === 'function') window.__pioFirstRunGuard(start);
       else start();
     }
@@ -314,6 +355,7 @@ window.UI = (function () {
     set('badgeHome', readyEggs);
     const lowTools = DAT.TOOLS.filter(t => SAVE.itemCount(t.key) > 0 && SAVE.toolDurInfo(t.key).pct <= 25).length;
     set('badgeTools', lowTools);
+    updateEventBadge();
   }
 
   // Resumen del nido + incubadora con tiempo real en la pantalla de inicio
@@ -1350,7 +1392,7 @@ window.UI = (function () {
     currentGeneric = kind;
     $('screen-generic').classList.remove('hidden');
     $('genBody').innerHTML = '';
-    const titles = { shop: 'TIENDA', maps: 'MAPAS', settings: 'AJUSTES', ach: 'LOGROS', missions: 'MISIONES 📋', pass: 'PASE DE VUELO 🎫', home: 'HOGAR 🏡', records: 'RÉCORDS 🏆', profile: 'PERFIL 🐤', inventory: 'INVENTARIO 📦', help: 'AYUDA ❓' };
+    const titles = { shop: 'TIENDA', maps: 'MAPAS', settings: 'AJUSTES', ach: 'LOGROS', missions: 'MISIONES', pass: 'PASE DE VUELO', home: 'HOGAR', records: 'RÉCORDS', profile: 'PERFIL', inventory: 'INVENTARIO', help: 'AYUDA', events: 'EVENTOS' };
     $('genTitle').textContent = titles[kind] || '';
     $('genCoins').textContent = SAVE.get().coins;
     switch (kind) {
@@ -1364,6 +1406,7 @@ window.UI = (function () {
       case 'profile': renderProfile(); break;
       case 'inventory': renderInventory(tab); break;
       case 'help': renderHelp(); break;
+      case 'events': renderEvents(); break;
       default: break;
     }
     $('genBody').scrollTop = 0;
@@ -1592,7 +1635,7 @@ window.UI = (function () {
     const fullList = cat === 'skins' ? DAT.SKINS : cat === 'hats' ? DAT.HATS : DAT.EFFECTS;
     const ownedList = cat === 'skins' ? s.skinsOwned : cat === 'hats' ? s.hatsOwned : s.fxOwned;
     // Los exclusivos del Pase Prémium no se venden: solo aparecen si ya se poseen.
-    const list = fullList.filter(i => !DAT.isExclusive(i) || SAVE.owns(ownedList, i.id));
+    const list = fullList.filter(i => !i.adminDisabled && (!DAT.isExclusive(i) || SAVE.owns(ownedList, i.id)));
     const equals = cat === 'skins' ? s.skin : cat === 'hats' ? s.hat : s.fx;
 
     // Organización: colección (en uso primero) · disponibles para comprar · bloqueadas por semana
@@ -1803,7 +1846,7 @@ window.UI = (function () {
     grid.innerHTML = ''; // la grilla se rellena de cero (compra/mejora re-invocan esto)
     const s = SAVE.get();
     // Las herramientas exclusivas del Pase no se venden: solo se ven en el inventario.
-    DAT.TOOLS.filter(t => !DAT.isExclusive(t)).forEach(tool => {
+    DAT.TOOLS.filter(t => !t.adminDisabled && !DAT.isExclusive(t)).forEach(tool => {
       const div = document.createElement('div');
       div.className = 'item item-tool';
       const art = document.createElement('div');
@@ -3261,6 +3304,41 @@ window.UI = (function () {
   }
 
   /* ---------- AYUDA ---------- */
+  function renderEvents() {
+    const body = $('genBody');
+    body.innerHTML = '';
+    const card = document.createElement('div');
+    card.className = 'prog-card';
+    const list = activeRemoteEvents();
+    const notice = (remoteConfig && remoteConfig.notice) ? String(remoteConfig.notice) : '';
+    const maint = remoteConfig && remoteConfig.maintenance;
+    const ban = remoteBan && remoteBan.active;
+    let h = '<h3>🎪 EVENTOS Y AVISOS</h3>';
+    if (!eventsEnabled()) h += '<div class="set-note" style="border-left:4px solid #f59e0b">Los eventos están desactivados temporalmente.</div>';
+    if (ban) h += '<div class="set-note" style="border-left:4px solid #ef4444">⛔ Tu cuenta está bloqueada. ' + (remoteBan.reason ? ('Motivo: ' + remoteBan.reason) : 'Contacta al equipo.') + '</div>';
+    if (maint) h += '<div class="set-note" style="border-left:4px solid #f59e0b">🛠️ El juego está en mantenimiento. Algunas funciones pueden no estar disponibles.</div>';
+    if (notice) h += '<div class="set-note" style="border-left:4px solid #4ea1ff">📢 ' + notice + '</div>';
+    if (!list.length) {
+      h += '<div class="set-note">No hay eventos activos ahora mismo. Vuelve más tarde.</div>';
+    } else {
+      h += '<div class="map-grid">';
+      list.forEach(ev => {
+        const reward = [];
+        if (ev.coins) reward.push('+' + ev.coins + ' monedas');
+        if (ev.xp) reward.push('+' + ev.xp + ' XP');
+        h += '<div class="map-card active">' +
+          '<div class="mname">' + ev.name + '</div>' +
+          '<div class="mneed">' + (ev.desc || 'Evento especial') + '</div>' +
+          '<div class="mstate">Tipo: ' + (ev.kind || 'evento') + (reward.length ? ' · ' + reward.join(' · ') : '') + '</div>' +
+          '</div>';
+      });
+      h += '</div>';
+    }
+    h += '<div class="set-note" style="margin-top:10px">Los eventos se actualizan desde el panel de control.</div>';
+    card.innerHTML = h;
+    body.appendChild(card);
+  }
+
   function renderHelp() {
     const body = $('genBody');
     body.innerHTML = '';
@@ -4048,7 +4126,7 @@ window.UI = (function () {
   }
 
   function drawEggsTab(tb) {
-    const eggs = DAT.EGGS;
+    const eggs = DAT.EGGS.filter(e => !e.adminDisabled);
     const s = SAVE.get();
     // incubadora actual
     const incub = document.createElement('div');
@@ -4130,7 +4208,7 @@ window.UI = (function () {
       tb.appendChild(sec);
       const grid = document.createElement('div');
       grid.className = 'items';
-      DAT.decorsByCat(cat[0]).forEach(d => {
+      DAT.decorsByCat(cat[0]).filter(d => !d.adminDisabled).forEach(d => {
         const owned = SAVE.isDecorOwned(d.id);
         const equipped = s.nest.decor[cat[0]] === d.id;
         const card = document.createElement('div');
@@ -4175,6 +4253,8 @@ window.UI = (function () {
     openGoalMode,
     accountChoice,
     popAch,
+    setRemoteState, getRemoteConfig, getRemoteBan, activeRemoteEvents, renderEvents,
     current: () => currentGeneric
   };
 })();
+
