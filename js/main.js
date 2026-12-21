@@ -154,6 +154,13 @@ window.APP = (function () {
         const maxMult = (events || []).reduce((m, e) => Math.max(m, Number(e.mult) || 1), 1);
         SAVE.setEventBoost(maxMult);
       }
+      // Mapa exclusivo de eventos con reto especial: si el evento que lo
+      // concedía ya no está activo, se revierte el mapa equipado si hace
+      // falta (ver SAVE.equipEventMap / js/ui.js renderMaps).
+      if (typeof SAVE.ensureMapOwnershipOrFallback === 'function') {
+        const exclusiveIds = (events || []).map((e) => e.exclusiveMapId).filter(Boolean);
+        SAVE.ensureMapOwnershipOrFallback(exclusiveIds);
+      }
       const catalogOn = !cfg || !cfg.features || cfg.features.catalog !== false;
       if (
         catalogOn &&

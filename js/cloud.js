@@ -2365,6 +2365,95 @@ window.CLOUD = (function () {
     return c.features[name] !== false;
   }
 
+  // Repetición automática de eventos: en vez de que el admin tenga que
+  // reactivar un evento a mano cada semana, el evento guarda una regla y el
+  // cliente calcula si "ahora" cae dentro de una de sus repeticiones.
+  // Devuelve null si el evento no tiene (o no entiende) una regla de
+  // repetición, para que fetchActiveEvents siga usando start/end como antes.
+  function isRecurrenceActiveNow(rec, now) {
+    if (!rec || !rec.type || rec.type === 'none') return null;
+    if (rec.type === 'weekly') {
+      const days = Array.isArray(rec.days) ? rec.days : [];
+      if (!days.length) return false;
+      const startHour = Math.max(0, Math.min(23, Math.floor(Number(rec.startHour)) || 0));
+      const durationHours = Math.max(1, Math.min(24 * 14, Number(rec.durationHours) || 24));
+      // Revisa hoy y los días anteriores que podrían seguir activos si la
+      // duración cruza la medianoche (p. ej. "todo el fin de semana").
+      const lookback = Math.ceil(durationHours / 24) + 1;
+      for (let back = 0; back <= lookback; back++) {
+        const dayCheck = new Date(now - back * 86400000);
+        if (days.indexOf(dayCheck.getDay()) === -1) continue;
+        const occStart = new Date(
+          dayCheck.getFullYear(),
+          dayCheck.getMonth(),
+          dayCheck.getDate(),
+          startHour,
+          0,
+          0,
+          0,
+        ).getTime();
+        const occEnd = occStart + durationHours * 3600000;
+        if (now >= occStart && now < occEnd) return true;
+      }
+      return false;
+    }
+    if (rec.type === 'interval') {
+      const anchor = Math.max(0, Number(rec.anchorDate) || 0);
+      const everyDays = Math.max(1, Math.min(365, Number(rec.everyDays) || 7));
+      const durationHours = Math.max(1, Math.min(24 * 30, Number(rec.durationHours) || 24));
+      if (!anchor || now < anchor) return false;
+      const cycleMs = everyDays * 86400000;
+      const sinceCycleStart = (now - anchor) % cycleMs;
+      return sinceCycleStart < durationHours * 3600000;
+    }
+    return null;
+  }
+  function sanitizeRecurrence(rec) {
+    if (!rec || typeof rec !== 'object' || !rec.type || rec.type === 'none') return null;
+    if (rec.type === 'weekly') {
+      const days = Array.isArray(rec.days)
+        ? rec.days.map((d) => clampInt(d, 0, 6)).filter((d, i, a) => a.indexOf(d) === i)
+        : [];
+      if (!days.length) return null;
+      return {
+        type: 'weekly',
+        days: days.slice(0, 7),
+        startHour: clampInt(rec.startHour, 0, 23),
+        durationHours: Math.max(1, Math.min(24 * 14, Number(rec.durationHours) || 24)),
+      };
+    }
+    if (rec.type === 'interval') {
+      const anchor = Math.max(0, Number(rec.anchorDate) || 0);
+      if (!anchor) return null;
+      return {
+        type: 'interval',
+        anchorDate: anchor,
+        everyDays: Math.max(1, Math.min(365, Number(rec.everyDays) || 7)),
+        durationHours: Math.max(1, Math.min(24 * 30, Number(rec.durationHours) || 24)),
+      };
+    }
+    return null;
+  }
+  // Meta comunitaria: todos los jugadores suman al mismo contador mientras el
+  // evento está activo (ver contributeEventProgress), y se reparten
+  // recompensas por tramos cuando se alcanza cada meta.
+  function sanitizeCommunityGoal(cg) {
+    if (!cg || typeof cg !== 'object') return null;
+    const metric = ['runs', 'pipes', 'coins'].indexOf(cg.metric) !== -1 ? cg.metric : null;
+    if (!metric) return null;
+    const tiers = (Array.isArray(cg.tiers) ? cg.tiers : [])
+      .filter((t) => t && typeof t.at === 'number' && t.at > 0)
+      .slice(0, 10)
+      .map((t) => ({
+        at: clampInt(t.at, 1, 999999999),
+        reward: sanitizeSeasonReward(t.reward),
+      }))
+      .filter((t) => t.reward)
+      .sort((a, b) => a.at - b.at);
+    if (!tiers.length) return null;
+    return { metric, tiers };
+  }
+
   async function fetchActiveEvents(max) {
     if (!configured()) return [];
     try {
@@ -2391,6 +2480,9 @@ window.CLOUD = (function () {
                 qty: clampInt(r.qty, 1, 20) || 1,
               };
             });
+          const recurrence = sanitizeRecurrence(e.recurrence);
+          const exclusiveMapId = e.exclusiveMapId ? String(e.exclusiveMapId).slice(0, 64) : null;
+          const communityGoal = sanitizeCommunityGoal(e.communityGoal);
           return {
             id: d.id,
             name: String(e.name || 'Evento').slice(0, 48),
@@ -2404,10 +2496,21 @@ window.CLOUD = (function () {
             active: e.active !== false,
             start: Math.max(0, Number(e.start) || 0),
             end: Math.max(0, Number(e.end) || 0),
+            // Repetición automática (semanal/intervalo): si el evento la
+            // define, manda sobre start/end para decidir si está activo
+            // ahora mismo, pero start/end se conservan para mostrarlos.
+            recurrence: recurrence,
+            // Reto especial: mapa exclusivo jugable gratis mientras dura el
+            // evento, y/o meta comunitaria con recompensas por tramos.
+            exclusiveMapId: exclusiveMapId,
+            communityGoal: communityGoal,
           };
         })
         .filter(function (e) {
-          return e.active && (!e.start || e.start <= now) && (!e.end || e.end >= now);
+          if (!e.active) return false;
+          const recActive = isRecurrenceActiveNow(e.recurrence, now);
+          if (recActive !== null) return recActive;
+          return (!e.start || e.start <= now) && (!e.end || e.end >= now);
         })
         .sort(function (a, b) {
           return (a.start || 0) - (b.start || 0);
@@ -2416,6 +2519,52 @@ window.CLOUD = (function () {
     } catch (err) {
       warn('fetchActiveEvents:', err);
       return [];
+    }
+  }
+
+  /* Meta comunitaria de un evento: todos los jugadores suman al mismo
+     contador (adminEvents/{id}/community/counter), que se crea cuando el
+     admin publica el evento y solo se puede incrementar (nunca bajar ni
+     sobrescribir), según firestore.rules. Si el documento aún no existe
+     (evento viejo sin meta comunitaria, o el admin no la configuró) se
+     trata como progreso 0 sin error. */
+  async function fetchEventCommunityProgress(eventId) {
+    if (!configured() || !eventId) return 0;
+    try {
+      await init();
+      if (!state.ready || !db) return 0;
+      const snap = await M.fsMod.getDoc(
+        M.fsMod.doc(db, 'adminEvents', String(eventId), 'community', 'counter'),
+      );
+      if (!snap.exists()) return 0;
+      return Math.max(0, Number(snap.data().progress) || 0);
+    } catch (err) {
+      warn('fetchEventCommunityProgress:', err);
+      return 0;
+    }
+  }
+  // Suma la contribución de esta partida a la meta comunitaria del evento.
+  // Usa el campo atómico increment() de Firestore: no hace falta leer antes
+  // de escribir, así que varios jugadores pueden contribuir a la vez sin
+  // pisarse. "Mejor esfuerzo": si falla (sin conexión, reglas, etc.) no
+  // rompe el fin de partida, solo se pierde esa contribución puntual.
+  async function contributeEventProgress(eventId, amount) {
+    if (!configured() || !eventId) return;
+    const n = Math.max(0, Math.min(999999, Math.floor(Number(amount) || 0)));
+    if (!n) return;
+    try {
+      await init();
+      if (!state.ready || !db) return;
+      await M.fsMod.setDoc(
+        M.fsMod.doc(db, 'adminEvents', String(eventId), 'community', 'counter'),
+        {
+          progress: M.fsMod.increment(n),
+          updatedAt: M.fsMod.serverTimestamp(),
+        },
+        { merge: true },
+      );
+    } catch (err) {
+      warn('contributeEventProgress:', err);
     }
   }
 

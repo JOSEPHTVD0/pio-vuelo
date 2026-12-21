@@ -1012,6 +1012,87 @@ canvas#game {
     animation: none;
   }
 }
+/* Pase de Vuelo: mismo tratamiento de fondo con vida que la tienda, pero con
+   un acento dorado/morado propio para distinguirlo a simple vista. */
+#screen-generic.is-pass {
+  background:
+    radial-gradient(
+      1100px 760px at 88% -8%,
+      rgba(255, 214, 102, 0.12),
+      transparent 60%
+    ),
+    radial-gradient(
+      900px 680px at -12% 30%,
+      rgba(142, 84, 255, 0.16),
+      transparent 55%
+    ),
+    rgba(10, 14, 30, 0.55);
+}
+#screen-generic.is-pass::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background:
+    radial-gradient(
+      180px 180px at 82% 18%,
+      rgba(255, 214, 102, 0.22),
+      transparent 70%
+    ),
+    radial-gradient(
+      220px 220px at 16% 32%,
+      rgba(142, 84, 255, 0.2),
+      transparent 70%
+    ),
+    radial-gradient(
+      190px 190px at 70% 88%,
+      rgba(79, 195, 247, 0.16),
+      transparent 70%
+    );
+  animation: shopBlobs 18s ease-in-out infinite alternate-reverse;
+}
+@media (prefers-reduced-motion: reduce) {
+  #screen-generic.is-pass::before {
+    animation: none;
+  }
+}
+/* Transición de apertura: cada vez que se quita .hidden, el panel aparece
+   con una entrada suave en vez de "aparecer de golpe". Al estar el panel
+   previo oculto con display:none, el navegador siempre la toca desde cero. */
+#screen-generic:not(.hidden) {
+  animation: screenPopIn 0.22s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+@keyframes screenPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #screen-generic:not(.hidden) {
+    animation: none;
+  }
+}
+/* Barra de progreso de metas comunitarias (eventos de reto especial). */
+.ev-bar {
+  height: 10px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  margin-top: 6px;
+}
+.ev-bar-fill {
+  height: 100%;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #4ea1ff, #69f0ae);
+  transition: width 0.4s ease;
+}
 .gen-top {
   display: flex;
   align-items: center;

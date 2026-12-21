@@ -5,28 +5,44 @@
 window.RADAR = (function () {
   'use strict';
 
-  const $ = id => document.getElementById(id);
+  const $ = (id) => document.getElementById(id);
   const PAD = 14;
   let cfg = null;
-  let active = false;      // la partida está en curso
+  let active = false; // la partida está en curso
   let data = null;
-  let trail = [];          // estela propia [{x,y}]
+  let trail = []; // estela propia [{x,y}]
   let raf = 0;
   let lastDraw = 0;
 
   function readCfg() {
     try {
       if (window.SAVE && SAVE.getRadar) return SAVE.getRadar();
-    } catch (e) { }
+    } catch (e) {}
     return {
-      on: true, hidden: false, minimized: false, size: 'sm', pos: 'br', opacity: 0.86,
-      style: 'tactical', me: '#4fc3f7', rival: '#ff7043', grid: '#90caf9',
-      trail: true, pipes: true, coins: false, compass: true, labels: true
+      on: true,
+      hidden: false,
+      minimized: false,
+      size: 'sm',
+      pos: 'br',
+      opacity: 0.86,
+      style: 'tactical',
+      me: '#4fc3f7',
+      rival: '#ff7043',
+      grid: '#90caf9',
+      trail: true,
+      pipes: true,
+      coins: false,
+      compass: true,
+      labels: true,
     };
   }
 
-  function el() { return $('radar'); }
-  function canvas() { return $('radarCanvas'); }
+  function el() {
+    return $('radar');
+  }
+  function canvas() {
+    return $('radarCanvas');
+  }
 
   function apply() {
     cfg = readCfg();
@@ -57,35 +73,53 @@ window.RADAR = (function () {
 
   function setActive(on) {
     active = !!on;
-    if (!active) { trail = []; data = null; }
+    if (!active) {
+      trail = [];
+      data = null;
+    }
     apply();
   }
 
-  function refresh() { apply(); if (active) draw(data); }
+  function refresh() {
+    apply();
+    if (active) draw(data);
+  }
 
-  function resetTrail() { trail = []; }
+  function resetTrail() {
+    trail = [];
+  }
 
   function point(x, y) {
     // x/y ya vienen normalizados (0..1).
     const c = canvas();
-    const w = c ? c.width : 240, h = c ? c.height : 140;
-    return { x: PAD + Math.max(0, Math.min(1, x)) * (w - PAD * 2), y: PAD + (1 - Math.max(0, Math.min(1, y))) * (h - PAD * 2) };
+    const w = c ? c.width : 240,
+      h = c ? c.height : 140;
+    return {
+      x: PAD + Math.max(0, Math.min(1, x)) * (w - PAD * 2),
+      y: PAD + (1 - Math.max(0, Math.min(1, y))) * (h - PAD * 2),
+    };
   }
 
   function drawGrid(ctx, w, h, style) {
     const color = cfg.grid || '#90caf9';
     ctx.save();
-    ctx.globalAlpha = style === 'minimal' ? 0.10 : 0.20;
+    ctx.globalAlpha = style === 'minimal' ? 0.1 : 0.2;
     ctx.strokeStyle = color;
     ctx.lineWidth = 1;
     const cols = style === 'neon' ? 6 : 4;
     for (let i = 1; i < cols; i++) {
-      const x = PAD + (w - PAD * 2) * i / cols;
-      ctx.beginPath(); ctx.moveTo(x, PAD); ctx.lineTo(x, h - PAD); ctx.stroke();
+      const x = PAD + ((w - PAD * 2) * i) / cols;
+      ctx.beginPath();
+      ctx.moveTo(x, PAD);
+      ctx.lineTo(x, h - PAD);
+      ctx.stroke();
     }
     for (let i = 1; i < 3; i++) {
-      const y = PAD + (h - PAD * 2) * i / 3;
-      ctx.beginPath(); ctx.moveTo(PAD, y); ctx.lineTo(w - PAD, y); ctx.stroke();
+      const y = PAD + ((h - PAD * 2) * i) / 3;
+      ctx.beginPath();
+      ctx.moveTo(PAD, y);
+      ctx.lineTo(w - PAD, y);
+      ctx.stroke();
     }
     ctx.restore();
   }
@@ -100,7 +134,10 @@ window.RADAR = (function () {
       const p = point(marks[i], 0.5);
       const half = (h - PAD * 2) * 0.22;
       ctx.globalAlpha = Math.max(0.08, (style === 'minimal' ? 0.18 : 0.42) - i * 0.05);
-      ctx.beginPath(); ctx.moveTo(p.x, p.y - half); ctx.lineTo(p.x, p.y + half); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - half);
+      ctx.lineTo(p.x, p.y + half);
+      ctx.stroke();
     }
     ctx.restore();
   }
@@ -120,8 +157,10 @@ window.RADAR = (function () {
       // Cruz de caído: el estado se ve de un vistazo sin tapar el marcador.
       const r = isMe ? 5.6 : 5;
       ctx.beginPath();
-      ctx.moveTo(p.x - r, p.y - r); ctx.lineTo(p.x + r, p.y + r);
-      ctx.moveTo(p.x + r, p.y - r); ctx.lineTo(p.x - r, p.y + r);
+      ctx.moveTo(p.x - r, p.y - r);
+      ctx.lineTo(p.x + r, p.y + r);
+      ctx.moveTo(p.x + r, p.y - r);
+      ctx.lineTo(p.x - r, p.y + r);
       ctx.stroke();
     }
     if (label) {
@@ -138,7 +177,8 @@ window.RADAR = (function () {
     const c = canvas();
     if (!c || !c.getContext) return;
     const ctx = c.getContext('2d');
-    const w = c.width, h = c.height;
+    const w = c.width,
+      h = c.height;
     ctx.clearRect(0, 0, w, h);
     if (!d) return;
     const style = (cfg && cfg.style) || 'tactical';
@@ -177,8 +217,25 @@ window.RADAR = (function () {
       ctx.restore();
     }
 
-    if (riP) marker(ctx, riP, (cfg && cfg.rival) || '#ff7043', cfg && cfg.labels ? pairLabel(d.rival, 'Rival') : '', false, style, !!(d.rival && d.rival.alive === false));
-    marker(ctx, meP, (cfg && cfg.me) || '#4fc3f7', cfg && cfg.labels ? pairLabel(d.me, 'Tú') : '', true, style, !!(d.me && d.me.alive === false));
+    if (riP)
+      marker(
+        ctx,
+        riP,
+        (cfg && cfg.rival) || '#ff7043',
+        cfg && cfg.labels ? pairLabel(d.rival, 'Rival') : '',
+        false,
+        style,
+        !!(d.rival && d.rival.alive === false),
+      );
+    marker(
+      ctx,
+      meP,
+      (cfg && cfg.me) || '#4fc3f7',
+      cfg && cfg.labels ? pairLabel(d.me, 'Tú') : '',
+      true,
+      style,
+      !!(d.me && d.me.alive === false),
+    );
 
     // Brújula / progreso
     if (cfg && cfg.compass) {
@@ -197,8 +254,9 @@ window.RADAR = (function () {
     if (!o) return fallback;
     const n = String(o.name || fallback).slice(0, 9);
     const dead = o.alive === false;
-    const pipes = (typeof o.pipes === 'number') ? ' ' + o.pipes : '';
-    const t = (!pipes && typeof o.time === 'number' && o.time > 0) ? ' ' + o.time.toFixed(1) + 's' : '';
+    const pipes = typeof o.pipes === 'number' ? ' ' + o.pipes : '';
+    const t =
+      !pipes && typeof o.time === 'number' && o.time > 0 ? ' ' + o.time.toFixed(1) + 's' : '';
     return n + pipes + t + (dead ? ' 💀' : '');
   }
 
@@ -230,7 +288,9 @@ window.RADAR = (function () {
         if (cur.minimized) SAVE.setRadar({ minimized: false, hidden: false });
         else SAVE.setRadar({ minimized: true });
         refresh();
-        try { if (window.SND) SND.sfx.click(); } catch (err) { }
+        try {
+          if (window.SND) SND.sfx.click();
+        } catch (err) {}
       };
     }
     const hide = $('radarHide');
@@ -240,7 +300,9 @@ window.RADAR = (function () {
         if (e && e.stopPropagation) e.stopPropagation();
         SAVE.setRadar({ hidden: true });
         refresh();
-        try { if (window.SND) SND.sfx.click(); } catch (err) { }
+        try {
+          if (window.SND) SND.sfx.click();
+        } catch (err) {}
       };
     }
     const restore = $('radarRestore');
@@ -249,7 +311,9 @@ window.RADAR = (function () {
       restore.onclick = function () {
         SAVE.setRadar({ hidden: false, minimized: false });
         refresh();
-        try { if (window.SND) SND.sfx.click(); } catch (err) { }
+        try {
+          if (window.SND) SND.sfx.click();
+        } catch (err) {}
       };
     }
     const box = el();
@@ -257,7 +321,10 @@ window.RADAR = (function () {
       box.__bound = true;
       box.onclick = function () {
         const cur = readCfg();
-        if (cur.minimized) { SAVE.setRadar({ minimized: false }); refresh(); }
+        if (cur.minimized) {
+          SAVE.setRadar({ minimized: false });
+          refresh();
+        }
       };
     }
   }

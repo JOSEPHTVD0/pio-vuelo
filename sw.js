@@ -1,4 +1,4 @@
-var CACHE = "piovuelo-v47";
+var CACHE = "piovuelo-v48";
 var FILES = [
   "./",
   "./index.html",

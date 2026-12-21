@@ -722,6 +722,13 @@ window.SAVE = (function () {
   }
 
   function save() {
+    // Si había un guardado diferido pendiente (ver scheduleSave), esta
+    // escritura ya lo cubre: cancela el temporizador para no repetirla.
+    if (saveFlushTimer) {
+      clearTimeout(saveFlushTimer);
+      saveFlushTimer = null;
+    }
+    saveDirty = false;
     try {
       localStorage.setItem(KEY, JSON.stringify(data));
       saveError = false;
@@ -761,6 +768,46 @@ window.SAVE = (function () {
     return loadError;
   }
 
+  /* Guardado "diferido": picar monedas/piezas en racha (imán, combos) podía
+     disparar un JSON.stringify + localStorage.setItem del save completo en
+     CADA moneda, muchas veces por segundo. `data` ya queda actualizado al
+     instante (todo lo que lee SAVE.get() lo ve de inmediato); lo único que
+     se retrasa un poco es la escritura a disco, agrupando varias monedas
+     seguidas en un solo guardado. Si la pestaña se oculta o cierra con un
+     guardado pendiente, se vuelca enseguida para no perder nada. */
+  let saveFlushTimer = null;
+  let saveDirty = false;
+  function scheduleSave() {
+    saveDirty = true;
+    if (saveFlushTimer) return;
+    saveFlushTimer = setTimeout(() => {
+      saveFlushTimer = null;
+      if (saveDirty) {
+        saveDirty = false;
+        save();
+      }
+    }, 400);
+  }
+  function flushPendingSave() {
+    if (saveFlushTimer) {
+      clearTimeout(saveFlushTimer);
+      saveFlushTimer = null;
+    }
+    if (saveDirty) {
+      saveDirty = false;
+      save();
+    }
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) flushPendingSave();
+    });
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', flushPendingSave);
+    window.addEventListener('beforeunload', flushPendingSave);
+  }
+
   function owns(list, id) {
     return list.some((i) => i === id || (i && i.id === id));
   }
@@ -771,7 +818,7 @@ window.SAVE = (function () {
     if (n <= 0) return 0; // nunca resta ni admite valores inválidos
     data.coins = Math.max(0, data.coins + n);
     data.coinsEarned = Math.max(0, data.coinsEarned + n);
-    save();
+    scheduleSave();
     return n;
   }
   function spendCoins(n) {
@@ -790,7 +837,7 @@ window.SAVE = (function () {
     if (n <= 0) return partsCount();
     data.parts = partsCount() + n;
     data.stats.partsEarned = Math.max(0, Math.floor(num(data.stats.partsEarned))) + n;
-    save();
+    scheduleSave();
     return data.parts;
   }
   function spendParts(n) {
@@ -1333,6 +1380,27 @@ window.SAVE = (function () {
     return true;
   }
 
+  // Mapa exclusivo de un evento especial: jugable gratis mientras el evento
+  // está activo, sin comprarlo ni poseerlo de verdad (no toca mapsOwned, así
+  // que al acabar el evento se revierte solo, ver ensureMapOwnershipOrFallback).
+  function equipEventMap(id) {
+    if (!id) return false;
+    data.map = id;
+    save();
+    return true;
+  }
+  // Si el jugador tenía equipado el mapa exclusivo de un evento que ya
+  // terminó (y no lo compró/ganó de verdad), lo devuelve a un mapa que sí
+  // posee para no dejarlo "atascado" en un mapa inválido.
+  function ensureMapOwnershipOrFallback(allowedExtraIds) {
+    const extra = Array.isArray(allowedExtraIds) ? allowedExtraIds : [];
+    if (owns(data.mapsOwned, data.map) || extra.indexOf(data.map) !== -1) return;
+    const fallback =
+      (Array.isArray(data.mapsOwned) && data.mapsOwned[0] && data.mapsOwned[0].id) || 'day';
+    data.map = fallback;
+    save();
+  }
+
   /* --- Caja Sorpresa 🥚 (huevo): 5% de variante dorada --- */
   function openBox() {
     const def = DAT.boxDef();
@@ -1748,6 +1816,36 @@ window.SAVE = (function () {
     });
     save();
     return { coins: coins, xp: xp, items: granted };
+  }
+  // Meta comunitaria de un evento (reto especial): cada tramo se reclama una
+  // sola vez por jugador, igual que los niveles del Pase. El progreso real
+  // (cuánto ha sumado TODA la comunidad) vive en la nube; aquí solo se
+  // guarda qué tramos ya cobró este jugador para no duplicar la recompensa.
+  function communityTierClaimed(eventId, tierIdx) {
+    if (!Array.isArray(data.communityClaimed)) data.communityClaimed = [];
+    const key = eventId + ':' + tierIdx;
+    return data.communityClaimed.indexOf(key) !== -1;
+  }
+  function claimCommunityTier(eventId, tierIdx, reward) {
+    if (!eventId || !reward) return null;
+    if (!Array.isArray(data.communityClaimed)) data.communityClaimed = [];
+    const key = eventId + ':' + tierIdx;
+    if (data.communityClaimed.indexOf(key) !== -1) return null;
+    data.communityClaimed.push(key);
+    if (data.communityClaimed.length > 300) data.communityClaimed.shift();
+    grantReward(reward);
+    save();
+    return true;
+  }
+  // Contribución de esta partida a las metas comunitarias activas: se llama
+  // una vez al terminar cada partida (ver js/game.js endRun). No concede
+  // nada localmente; solo evita mandar contribuciones de partidas "vacías".
+  function communityMetricValue(metric, runInfo) {
+    if (!runInfo) return 0;
+    if (metric === 'runs') return 1;
+    if (metric === 'pipes') return Math.max(0, Math.floor(runInfo.pipes) || 0);
+    if (metric === 'coins') return Math.max(0, Math.floor(runInfo.coins) || 0);
+    return 0;
   }
   function adminSetStreak() {
     const now = new Date();
@@ -2462,6 +2560,11 @@ window.SAVE = (function () {
     eventClaimed,
     setEventBoost,
     getEventBoost,
+    equipEventMap,
+    ensureMapOwnershipOrFallback,
+    communityTierClaimed,
+    claimCommunityTier,
+    communityMetricValue,
     addBest,
     challengePlayedToday,
     recordChallenge,

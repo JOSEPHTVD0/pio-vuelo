@@ -11,14 +11,14 @@
 (function () {
   'use strict';
 
-  var MIN_RUNS_TO_FIRST = 2;   // sin anuncios en la primera partida
-  var MIN_RUNS_BETWEEN = 2;    // como maximo un anuncio cada 2 partidas
+  var MIN_RUNS_TO_FIRST = 2; // sin anuncios en la primera partida
+  var MIN_RUNS_BETWEEN = 2; // como maximo un anuncio cada 2 partidas
   var MIN_MS_BETWEEN = 120000; // y con al menos 2 minutos entre anuncios
-  var LOCK_MS = 20000;         // si afterAd no llega, no bloqueamos el juego
+  var LOCK_MS = 20000; // si afterAd no llega, no bloqueamos el juego
 
-  var runs = 0;      // partidas terminadas
-  var lastRun = 0;   // partida en la que se pidio el ultimo anuncio
-  var lastAt = 0;    // timestamp del ultimo anuncio
+  var runs = 0; // partidas terminadas
+  var lastRun = 0; // partida en la que se pidio el ultimo anuncio
+  var lastAt = 0; // timestamp del ultimo anuncio
   var locked = false;
 
   // el tag declara `const adBreak` en el ambito global; typeof evita ReferenceError
@@ -32,7 +32,9 @@
     if (window.SND && typeof SND.stopMusic === 'function') SND.stopMusic();
   }
 
-  function unlock() { locked = false; }
+  function unlock() {
+    locked = false;
+  }
 
   function canShow() {
     if (locked) return false;
@@ -52,7 +54,7 @@
     try {
       fn({
         beforeAd: pauseGame,
-        afterAd: unlock
+        afterAd: unlock,
       });
     } catch (e) {
       unlock();
@@ -70,7 +72,11 @@
       return show(reason || 'gameover');
     },
     // util para depurar en la consola
-    available: function () { return !!getAdBreak(); },
-    stats: function () { return { runs: runs, lastRun: lastRun, lastAt: lastAt }; }
+    available: function () {
+      return !!getAdBreak();
+    },
+    stats: function () {
+      return { runs: runs, lastRun: lastRun, lastAt: lastAt };
+    },
   };
 })();

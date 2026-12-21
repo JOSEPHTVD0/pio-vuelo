@@ -5,15 +5,27 @@ window.FX = (function () {
   let parts = [];
   let texts = [];
   let shakeMag = 0;
-  let shakeX = 0, shakeY = 0;
+  let shakeX = 0,
+    shakeY = 0;
   let RED = false; // "reducir movimiento" (accesibilidad)
   let budget = 420; // presupuesto máximo de partículas (se ajusta por FPS)
 
-  function setReduced(v) { RED = !!v; }
-  function isReduced() { return RED; }
-  function fxN(n) { return RED ? Math.min(4, n / 3) : n; }
-  function setBudget(n) { budget = Math.max(60, Math.min(900, Math.floor(n) || 420)); trim(); }
-  function getBudget() { return budget; }
+  function setReduced(v) {
+    RED = !!v;
+  }
+  function isReduced() {
+    return RED;
+  }
+  function fxN(n) {
+    return RED ? Math.min(4, n / 3) : n;
+  }
+  function setBudget(n) {
+    budget = Math.max(60, Math.min(900, Math.floor(n) || 420));
+    trim();
+  }
+  function getBudget() {
+    return budget;
+  }
   // Recorta las partículas más antiguas cuando se supera el presupuesto.
   function trim() {
     const over = parts.length - budget;
@@ -29,23 +41,27 @@ window.FX = (function () {
     if (parts.length >= budget) return;
     n = Math.min(n, budget - parts.length);
     for (let i = 0; i < n; i++) {
-      const a = (Math.random() * Math.PI * 2);
+      const a = Math.random() * Math.PI * 2;
       const v = speed * (0.4 + Math.random() * 0.9);
       parts.push({
-        x, y,
+        x,
+        y,
         vx: Math.cos(a) * v,
         vy: Math.sin(a) * v,
         life: 0.5 + Math.random() * 0.6,
         max: 1.1,
         size: 2 + Math.random() * (opts.big ? 5 : 3),
-        color, grav: opts.grav !== undefined ? opts.grav : 600,
+        color,
+        grav: opts.grav !== undefined ? opts.grav : 600,
         shape: opts.shape || 'circle',
-        rot: Math.random() * Math.PI
+        rot: Math.random() * Math.PI,
       });
     }
   }
 
-  function puff(x, y, color, n) { burst(x, y, color, n, 90, { grav: 120, big: true }); }
+  function puff(x, y, color, n) {
+    burst(x, y, color, n, 90, { grav: 120, big: true });
+  }
 
   // Estela: partículas alargadas que quedan "pegadas" detrás del pájaro
   function trail(x, y, color, n, stars) {
@@ -55,27 +71,39 @@ window.FX = (function () {
     n = Math.min(n, budget - parts.length);
     for (let i = 0; i < n; i++) {
       parts.push({
-        x: x - (4 + Math.random() * 22), y: y + (Math.random() - 0.5) * 16,
-        vx: -(40 + Math.random() * 70), vy: -14 - Math.random() * 30,
-        life: 0.24 + Math.random() * 0.42, max: 0.66,
+        x: x - (4 + Math.random() * 22),
+        y: y + (Math.random() - 0.5) * 16,
+        vx: -(40 + Math.random() * 70),
+        vy: -14 - Math.random() * 30,
+        life: 0.24 + Math.random() * 0.42,
+        max: 0.66,
         size: 2.2 + Math.random() * 3.2,
-        color, grav: -26, shape: 'streamer'
+        color,
+        grav: -26,
+        shape: 'streamer',
       });
     }
     if (stars) {
-      for (let i = 0; i < 2; i++) spark(x - Math.random() * 26, y + (Math.random() - 0.5) * 20, color);
+      for (let i = 0; i < 2; i++)
+        spark(x - Math.random() * 26, y + (Math.random() - 0.5) * 20, color);
     }
   }
 
   // Chispa en forma de estrella de 4 puntas
   function spark(x, y, color) {
     parts.push({
-      x, y,
-      vx: (Math.random() - 0.5) * 60, vy: -20 - Math.random() * 40,
-      life: 0.5 + Math.random() * 0.3, max: 0.8,
+      x,
+      y,
+      vx: (Math.random() - 0.5) * 60,
+      vy: -20 - Math.random() * 40,
+      life: 0.5 + Math.random() * 0.3,
+      max: 0.8,
       size: 1.6 + Math.random() * 1.4,
-      color, grav: -10, shape: 'star',
-      rot: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 8
+      color,
+      grav: -10,
+      shape: 'star',
+      rot: Math.random() * Math.PI,
+      vr: (Math.random() - 0.5) * 8,
     });
   }
 
@@ -86,23 +114,40 @@ window.FX = (function () {
     const n = Math.max(1, Math.round(18 * (q === 'high' ? 1 : q === 'medium' ? 0.55 : 0.3)));
     for (let i = 0; i < n; i++) {
       parts.push({
-        x, y,
+        x,
+        y,
         vx: (Math.random() - 0.5) * 320,
         vy: -180 - Math.random() * 260,
-        life: 0.8 + Math.random() * 0.7, max: 1.5,
+        life: 0.8 + Math.random() * 0.7,
+        max: 1.5,
         size: 3 + Math.random() * 4,
         color: colors[i % colors.length],
-        grav: 480, shape: 'rect', rot: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 12
+        grav: 480,
+        shape: 'rect',
+        rot: Math.random() * Math.PI,
+        vr: (Math.random() - 0.5) * 12,
       });
     }
   }
 
   function text(x, y, str, size, color) {
-    texts.push({ x, y, str, size: size || 18, color: color || '#fff', life: 1.1, max: 1.1 });
+    texts.push({
+      x,
+      y,
+      str,
+      size: size || 18,
+      color: color || '#fff',
+      life: 1.1,
+      max: 1.1,
+    });
   }
 
   function shake(amount) {
-    if (amount <= 0) { shakeMag = 0; shakeX = shakeY = 0; return; }
+    if (amount <= 0) {
+      shakeMag = 0;
+      shakeX = shakeY = 0;
+      return;
+    }
     if (RED) return;
     shakeMag = Math.max(shakeMag, amount);
   }
@@ -112,7 +157,10 @@ window.FX = (function () {
     for (let i = parts.length - 1; i >= 0; i--) {
       const p = parts[i];
       p.life -= dt;
-      if (p.life <= 0) { parts.splice(i, 1); continue; }
+      if (p.life <= 0) {
+        parts.splice(i, 1);
+        continue;
+      }
       p.vy += p.grav * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
@@ -128,7 +176,10 @@ window.FX = (function () {
       shakeX = (Math.random() - 0.5) * shakeMag;
       shakeY = (Math.random() - 0.5) * shakeMag;
       shakeMag *= Math.pow(0.02, dt); // decae rápido
-      if (shakeMag < 0.2) { shakeMag = 0; shakeX = shakeY = 0; }
+      if (shakeMag < 0.2) {
+        shakeMag = 0;
+        shakeX = shakeY = 0;
+      }
     } else {
       shakeX = shakeY = 0;
     }
@@ -149,7 +200,8 @@ window.FX = (function () {
         ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
         ctx.restore();
       } else if (p.shape === 'streamer') {
-        const dx = p.vx * 0.28, dy = p.vy * 0.28;
+        const dx = p.vx * 0.28,
+          dy = p.vy * 0.28;
         ctx.globalAlpha = alpha * 0.85;
         ctx.strokeStyle = p.color;
         ctx.lineCap = 'round';
@@ -165,16 +217,19 @@ window.FX = (function () {
         ctx.globalAlpha = alpha;
         ctx.beginPath();
         for (let k = 0; k < 8; k++) {
-          const ang = k * Math.PI / 4;
+          const ang = (k * Math.PI) / 4;
           const rad = k % 2 === 0 ? p.size * 2.4 : p.size * 0.9;
-          const px = Math.cos(ang) * rad, py = Math.sin(ang) * rad;
-          if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          const px = Math.cos(ang) * rad,
+            py = Math.sin(ang) * rad;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
         }
-        ctx.closePath(); ctx.fill();
+        ctx.closePath();
+        ctx.fill();
         ctx.restore();
       } else {
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size * (1 - p.life / p.max * 0.5), 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.size * (1 - (p.life / p.max) * 0.5), 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -184,7 +239,9 @@ window.FX = (function () {
       ctx.globalAlpha = Math.max(0, Math.min(1, t.life / (t.max * 0.6)));
       ctx.font = '900 ' + t.size + 'px "Segoe UI", sans-serif';
       ctx.textAlign = 'center';
-      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.strokeText(t.str, t.x, t.y);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(0,0,0,.45)';
+      ctx.strokeText(t.str, t.x, t.y);
       ctx.fillStyle = t.color;
       ctx.fillText(t.str, t.x, t.y);
     }
@@ -193,9 +250,86 @@ window.FX = (function () {
     return { x: shakeX, y: shakeY };
   }
 
-  function getShake() { return { x: shakeX, y: shakeY }; }
+  function getShake() {
+    return { x: shakeX, y: shakeY };
+  }
 
-  function clear() { parts.length = 0; texts.length = 0; }
+  function clear() {
+    parts.length = 0;
+    texts.length = 0;
+    rings.length = 0;
+  }
 
-  return { burst, puff, trail, spark, confetti, text, shake, update, draw, getShake, clear, setReduced, isReduced, setBudget, getBudget, count: () => parts.length };
+  // Onda de choque: un aro que se expande y se desvanece. Es aparte del
+  // sistema de partículas (no cuenta contra "budget") porque es un solo
+  // trazo por aro, así que es barato incluso en gama baja.
+  let rings = [];
+  function ring(x, y, color, maxR) {
+    if (RED) return;
+    rings.push({
+      x,
+      y,
+      color: color || '#fff',
+      r: 6,
+      maxR: maxR || 70,
+      life: 0.4,
+      max: 0.4,
+    });
+  }
+  function updateRings(dt) {
+    for (let i = rings.length - 1; i >= 0; i--) {
+      const r = rings[i];
+      r.life -= dt;
+      if (r.life <= 0) {
+        rings.splice(i, 1);
+        continue;
+      }
+      const t = 1 - r.life / r.max;
+      r.r = 6 + (r.maxR - 6) * t;
+    }
+  }
+  function drawRings(ctx) {
+    for (let i = 0; i < rings.length; i++) {
+      const r = rings[i];
+      ctx.globalAlpha = Math.max(0, r.life / r.max) * 0.8;
+      ctx.strokeStyle = r.color;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  const _update = update;
+  function updateAll(dt) {
+    _update(dt);
+    updateRings(dt);
+  }
+  const _draw = draw;
+  function drawAll(ctx, useShake) {
+    const s = _draw(ctx, useShake);
+    drawRings(ctx);
+    return s;
+  }
+
+  return {
+    burst,
+    puff,
+    trail,
+    spark,
+    confetti,
+    text,
+    shake,
+    ring,
+    update: updateAll,
+    draw: drawAll,
+    getShake,
+    clear,
+    setReduced,
+    isReduced,
+    setBudget,
+    getBudget,
+    count: () => parts.length,
+  };
 })();

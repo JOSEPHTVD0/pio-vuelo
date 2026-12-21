@@ -279,6 +279,22 @@ service cloud.firestore {
     match /adminEvents/{eventId} {
       allow read: if true;
       allow write: if canManage();
+
+      /* Meta comunitaria del evento: un solo contador compartido por TODOS
+         los jugadores. El panel crea el contador en 0 al publicar el reto;
+         cualquier jugador autenticado puede sumar su contribución (solo
+         subir el número, nunca bajarlo ni rehacerlo de golpe), igual que
+         un marcador de logros compartido. */
+      match /community/{doc} {
+        allow read: if true;
+        allow create: if canManage();
+        allow update: if request.auth != null
+          && request.resource.data.keys().hasOnly(['progress', 'updatedAt'])
+          && request.resource.data.progress is number
+          && request.resource.data.progress > resource.data.progress
+          && request.resource.data.progress <= resource.data.progress + 50;
+        allow delete: if canManage();
+      }
     }
 
     match /adminSanctions/{sanctionId} {

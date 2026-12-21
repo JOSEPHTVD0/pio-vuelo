@@ -9,6 +9,6 @@ export const PIO_ADMIN_FIREBASE = {
     storageBucket: 'pio-vuelo.firebasestorage.app',
     messagingSenderId: '379032822709',
     appId: '1:379032822709:web:773e5540d6070fb8616ffc',
-    databaseURL: 'https://pio-vuelo-default-rtdb.firebaseio.com'
-  }
+    databaseURL: 'https://pio-vuelo-default-rtdb.firebaseio.com',
+  },
 };

@@ -29,7 +29,7 @@ window.PIO_FIREBASE = {
     storageBucket: 'pio-vuelo.firebasestorage.app',
     messagingSenderId: '379032822709',
     appId: '1:379032822709:web:773e5540d6070fb8616ffc',
-    databaseURL: 'https://pio-vuelo-default-rtdb.firebaseio.com'
+    databaseURL: 'https://pio-vuelo-default-rtdb.firebaseio.com',
   },
 
   options: {
@@ -40,6 +40,6 @@ window.PIO_FIREBASE = {
     /* Guardar el historial de vuelos en Firestore. */
     runs: true,
     /* Latido de presencia (ms). */
-    heartbeatMs: 60000
-  }
+    heartbeatMs: 60000,
+  },
 };

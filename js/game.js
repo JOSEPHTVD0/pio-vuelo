@@ -920,6 +920,7 @@ window.G = (function () {
     }
     SND.sfx.power();
     FX.burst(bird.x, bird.y, colors[type], 16, 220);
+    if (FX.ring) FX.ring(bird.x, bird.y, colors[type], 50);
     FX.text(bird.x, bird.y - bird.r - 24, labels[type], 15, colors[type]);
     if (type === 'shield') updateHUD(); // el contador del HUD refleja el escudo de partida
   }
@@ -998,6 +999,7 @@ window.G = (function () {
         if (c.big) {
           SND.sfx.power();
           FX.burst(c.x, c.y, '#ffca28', 18, 260);
+          if (FX.ring) FX.ring(c.x, c.y, '#ffca28', 46);
           FX.text(c.x, c.y - 18, '+10 🪙', 18, '#ffca28');
         } else {
           SND.sfx.coin();
@@ -1599,6 +1601,7 @@ window.G = (function () {
       SAVE.save();
       SND.sfx.block();
       FX.burst(b.x, b.y, '#29b6f6', 26, 300, { big: true, grav: 300 });
+      if (FX.ring) FX.ring(b.x, b.y, '#29b6f6', 70);
       FX.text(
         b.x,
         b.y - b.r - 26,
@@ -1621,6 +1624,7 @@ window.G = (function () {
       SAVE.save();
       SND.sfx.block();
       FX.burst(b.x, b.y, '#29b6f6', 26, 300, { big: true, grav: 300 });
+      if (FX.ring) FX.ring(b.x, b.y, '#29b6f6', 70);
       FX.text(
         b.x,
         b.y - b.r - 26,
@@ -1643,6 +1647,7 @@ window.G = (function () {
       SAVE.save();
       SND.sfx.block();
       FX.burst(b.x, b.y, '#4dd0e1', 24, 280, { big: true, grav: 300 });
+      if (FX.ring) FX.ring(b.x, b.y, '#4dd0e1', 70);
       FX.text(b.x, b.y - b.r - 26, '🚨 ¡Rescate! +20 s', 16, '#4dd0e1');
       if (SAVE.get().set.shake !== false) FX.shake(8);
       if (SAVE.get().set.vib && navigator.vibrate) {
@@ -1699,6 +1704,7 @@ window.G = (function () {
     FX.burst(bird.x, bird.y, '#ffd54f', 26, 320, { big: true, grav: 700 });
     FX.burst(bird.x, bird.y, '#fff', 14, 200);
     FX.puff(bird.x, bird.y, '#fff', 10);
+    if (FX.ring) FX.ring(bird.x, bird.y, '#fff', 90);
     if (SAVE.get().set.vib && navigator.vibrate) {
       try {
         navigator.vibrate([60, 40, 80]);
@@ -1912,6 +1918,16 @@ window.G = (function () {
       }
     }
     if (mode === 'free') SAVE.storeReplay(score, curSeed, replayTaps, s.map);
+    // Eventos con meta comunitaria: cada partida suma su aporte a la nube
+    // (no bloqueante, no rompe el fin de partida si falla la red).
+    if (window.UI && UI.activeRemoteEvents && window.CLOUD && CLOUD.contributeEventProgress) {
+      const runInfo = { pipes: pipesDone, coins: coinCount };
+      UI.activeRemoteEvents().forEach((ev) => {
+        if (!ev.communityGoal) return;
+        const amount = SAVE.communityMetricValue(ev.communityGoal.metric, runInfo);
+        if (amount > 0) CLOUD.contributeEventProgress(ev.id, amount);
+      });
+    }
     SAVE.save();
     const ach = SAVE.checkAch();
     const wasChallenge = mode === 'challenge';

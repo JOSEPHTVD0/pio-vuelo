@@ -30,7 +30,7 @@ window.MP = (function () {
     powers: true,
     winBy: 'survival',
     seedMode: 'daily',
-    seed: 0
+    seed: 0,
   };
 
   function num(v, fallback) {
@@ -64,7 +64,10 @@ window.MP = (function () {
 
   /* Código de sala: 6 caracteres sin letras/números confundibles. */
   function cleanCode(v) {
-    return String(v == null ? '' : v).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LEN);
+    return String(v == null ? '' : v)
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, CODE_LEN);
   }
 
   function isValidCode(v) {
@@ -79,7 +82,8 @@ window.MP = (function () {
   function randomCode(rand) {
     const r = typeof rand === 'function' ? rand : Math.random;
     let out = '';
-    for (let i = 0; i < CODE_LEN; i++) out += ALPHABET.charAt(Math.floor(r() * ALPHABET.length) % ALPHABET.length);
+    for (let i = 0; i < CODE_LEN; i++)
+      out += ALPHABET.charAt(Math.floor(r() * ALPHABET.length) % ALPHABET.length);
     return out;
   }
 
@@ -121,24 +125,30 @@ window.MP = (function () {
     const time = (function () {
       let t = int(src.time, DEFAULTS.time, 0, 3600);
       if (times.indexOf(t) === -1) {
-        t = times.reduce((best, x) => Math.abs(x - t) < Math.abs(best - t) ? x : best, times[0]);
+        t = times.reduce((best, x) => (Math.abs(x - t) < Math.abs(best - t) ? x : best), times[0]);
       }
       return t;
     })();
     // Compatibilidad: las salas antiguas solo tenían mode/pipes. Si piden meta
     // explícita sin winBy, el ganador se decide por meta (comportamiento 3.4.x).
     let winBy = oneOf(src.winBy, WIN_BY, '');
-    if (!winBy) winBy = (mode === 'goal' && pipes > 0) ? 'goal' : 'survival';
+    if (!winBy) winBy = mode === 'goal' && pipes > 0 ? 'goal' : 'survival';
     if (winBy === 'goal') {
       mode = 'goal';
       if (pipes < 1) pipes = DEFAULTS.pipes;
       if (goals.indexOf(pipes) === -1) {
-        pipes = goals.reduce((best, g) => Math.abs(g - pipes) < Math.abs(best - pipes) ? g : best, goals[0]);
+        pipes = goals.reduce(
+          (best, g) => (Math.abs(g - pipes) < Math.abs(best - pipes) ? g : best),
+          goals[0],
+        );
       }
     } else if (mode === 'goal' && pipes > 0) {
       // Conserva la meta como referencia visual aunque gane la supervivencia.
       if (goals.indexOf(pipes) === -1) {
-        pipes = goals.reduce((best, g) => Math.abs(g - pipes) < Math.abs(best - pipes) ? g : best, goals[0]);
+        pipes = goals.reduce(
+          (best, g) => (Math.abs(g - pipes) < Math.abs(best - pipes) ? g : best),
+          goals[0],
+        );
       }
     } else {
       pipes = 0; // la carrera libre nunca exige tubos
@@ -159,15 +169,24 @@ window.MP = (function () {
       enemies: bool(src.enemies, DEFAULTS.enemies),
       powers: bool(src.powers, DEFAULTS.powers),
       seedMode: seedMode,
-      seed: seed
+      seed: seed,
     };
   }
 
   function sameConfig(a, b) {
     if (!a || !b) return false;
-    return a.mode === b.mode && a.winBy === b.winBy && a.pipes === b.pipes && a.time === b.time &&
-      a.map === b.map && a.diff === b.diff && !!a.tools === !!b.tools &&
-      !!a.enemies === !!b.enemies && !!a.powers === !!b.powers && a.seed === b.seed;
+    return (
+      a.mode === b.mode &&
+      a.winBy === b.winBy &&
+      a.pipes === b.pipes &&
+      a.time === b.time &&
+      a.map === b.map &&
+      a.diff === b.diff &&
+      !!a.tools === !!b.tools &&
+      !!a.enemies === !!b.enemies &&
+      !!a.powers === !!b.powers &&
+      a.seed === b.seed
+    );
   }
 
   // ¿La sala exige una meta de tubos? (mode 'goal')
@@ -196,7 +215,7 @@ window.MP = (function () {
       deathCause: '',
       goalAt: 0,
       finishedBy: '',
-      time: 0
+      time: 0,
     };
   }
 
@@ -220,8 +239,11 @@ window.MP = (function () {
       deathAt: sideTime(s.deathAt),
       deathCause: String(s.deathCause || '').slice(0, 16),
       goalAt: sideTime(s.goalAt),
-      finishedBy: (s.finishedBy === 'goal' || s.finishedBy === 'time' || s.finishedBy === 'disconnect') ? s.finishedBy : '',
-      time: sideTime(s.time)
+      finishedBy:
+        s.finishedBy === 'goal' || s.finishedBy === 'time' || s.finishedBy === 'disconnect'
+          ? s.finishedBy
+          : '',
+      time: sideTime(s.time),
     };
   }
 
@@ -236,7 +258,7 @@ window.MP = (function () {
       alive: p.alive !== false,
       finished: !!p.finished,
       disconnected: !!p.disconnected,
-      time: sideTime(p.time)
+      time: sideTime(p.time),
     };
     if (p.deathAt !== undefined) out.deathAt = sideTime(p.deathAt);
     if (p.deathCause !== undefined) out.deathCause = String(p.deathCause || '').slice(0, 16);
@@ -260,7 +282,13 @@ window.MP = (function () {
 
   function endInfo(s) {
     const lives = s.alive !== false;
-    if (!lives) return { ended: true, alive: false, at: s.deathAt > 0 ? s.deathAt : s.time, by: s.deathCause || 'death' };
+    if (!lives)
+      return {
+        ended: true,
+        alive: false,
+        at: s.deathAt > 0 ? s.deathAt : s.time,
+        by: s.deathCause || 'death',
+      };
     if (s.finished) return { ended: true, alive: true, at: s.time, by: s.finishedBy || 'finish' };
     return { ended: false, alive: true, at: 0, by: '' };
   }
@@ -279,29 +307,40 @@ window.MP = (function () {
   }
 
   function resolveSurvival(x, y) {
-    const ax = endInfo(x), ay = endInfo(y);
+    const ax = endInfo(x),
+      ay = endInfo(y);
     if (!ax.ended || !ay.ended) {
       return resultOf('', 'pending', 'La carrera sigue: falta que termine un jugador');
     }
     // El último jugador vivo gana. Si ambos siguen vivos al agotarse el
     // tiempo, se decide por la marca (tubos/puntos/distancia).
     if (ax.alive !== ay.alive) {
-      return resultOf(ax.alive ? 'host' : 'guest', 'supervivencia',
-        ax.alive ? 'El rival cayó antes' : 'Caíste antes que el rival');
+      return resultOf(
+        ax.alive ? 'host' : 'guest',
+        'supervivencia',
+        ax.alive ? 'El rival cayó antes' : 'Caíste antes que el rival',
+      );
     }
     if (!ax.alive && !ay.alive) {
       if (x.deathAt !== y.deathAt && (x.deathAt > 0 || y.deathAt > 0)) {
-        return resultOf(x.deathAt > y.deathAt ? 'host' : 'guest', 'supervivencia',
-          'Sobrevivió ' + (x.deathAt > y.deathAt ? x.deathAt : y.deathAt) + ' s');
+        return resultOf(
+          x.deathAt > y.deathAt ? 'host' : 'guest',
+          'supervivencia',
+          'Sobrevivió ' + (x.deathAt > y.deathAt ? x.deathAt : y.deathAt) + ' s',
+        );
       }
     }
     const w = scoreOrder(x, y);
-    return resultOf(w, w === 'draw' ? 'empate' : 'marca', w === 'draw' ? 'Marcas idénticas' : 'Mejor marca al agotarse el tiempo');
+    return resultOf(
+      w,
+      w === 'draw' ? 'empate' : 'marca',
+      w === 'draw' ? 'Marcas idénticas' : 'Mejor marca al agotarse el tiempo',
+    );
   }
 
   function resolveGoal(x, y) {
-    const gx = x.goalAt > 0 ? x.goalAt : (x.finished && x.finishedBy === 'goal' ? x.time : 0);
-    const gy = y.goalAt > 0 ? y.goalAt : (y.finished && y.finishedBy === 'goal' ? y.time : 0);
+    const gx = x.goalAt > 0 ? x.goalAt : x.finished && x.finishedBy === 'goal' ? x.time : 0;
+    const gy = y.goalAt > 0 ? y.goalAt : y.finished && y.finishedBy === 'goal' ? y.time : 0;
     if (gx > 0 || gy > 0) {
       if (gx > 0 && gy > 0) {
         if (gx !== gy) return resultOf(gx < gy ? 'host' : 'guest', 'meta', 'Cruzó la meta primero');
@@ -314,11 +353,13 @@ window.MP = (function () {
   }
 
   function resolveScore(x, y) {
-    const ax = endInfo(x), ay = endInfo(y);
+    const ax = endInfo(x),
+      ay = endInfo(y);
     if (!ax.ended || !ay.ended) return resultOf('', 'pending', 'La carrera sigue');
     const w = scoreOrder(x, y);
     if (w !== 'draw') return resultOf(w, 'puntuación', 'Mejor marca');
-    if (ax.alive !== ay.alive) return resultOf(ax.alive ? 'host' : 'guest', 'supervivencia', 'Último vivo');
+    if (ax.alive !== ay.alive)
+      return resultOf(ax.alive ? 'host' : 'guest', 'supervivencia', 'Último vivo');
     return resultOf('draw', 'empate', 'Marcas idénticas');
   }
 
@@ -353,9 +394,12 @@ window.MP = (function () {
   // Texto corto para tarjetas/listas de la interfaz.
   function configLabel(config) {
     const c = config || {};
-    const win = c.winBy === 'goal' ? 'Meta ' + (c.pipes || 0)
-      : c.winBy === 'score' ? 'Puntuación'
-      : 'Supervivencia';
+    const win =
+      c.winBy === 'goal'
+        ? 'Meta ' + (c.pipes || 0)
+        : c.winBy === 'score'
+          ? 'Puntuación'
+          : 'Supervivencia';
     return win + ' · ' + (c.time > 0 ? c.time + ' s' : 'sin límite');
   }
 
@@ -393,13 +437,36 @@ window.MP = (function () {
   }
 
   return {
-    CODE_LEN, ALPHABET, PIPE_GOALS, TIME_LIMITS, DIFF_IDS, SEED_MODES, MODES, WIN_BY, DEFAULTS,
+    CODE_LEN,
+    ALPHABET,
+    PIPE_GOALS,
+    TIME_LIMITS,
+    DIFF_IDS,
+    SEED_MODES,
+    MODES,
+    WIN_BY,
+    DEFAULTS,
     AUTOSTART_MS,
-    cleanCode, isValidCode, randomCode,
-    daySeed, hashSeed, resolveSeed,
-    normalizeConfig, sameConfig, hasGoal, hasSurvival,
-    emptySide, sanitizeSide, sanitizeProgress,
-    judge, judgeSides, resolve, resolveSides, configLabel, isReady, roomPhase,
-    autoStartLeft
+    cleanCode,
+    isValidCode,
+    randomCode,
+    daySeed,
+    hashSeed,
+    resolveSeed,
+    normalizeConfig,
+    sameConfig,
+    hasGoal,
+    hasSurvival,
+    emptySide,
+    sanitizeSide,
+    sanitizeProgress,
+    judge,
+    judgeSides,
+    resolve,
+    resolveSides,
+    configLabel,
+    isReady,
+    roomPhase,
+    autoStartLeft,
   };
 })();

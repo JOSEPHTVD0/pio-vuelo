@@ -374,6 +374,11 @@ window.UI = (function () {
   function activeRemoteEvents() {
     return eventsEnabled() && Array.isArray(remoteEvents) ? remoteEvents : [];
   }
+  // Evento de reto especial con mapa exclusivo: mientras esté activo, ese
+  // mapa se puede jugar gratis sin comprarlo (ver renderMaps más abajo).
+  function eventMapUnlock(mapId) {
+    return activeRemoteEvents().find((e) => e.exclusiveMapId === mapId) || null;
+  }
   function updateEventBadge() {
     const nav = document.querySelector('[data-nav="events"]');
     if (nav) nav.classList.toggle('hidden', !eventsEnabled());
@@ -1897,6 +1902,7 @@ window.UI = (function () {
     currentGeneric = kind;
     $('screen-generic').classList.remove('hidden');
     $('screen-generic').classList.toggle('is-shop', kind === 'shop');
+    $('screen-generic').classList.toggle('is-pass', kind === 'pass');
     // Que el admin pueda cambiar precios/objetos y se note al instante al
     // abrir la tienda, sin esperar al refresco periódico de fondo.
     if (kind === 'shop' || kind === 'maps')
@@ -2912,9 +2918,41 @@ window.UI = (function () {
       prev.appendChild(nm);
       div.appendChild(prev);
       const owned = SAVE.owns(s.mapsOwned, m.id);
-      const exclusiveLocked = !owned && DAT.isExclusive(m);
-      const locked = !owned && m.week && !DAT.isUnlocked(m);
-      if (exclusiveLocked) {
+      const eventUnlock = !owned ? eventMapUnlock(m.id) : null;
+      const exclusiveLocked = !owned && !eventUnlock && DAT.isExclusive(m);
+      const locked = !owned && !eventUnlock && m.week && !DAT.isUnlocked(m);
+      if (eventUnlock) {
+        const tag = document.createElement('div');
+        tag.className = 'map-lock';
+        tag.style.background = 'rgba(255,183,77,.92)';
+        tag.innerHTML =
+          '<div class="lock-ico">' +
+          (eventUnlock.icon || '🎉') +
+          '</div><div class="ml-t">Evento</div>';
+        prev.appendChild(tag);
+        if (s.map === m.id) {
+          const pr = document.createElement('div');
+          pr.className = 'i-price';
+          pr.innerHTML = 'En uso';
+          pr.style.color = '#69f0ae';
+          div.appendChild(pr);
+        } else {
+          const pr = document.createElement('div');
+          pr.className = 'i-price';
+          pr.innerHTML = 'Gratis mientras dure el evento';
+          pr.style.color = '#ffd54f';
+          div.appendChild(pr);
+          div.onclick = () => {
+            SAVE.equipEventMap(m.id);
+            BG.init(m.id);
+            BG.reset();
+            if (SND.setMapTheme) SND.setMapTheme(m.id);
+            SND.sfx.click();
+            renderMaps();
+            toast('Mapa de evento: ' + m.name, 'info');
+          };
+        }
+      } else if (exclusiveLocked) {
         const lock = document.createElement('div');
         lock.className = 'map-lock';
         lock.innerHTML = '<div class="lock-ico">🎫</div><div class="ml-t">Pase Prémium</div>';
@@ -4790,6 +4828,7 @@ window.UI = (function () {
         });
         const hasReward = !!(ev.coins || ev.xp || rewardItems.length);
         const claimed = hasReward && SAVE.eventClaimed && SAVE.eventClaimed(ev.id);
+        const mapDef = ev.exclusiveMapId ? DAT.getMap(ev.exclusiveMapId) : null;
         h +=
           '<div class="map-card active">' +
           '<div class="mname">' +
@@ -4804,6 +4843,18 @@ window.UI = (function () {
           (ev.kind || 'evento') +
           (reward.length ? ' · ' + reward.join(' · ') : '') +
           '</div>' +
+          (mapDef
+            ? '<div class="mstate">🗺️ Mapa exclusivo gratis: ' +
+              mapDef.icon +
+              ' ' +
+              mapDef.name +
+              '</div>'
+            : '') +
+          (ev.communityGoal
+            ? '<div class="ev-community" data-ev-community="' +
+              ev.id +
+              '"><div class="set-note">Cargando progreso de la comunidad…</div></div>'
+            : '') +
           (hasReward
             ? '<button class="btn small' +
               (claimed ? ' btn-ghost' : '') +
@@ -4842,6 +4893,98 @@ window.UI = (function () {
         refreshHome();
       };
     });
+    // Metas comunitarias: el progreso es de TODOS los jugadores juntos, así
+    // que se pide a la nube (no hay forma de calcularlo solo con el save
+    // local). Si no hay nube configurada, simplemente no se muestra barra.
+    list
+      .filter((ev) => ev.communityGoal)
+      .forEach((ev) => {
+        const holder = card.querySelector('[data-ev-community="' + ev.id + '"]');
+        if (!holder || !window.CLOUD || typeof CLOUD.fetchEventCommunityProgress !== 'function')
+          return;
+        CLOUD.fetchEventCommunityProgress(ev.id).then((progress) => {
+          if (!holder.isConnected) return;
+          const goal = ev.communityGoal;
+          const metricLabel =
+            goal.metric === 'runs'
+              ? 'partidas jugadas'
+              : goal.metric === 'pipes'
+                ? 'tubos superados'
+                : 'monedas recogidas';
+          const topAt = goal.tiers[goal.tiers.length - 1].at;
+          const pct = Math.max(0, Math.min(100, Math.round((progress / topAt) * 100)));
+          let th =
+            '<div class="set-note">🤝 Meta comunitaria: ' +
+            progress.toLocaleString() +
+            ' / ' +
+            topAt.toLocaleString() +
+            ' ' +
+            metricLabel +
+            '</div>' +
+            '<div class="ev-bar"><div class="ev-bar-fill" style="width:' +
+            pct +
+            '%"></div></div>';
+          goal.tiers.forEach((t, i) => {
+            const reached = progress >= t.at;
+            const tClaimed =
+              reached && SAVE.communityTierClaimed && SAVE.communityTierClaimed(ev.id, i);
+            const bits = [];
+            if (t.reward.coins) bits.push('+' + t.reward.coins + ' 🪙');
+            if (t.reward.parts) bits.push('+' + t.reward.parts + ' 🔩');
+            if (t.reward.shields) bits.push('+' + t.reward.shields + ' 🛡️');
+            (t.reward.items || []).forEach((it) => {
+              const def =
+                it.type === 'skin'
+                  ? DAT.getSkin(it.id)
+                  : it.type === 'hat'
+                    ? DAT.getHat(it.id)
+                    : it.type === 'fx'
+                      ? DAT.getFx(it.id)
+                      : DAT.getTool(it.id);
+              if (def) bits.push(def.name + (it.qty > 1 ? ' x' + it.qty : ''));
+            });
+            th +=
+              '<div class="row" style="align-items:center;gap:8px;margin-top:4px">' +
+              '<span class="muted" style="flex:1">Tramo ' +
+              t.at.toLocaleString() +
+              ': ' +
+              (bits.join(' · ') || 'Recompensa') +
+              '</span>' +
+              (reached
+                ? '<button class="btn small' +
+                  (tClaimed ? ' btn-ghost' : '') +
+                  '" data-ev-tier-claim="' +
+                  ev.id +
+                  '|' +
+                  i +
+                  '"' +
+                  (tClaimed ? ' disabled' : '') +
+                  '>' +
+                  (tClaimed ? '✓' : 'Reclamar') +
+                  '</button>'
+                : '<span class="muted">🔒</span>') +
+              '</div>';
+          });
+          holder.innerHTML = th;
+          holder.querySelectorAll('[data-ev-tier-claim]').forEach((btn) => {
+            btn.onclick = () => {
+              const [eid, idxStr] = btn.dataset.evTierClaim.split('|');
+              const idx = Number(idxStr);
+              const tier = goal.tiers[idx];
+              if (!tier) return;
+              const ok = SAVE.claimCommunityTier && SAVE.claimCommunityTier(eid, idx, tier.reward);
+              if (!ok) {
+                toast('Ya reclamaste este tramo');
+                return;
+              }
+              SND.sfx.coin && SND.sfx.coin();
+              toast('🤝 ¡Recompensa de la comunidad reclamada!', 'good');
+              renderEvents();
+              refreshHome();
+            };
+          });
+        });
+      });
   }
 
   function renderHelp() {

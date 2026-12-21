@@ -1870,6 +1870,137 @@ $('evPickRewards').onclick = () => {
     renderEvRewardChips();
   });
 };
+
+/* --- Repetición automática (semanal / cada N días) ------------------- */
+function evRecDaysChecked() {
+  return Array.from(document.querySelectorAll('.evRecDay'))
+    .filter((c) => c.checked)
+    .map((c) => Number(c.value));
+}
+function setEvRecDaysChecked(days) {
+  const set = Array.isArray(days) ? days : [];
+  document.querySelectorAll('.evRecDay').forEach((c) => {
+    c.checked = set.indexOf(Number(c.value)) !== -1;
+  });
+}
+function updateEvRecFieldsVisibility() {
+  const t = $('evRecType').value;
+  $('evRecDaysWrap').classList.toggle('hidden', t !== 'weekly');
+  $('evRecEveryWrap').classList.toggle('hidden', t !== 'interval');
+  $('evRecAnchorWrap').classList.toggle('hidden', t !== 'interval');
+}
+$('evRecType').onchange = updateEvRecFieldsVisibility;
+function evRecurrenceFromForm() {
+  const type = $('evRecType').value;
+  if (type === 'weekly') {
+    return {
+      type: 'weekly',
+      days: evRecDaysChecked(),
+      startHour: Math.max(0, Math.min(23, num($('evRecHour').value))),
+      durationHours: Math.max(1, num($('evRecDuration').value, 24)),
+    };
+  }
+  if (type === 'interval') {
+    return {
+      type: 'interval',
+      anchorDate: localInputToMs($('evRecAnchor').value) || Date.now(),
+      everyDays: Math.max(1, num($('evRecEvery').value, 7)),
+      durationHours: Math.max(1, num($('evRecDuration').value, 24)),
+    };
+  }
+  return null;
+}
+function fillEvRecurrenceForm(rec) {
+  $('evRecType').value = rec && rec.type ? rec.type : 'none';
+  $('evRecHour').value = rec ? num(rec.startHour) : 0;
+  $('evRecDuration').value = rec ? Math.max(1, num(rec.durationHours, 24)) : 24;
+  $('evRecEvery').value = rec && rec.everyDays ? num(rec.everyDays) : 7;
+  $('evRecAnchor').value = rec && rec.anchorDate ? msToLocalInput(num(rec.anchorDate)) : '';
+  setEvRecDaysChecked(rec && rec.days);
+  updateEvRecFieldsVisibility();
+}
+
+/* --- Reto especial: mapa exclusivo + meta comunitaria ----------------- */
+let evCgTiers = [];
+let evCgPendingItems = [];
+async function fillEvMapDatalist() {
+  try {
+    const ids = await catalogIds('maps');
+    $('evMapList').innerHTML = ids.map((id) => `<option value="${esc(id)}">`).join('');
+  } catch (e) {
+    /* sin red: el campo sigue funcionando como texto libre */
+  }
+}
+function renderEvCgPendingReward() {
+  $('evCgPendingReward').textContent = evCgPendingItems.length
+    ? evCgPendingItems
+        .map((it) => {
+          const def = findCatalogDef(it.type, it.id);
+          return def ? def.icon + ' ' + def.name : it.id;
+        })
+        .join(' · ')
+    : 'Sin objetos elegidos';
+}
+$('evCgPickReward').onclick = () => {
+  openRewardPicker(evCgPendingItems, (sel) => {
+    evCgPendingItems = sel;
+    renderEvCgPendingReward();
+  });
+};
+function renderEvCgTiers() {
+  $('evCgTiersList').innerHTML = evCgTiers.length
+    ? evCgTiers
+        .map((t, i) => {
+          const bits = [];
+          if (t.reward.coins) bits.push('+' + t.reward.coins + ' 🪙');
+          if (t.reward.parts) bits.push('+' + t.reward.parts + ' 🔩');
+          if (t.reward.shields) bits.push('+' + t.reward.shields + ' 🛡️');
+          (t.reward.items || []).forEach((it) => {
+            const def = findCatalogDef(it.type, it.id);
+            if (def) bits.push(def.icon + ' ' + def.name);
+          });
+          return `<span class="reward-chip">Tramo ${t.at}: ${esc(bits.join(' · ') || 'recompensa')}<button type="button" data-cg-rm="${i}">✕</button></span>`;
+        })
+        .join('')
+    : '<span class="muted">Sin tramos definidos</span>';
+  $('evCgTiersList')
+    .querySelectorAll('[data-cg-rm]')
+    .forEach((b) => {
+      b.onclick = () => {
+        evCgTiers.splice(Number(b.dataset.cgRm), 1);
+        renderEvCgTiers();
+      };
+    });
+}
+$('evCgAddTier').onclick = () => {
+  const at = Math.max(1, num($('evCgTierAt').value));
+  if (!at) {
+    toast('Pon una meta mayor a 0', true);
+    return;
+  }
+  const reward = {
+    coins: Math.max(0, num($('evCgTierCoins').value)),
+    parts: Math.max(0, num($('evCgTierParts').value)),
+    shields: Math.max(0, num($('evCgTierShields').value)),
+    items: evCgPendingItems.slice(),
+  };
+  if (!reward.coins && !reward.parts && !reward.shields && !reward.items.length) {
+    toast('Agrega monedas, piezas, escudos u objetos a la recompensa', true);
+    return;
+  }
+  evCgTiers.push({ at, reward });
+  evCgTiers.sort((a, b) => a.at - b.at);
+  $('evCgTierAt').value = '';
+  $('evCgTierCoins').value = '';
+  $('evCgTierParts').value = '';
+  $('evCgTierShields').value = '';
+  evCgPendingItems = [];
+  renderEvCgPendingReward();
+  renderEvCgTiers();
+};
+fillEvMapDatalist();
+updateEvRecFieldsVisibility();
+
 async function loadEvents() {
   try {
     const snap = await getDocs(collection(db, 'adminEvents'));
@@ -1884,9 +2015,18 @@ async function loadEvents() {
             (!e.start || num(e.start) <= now) &&
             (!e.end || num(e.end) >= now);
           const mult = Math.max(1, num(e.mult, 1));
+          const recTag =
+            e.recurrence && e.recurrence.type
+              ? e.recurrence.type === 'weekly'
+                ? ' 🔁 semanal'
+                : ' 🔁 cada ' + num(e.recurrence.everyDays) + ' días'
+              : '';
+          const extraTag =
+            (e.exclusiveMapId ? ' · 🗺️ ' + esc(e.exclusiveMapId) : '') +
+            (e.communityGoal ? ' · 🤝 meta comunitaria' : '');
           return `<tr><td>${esc(e.icon || '🎉')} ${esc(e.name)}</td><td>${esc(e.kind || 'reto')}</td><td>${esc(e.desc || '')}</td>
         <td>+${num(e.coins)} 🪙 · +${num(e.xp)} XP${mult > 1 ? ' · x' + mult + ' monedas en partidas' : ''}${rewardChipsHtml(e.rewards)}</td>
-        <td>${live ? '<span class="pill">Activo</span>' : 'Inactivo'} · ${e.start ? fmt(num(e.start)) : 'ahora'} → ${e.end ? fmt(num(e.end)) : 'sin fin'}</td>
+        <td>${live ? '<span class="pill">Activo</span>' : 'Inactivo'} · ${e.start ? fmt(num(e.start)) : 'ahora'} → ${e.end ? fmt(num(e.end)) : 'sin fin'}${esc(recTag)}${extraTag}</td>
         <td><button class="btn small" data-ev-edit="${esc(e.id)}">✏️</button>
         <button class="btn small" data-ev-notify="${esc(e.id)}">Avisar</button>
         <button class="btn small danger" data-ev-del="${esc(e.id)}">Borrar</button></td></tr>`;
@@ -1911,6 +2051,19 @@ async function loadEvents() {
             $('evEnd').value = msToLocalInput(num(e.end));
             evRewards = Array.isArray(e.rewards) ? e.rewards.slice() : [];
             renderEvRewardChips();
+            fillEvRecurrenceForm(e.recurrence || null);
+            $('evExclusiveMap').value = e.exclusiveMapId || '';
+            $('evCgMetric').value = (e.communityGoal && e.communityGoal.metric) || '';
+            evCgTiers =
+              e.communityGoal && Array.isArray(e.communityGoal.tiers)
+                ? e.communityGoal.tiers.map((t) => ({
+                    at: t.at,
+                    reward: t.reward || {},
+                  }))
+                : [];
+            evCgPendingItems = [];
+            renderEvCgPendingReward();
+            renderEvCgTiers();
             toast('Evento cargado para editar');
           }),
       );
@@ -1969,6 +2122,11 @@ $('evSave').onclick = async () => {
     toast('Escribe un nombre', true);
     return;
   }
+  const recurrence = evRecurrenceFromForm();
+  const exclusiveMapId = $('evExclusiveMap').value.trim().slice(0, 64) || null;
+  const cgMetric = $('evCgMetric').value;
+  const communityGoal =
+    cgMetric && evCgTiers.length ? { metric: cgMetric, tiers: evCgTiers } : null;
   const payload = {
     name: name.slice(0, 48),
     icon: ($('evIcon').value.trim() || '🎉').slice(0, 4),
@@ -1985,6 +2143,9 @@ $('evSave').onclick = async () => {
       id: r.id,
       qty: r.qty || 1,
     })),
+    recurrence: recurrence,
+    exclusiveMapId: exclusiveMapId,
+    communityGoal: communityGoal,
     updatedAt: Date.now(),
     createdBy: me.uid,
   };
@@ -1993,14 +2154,21 @@ $('evSave').onclick = async () => {
     return;
   }
   try {
-    if (evEditing) await setDoc(doc(db, 'adminEvents', evEditing), payload, { merge: true });
-    else await setDoc(doc(collection(db, 'adminEvents')), payload);
-    await audit(
-      evEditing ? 'editar_evento' : 'crear_evento',
-      'event',
-      evEditing || name,
-      'Evento: ' + name,
-    );
+    // Se necesita el id del evento ANTES de guardarlo para poder crear el
+    // contador de la meta comunitaria (adminEvents/{id}/community/counter),
+    // así que para un evento nuevo se genera la referencia primero.
+    const ref = evEditing ? doc(db, 'adminEvents', evEditing) : doc(collection(db, 'adminEvents'));
+    await setDoc(ref, payload, { merge: !!evEditing });
+    if (communityGoal) {
+      // No pisa el progreso si ya existía (merge + solo crea si falta).
+      const cSnap = await getDoc(doc(db, 'adminEvents', ref.id, 'community', 'counter'));
+      if (!cSnap.exists())
+        await setDoc(doc(db, 'adminEvents', ref.id, 'community', 'counter'), {
+          progress: 0,
+          updatedAt: Date.now(),
+        });
+    }
+    await audit(evEditing ? 'editar_evento' : 'crear_evento', 'event', ref.id, 'Evento: ' + name);
     toast(evEditing ? 'Evento actualizado' : 'Evento publicado');
     evEditing = null;
     $('evClear').click();
@@ -2012,7 +2180,7 @@ $('evSave').onclick = async () => {
 };
 $('evClear').onclick = () => {
   evEditing = null;
-  ['evName', 'evDesc', 'evStart', 'evEnd'].forEach((id) => {
+  ['evName', 'evDesc', 'evStart', 'evEnd', 'evExclusiveMap'].forEach((id) => {
     $(id).value = '';
   });
   $('evIcon').value = '🎉';
@@ -2023,6 +2191,12 @@ $('evClear').onclick = () => {
   $('evActive').checked = true;
   evRewards = [];
   renderEvRewardChips();
+  fillEvRecurrenceForm(null);
+  $('evCgMetric').value = '';
+  evCgTiers = [];
+  evCgPendingItems = [];
+  renderEvCgPendingReward();
+  renderEvCgTiers();
 };
 $('evDup').onclick = () => {
   evEditing = null;
