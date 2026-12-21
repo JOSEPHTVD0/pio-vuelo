@@ -922,6 +922,17 @@ window.ENTS = (function () {
         ctx.fill();
         break;
       }
+      default: {
+        // Sombreros creados desde el panel de admin (sin dibujo propio en
+        // código): se muestran con su emoji para que no queden invisibles.
+        if (h.emoji) {
+          ctx.font = Math.round(r * 0.9) + 'px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(h.emoji, 0, -r * 0.1);
+        }
+        break;
+      }
     }
     ctx.restore();
   }
@@ -944,8 +955,23 @@ window.ENTS = (function () {
     );
   }
 
+  // Contorno de un hexágono (patrón de panal en tubos estilo 'hex')
+  function drawHexOutline(ctx, cx, cy, r) {
+    ctx.beginPath();
+    for (let k = 0; k < 6; k++) {
+      const ang = (Math.PI / 3) * k - Math.PI / 6;
+      const px = cx + Math.cos(ang) * r,
+        py = cy + Math.sin(ang) * r;
+      if (k === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.stroke();
+  }
+
   /* ============ OBSTÁCULOS (tubos) ============ */
-  function drawPipe(ctx, pipe, map, groundH, W, H) {
+  function drawPipe(ctx, pipe, map, groundH, W, H, t) {
+    const _pipeGlowT = t || 0;
     const pw = pipe.w;
     const col = map.pipe,
       rim = map.pipeRim;
@@ -975,20 +1001,76 @@ window.ENTS = (function () {
     paintBody(pipe.x, 0, pw, topH);
     paintBody(pipe.x, botY, pw, botH);
 
-    // franjas diagonales de advertencia
+    // resplandor de neón en el borde del tubo (mapas con pipeGlow)
+    if (map.pipeGlow && !HC) {
+      ctx.save();
+      ctx.shadowColor = map.pipeGlow;
+      ctx.shadowBlur = 16;
+      ctx.strokeStyle = map.pipeGlow;
+      ctx.globalAlpha = 0.55 + Math.sin(_pipeGlowT) * 0.15;
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(pipe.x + 1, 1, pw - 2, Math.max(0, topH - 2));
+      ctx.strokeRect(pipe.x + 1, botY + 1, pw - 2, Math.max(0, botH - 2));
+      ctx.restore();
+      ctx.globalAlpha = 1;
+    }
+
+    // patrón del cuerpo: según map.pipeStyle (por defecto, franjas diagonales)
+    const style = map.pipeStyle || 'classic';
     ctx.save();
     ctx.beginPath();
     ctx.rect(pipe.x, 0, pw, topH);
     ctx.rect(pipe.x, botY, pw, botH);
     ctx.clip();
-    ctx.strokeStyle = 'rgba(0,0,0,0.10)';
-    ctx.lineWidth = 18;
-    ctx.beginPath();
-    for (let x = pipe.x - 80; x < pipe.x + pw + 80; x += 38) {
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x - 140, H);
+    if (style === 'hex') {
+      // panal: hexágonos suaves (mapas tipo colmena)
+      ctx.strokeStyle = 'rgba(0,0,0,0.14)';
+      ctx.lineWidth = 2;
+      const hs = 16;
+      for (let y = -hs; y < H + hs; y += hs * 1.5) {
+        for (let x = pipe.x - hs; x < pipe.x + pw + hs; x += hs * 1.7) {
+          const ox = (Math.floor(y / (hs * 1.5)) % 2) * hs * 0.85;
+          drawHexOutline(ctx, x + ox, y, hs * 0.8);
+        }
+      }
+    } else if (style === 'circuit') {
+      // circuitos: líneas rectas + nodos (mapas tipo estación/tecnológicos)
+      ctx.strokeStyle = 'rgba(0,0,0,0.18)';
+      ctx.lineWidth = 2;
+      ctx.fillStyle = map.pipeGlow || 'rgba(255,255,255,0.35)';
+      for (let y = -20; y < H + 20; y += 26) {
+        ctx.beginPath();
+        ctx.moveTo(pipe.x, y);
+        ctx.lineTo(pipe.x + pw, y);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(pipe.x + pw * 0.5, y, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (style === 'glow') {
+      // brasas bioluminiscentes: puntos suaves que titilan
+      ctx.fillStyle = map.pipeGlow || 'rgba(255,255,255,0.4)';
+      const seed = Math.floor(pipe.x / 7);
+      for (let y = 10; y < H - 10; y += 34) {
+        const px = pipe.x + 8 + ((seed + y) % Math.max(1, pw - 16));
+        const tw = 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(_pipeGlowT * 2 + y * 0.3));
+        ctx.globalAlpha = tw;
+        ctx.beginPath();
+        ctx.arc(px, y, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    } else {
+      // clásico: franjas diagonales de advertencia
+      ctx.strokeStyle = 'rgba(0,0,0,0.10)';
+      ctx.lineWidth = 18;
+      ctx.beginPath();
+      for (let x = pipe.x - 80; x < pipe.x + pw + 80; x += 38) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x - 140, H);
+      }
+      ctx.stroke();
     }
-    ctx.stroke();
     ctx.restore();
 
     // contorno

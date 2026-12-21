@@ -99,6 +99,9 @@ export const MASTER_CATALOG = {
     { id: 'tormenta', name: 'Tormenta', icon: '🐤' },
     { id: 'coral', name: 'Coral', icon: '🐤' },
     { id: 'obsidiana', name: 'Obsidiana', icon: '🐤' },
+    { id: 'luciernaga2', name: 'Luciérnaga Dorada', icon: '🐤' },
+    { id: 'nebulosa', name: 'Nebulosa', icon: '🐤' },
+    { id: 'panal-ave', name: 'Abejorro', icon: '🐤' },
     { id: 'p-aurora', name: 'Aurora Polar', icon: '🐤' },
     { id: 'p-crono', name: 'Cronos', icon: '🐤' },
     { id: 'p-sombra', name: 'Sombra Real', icon: '🐤' },
@@ -258,7 +261,7 @@ export const MASTER_CATALOG = {
     { id: 'fx-lavanda', name: 'Lavanda', icon: '✨' },
     { id: 'fx-tropical', name: 'Tropical', icon: '✨' },
     { id: 'fx-escarcha', name: 'Escarcha', icon: '✨' },
-    { id: 'fx-magma', name: 'Magma', icon: '✨' },
+    { id: 'fx-magma2', name: 'Magma', icon: '✨' },
     { id: 'fx-aurora2', name: 'Aurora Verde', icon: '✨' },
     { id: 'fx-prisma', name: 'Prisma Prémium', icon: '✨' },
     { id: 'fx-supernova', name: 'Supernova', icon: '✨' },
@@ -316,4 +319,3 @@ export const MASTER_CATALOG = {
     { id: 'legend', name: 'Reliquia del Pase', icon: '🏆' },
   ],
 };
-export const GENERIC_REWARDS = [];

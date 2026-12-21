@@ -164,6 +164,14 @@ window.APP = (function () {
         const catalog = await CLOUD.fetchAdminCatalog();
         DAT.applyAdminCatalog(catalog);
       }
+      if (
+        typeof CLOUD.fetchActiveSeason === 'function' &&
+        window.DAT &&
+        typeof DAT.applyAdminSeason === 'function'
+      ) {
+        const season = await CLOUD.fetchActiveSeason();
+        DAT.applyAdminSeason(season);
+      }
       if (UI.setRemoteState)
         UI.setRemoteState({
           config: cfg || {},

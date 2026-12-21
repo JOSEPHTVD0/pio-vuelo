@@ -2419,6 +2419,82 @@ window.CLOUD = (function () {
     }
   }
 
+  // Limpia una recompensa de nivel de pase tal como la arma el panel:
+  // {xp, reward:{coins,parts,shields,items:[{type,id,qty}]}}. Nunca se confía
+  // en el cliente para inventar objetos: solo pasan los tipos conocidos.
+  function sanitizeSeasonReward(r) {
+    if (!r || typeof r !== 'object') return null;
+    const out = {};
+    if (r.coins) out.coins = clampInt(r.coins, 0, 999999);
+    if (r.parts) out.parts = clampInt(r.parts, 0, 50);
+    if (r.shields) out.shields = clampInt(r.shields, 0, 50);
+    const items = Array.isArray(r.items) ? r.items : [];
+    const cleanItems = items
+      .filter(function (it) {
+        return it && ['skin', 'hat', 'fx', 'tool'].indexOf(it.type) !== -1 && it.id;
+      })
+      .slice(0, 12)
+      .map(function (it) {
+        return {
+          type: String(it.type),
+          id: String(it.id).slice(0, 64),
+          qty: clampInt(it.qty, 1, 20) || 1,
+        };
+      });
+    if (cleanItems.length) out.items = cleanItems;
+    return Object.keys(out).length ? out : null;
+  }
+  function sanitizeSeasonTiers(arr) {
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter(function (t) {
+        return t && typeof t.xp === 'number' && t.xp >= 0;
+      })
+      .slice(0, 40)
+      .map(function (t) {
+        return {
+          xp: clampInt(t.xp, 0, 9999999),
+          reward: sanitizeSeasonReward(t.reward),
+        };
+      })
+      .filter(function (t) {
+        return t.reward;
+      });
+  }
+
+  // Pase y temporada armados desde el panel (editor de niveles con selección
+  // múltiple). Si no hay nada configurado, el juego sigue usando sus niveles
+  // generados automáticamente (ver DAT.passTiers / DAT.SEASON_TIERS).
+  async function fetchActiveSeason() {
+    if (!configured()) return null;
+    try {
+      await init();
+      if (!state.ready || !db) return null;
+      const curSnap = await M.fsMod.getDoc(M.fsMod.doc(db, 'seasons', 'current'));
+      const key = curSnap.exists() ? String(curSnap.data().key || '').slice(0, 40) : '';
+      if (!key) return null;
+      const snap = await M.fsMod.getDoc(M.fsMod.doc(db, 'seasons', key));
+      if (!snap.exists()) return null;
+      const s = snap.data() || {};
+      return {
+        key: key,
+        name: String(s.name || '').slice(0, 48),
+        passName: String(s.passName || '').slice(0, 48),
+        icon: String(s.icon || '').slice(0, 8),
+        accent: String(s.accent || '').slice(0, 16),
+        premiumPrice: s.premiumPrice ? clampInt(s.premiumPrice, 0, 999999) : 0,
+        months: String(s.months || '').slice(0, 32),
+        year: clampInt(s.year, 2020, 2100) || new Date().getFullYear(),
+        tiers: sanitizeSeasonTiers(s.tiers),
+        premiumTiers: sanitizeSeasonTiers(s.premiumTiers),
+        seasonTiers: sanitizeSeasonTiers(s.seasonTiers),
+      };
+    } catch (err) {
+      warn('fetchActiveSeason:', err);
+      return null;
+    }
+  }
+
   // Catálogo editable desde el panel: precios/visibilidad de objetos que ya
   // existen en el juego, más (para logros y misiones) activar/desactivar, y
   // (para dificultades) los multiplicadores de velocidad/espacio/aparición.
@@ -2464,13 +2540,33 @@ window.CLOUD = (function () {
               coinMul: v.coinMul != null ? clampMul(v.coinMul, 1) : undefined,
             };
           } else if (type === 'achievements' || type === 'missions') {
-            out[type][id] = { id: id, enabled: v.enabled !== false };
-          } else {
             out[type][id] = {
+              id: id,
+              enabled: v.enabled !== false,
+              name: v.name ? String(v.name).slice(0, 64) : undefined,
+            };
+          } else {
+            const entry = {
               id: id,
               price: Math.max(0, Math.floor(Number(v.price) || 0)),
               enabled: v.enabled !== false,
             };
+            if (v.name) entry.name = String(v.name).slice(0, 64);
+            if (v.rarity) entry.rarity = String(v.rarity).toLowerCase().slice(0, 16);
+            if (v.icon) entry.icon = String(v.icon).slice(0, 8);
+            // Campos propios de un objeto nuevo creado desde el panel (solo
+            // tienen efecto si el id todavía no existe en el juego).
+            if (type === 'skins') {
+              ['body', 'wing', 'belly', 'beak', 'cheek'].forEach(function (k) {
+                if (v[k]) entry[k] = String(v[k]).slice(0, 16);
+              });
+              if (v.desc) entry.desc = String(v.desc).slice(0, 160);
+            } else if (type === 'hats') {
+              if (v.emoji) entry.emoji = String(v.emoji).slice(0, 8);
+            } else if (type === 'effects') {
+              if (v.color) entry.color = String(v.color).slice(0, 16);
+            }
+            out[type][id] = entry;
           }
         });
       }
@@ -2891,6 +2987,7 @@ window.CLOUD = (function () {
     getAppConfig: getAppConfig,
     featureEnabled: featureEnabled,
     fetchActiveEvents: fetchActiveEvents,
+    fetchActiveSeason: fetchActiveSeason,
     fetchDailyChallenge: fetchDailyChallenge,
     fetchAdminCatalog: fetchAdminCatalog,
     redeemCoupon: redeemCoupon,

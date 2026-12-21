@@ -1244,6 +1244,45 @@ window.DAT = (function () {
       cheek: '#2e2e35',
       shine: true,
     },
+    /* ---- AMPLIACIÓN 3.10: más texturas ---- */
+    {
+      id: 'luciernaga2',
+      name: 'Luciérnaga Dorada',
+      desc: 'Deja una estela verde brillante al volar.',
+      price: 690,
+      body: '#2e3b2a',
+      wing: '#1b241a',
+      belly: '#39ffc9',
+      beak: '#ffe066',
+      cheek: '#39ffc9',
+      sparkle: true,
+    },
+    {
+      id: 'nebulosa',
+      name: 'Nebulosa',
+      desc: 'Un trozo de galaxia con plumas.',
+      price: 1580,
+      exclusive: false,
+      rarity: 'épica',
+      body: '#3a1a6e',
+      wing: '#20103f',
+      belly: '#b388ff',
+      beak: '#ffd54f',
+      cheek: '#7de3ff',
+      nebula: true,
+      shine: true,
+    },
+    {
+      id: 'panal-ave',
+      name: 'Abejorro',
+      desc: 'Zumba fuerte y recolecta con estilo.',
+      price: 540,
+      body: '#2b2109',
+      wing: '#1a1406',
+      belly: '#ffcc33',
+      beak: '#4a3a12',
+      cheek: '#ffe066',
+    },
   ];
 
   /* ---- RECOMPENSAS EXCLUSIVAS DEL PASE PRÉMIUM ----
@@ -2552,7 +2591,7 @@ window.DAT = (function () {
     },
     /* ---- AMPLIACIÓN DE CATÁLOGO ---- */
     {
-      id: 'fx-magma',
+      id: 'fx-magma2',
       name: 'Magma',
       price: 860,
       color: '#ff3d00',
@@ -3625,7 +3664,7 @@ window.DAT = (function () {
     },
     /* ---- AMPLIACIÓN DE CATÁLOGO ---- */
     {
-      id: 'arrecife',
+      id: 'coralReef',
       name: 'Arrecife de Coral',
       icon: '🐠',
       price: 1720,
@@ -3642,6 +3681,70 @@ window.DAT = (function () {
       pipe: '#ff8a5c',
       pipeRim: '#e2603a',
       accent: '#ffd54f',
+    },
+    /* ---- AMPLIACIÓN 3.10: tuberías con estilos y resplandor nuevos ---- */
+    {
+      id: 'biolum',
+      name: 'Gruta Bioluminiscente',
+      icon: '🍄',
+      price: 1760,
+      minScore: 82,
+      unlock: 'coins',
+      sky: ['#030a1a', '#0c1f3a'],
+      ground: '#081426',
+      hill1: '#0e1f38',
+      hill2: '#15304f',
+      cloud: '#2a4a6a',
+      stars: true,
+      bubbles: false,
+      grid: false,
+      pipe: '#1a3a4a',
+      pipeRim: '#0d242e',
+      pipeGlow: '#39ffc9',
+      pipeStyle: 'glow',
+      accent: '#ff7de9',
+    },
+    {
+      id: 'orbital',
+      name: 'Estación Orbital',
+      icon: '🛰️',
+      price: 1800,
+      minScore: 84,
+      unlock: 'coins',
+      sky: ['#04050f', '#131a3a'],
+      ground: '#1c2440',
+      hill1: '#242d52',
+      hill2: '#2d3864',
+      cloud: '#3a4570',
+      stars: true,
+      bubbles: false,
+      grid: true,
+      pipe: '#3a4568',
+      pipeRim: '#232c48',
+      pipeGlow: '#4fe3ff',
+      pipeStyle: 'circuit',
+      accent: '#4fe3ff',
+    },
+    {
+      id: 'panal',
+      name: 'Panal Dorado',
+      icon: '🍯',
+      price: 1840,
+      minScore: 86,
+      unlock: 'coins',
+      sky: ['#ffcf6b', '#fff0c8'],
+      ground: '#c98a1e',
+      hill1: '#d9a233',
+      hill2: '#e8b94a',
+      cloud: '#fff6df',
+      stars: false,
+      bubbles: false,
+      grid: false,
+      pipe: '#e8a93c',
+      pipeRim: '#b87a1a',
+      pipeGlow: '#fff2b0',
+      pipeStyle: 'hex',
+      accent: '#6d4312',
     },
   ];
   /* Mapa exclusivo del Pase Prémium: cielo auroral, monedas dobles y rachas de viento. */
@@ -3751,6 +3854,9 @@ window.DAT = (function () {
     cascada: { gravMul: 0.9, speedMul: 0.96, coinMul: 1.25 },
     metropolis: { speedMul: 1.12, spawnMul: 0.93, coinMul: 1.25 },
     estelar: { gravMul: 0.85, gapMul: 1.04, coinMul: 1.3, wind: true },
+    biolum: { gapMul: 1.05, coinMul: 1.2, spawnMul: 0.95 },
+    orbital: { gravMul: 0.9, speedMul: 1.08, coinMul: 1.25 },
+    panal: { coinMul: 1.35, gapMul: 1.02 },
   };
   function mapCfg(id) {
     return Object.assign({}, MAP_CFG_DEF, MAP_CFG[id] || {});
@@ -5460,6 +5566,12 @@ window.DAT = (function () {
     { xp: 5000, reward: { item: 'combo', n: 2 } },
     { xp: 6500, reward: { coins: 500 } },
   ];
+  // Copia de los niveles originales: para restaurarlos si el panel quita su
+  // configuración de temporada (ver applyAdminSeason).
+  const SEASON_TIERS_DEFAULT = SEASON_TIERS.map((t) => ({
+    xp: t.xp,
+    reward: t.reward,
+  }));
 
   /* Contenido semanal: cada semana se habilitan 2 ítems nuevos en su sección.
    El reloj arranca el lunes 21 sep 2026 (v2.0) y avanza 1 semana cada 7 días. */
@@ -5568,7 +5680,55 @@ window.DAT = (function () {
   ];
   /* Niveles de herramienta del Pase: 9 de 20 (uno de cada dos desde el 2) */
   const PASS_ITEM_LEVELS = [2, 4, 6, 8, 10, 12, 14, 16, 18];
+
+  /* Temporada armada desde el panel de admin (anula los niveles generados
+   * automáticamente mientras haya una configuración válida en Firestore). */
+  let ADMIN_SEASON = null;
+  function cleanAdminTiers(arr) {
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter(
+        (t) =>
+          t && typeof t.xp === 'number' && t.xp >= 0 && t.reward && typeof t.reward === 'object',
+      )
+      .map((t) => ({ xp: t.xp, reward: t.reward }))
+      .sort((a, b) => a.xp - b.xp);
+  }
+  function applyAdminSeason(doc) {
+    if (!doc) {
+      ADMIN_SEASON = null;
+      SEASON_TIERS.length = 0;
+      SEASON_TIERS_DEFAULT.forEach((t) => SEASON_TIERS.push(t));
+      return;
+    }
+    const tiers = cleanAdminTiers(doc.tiers);
+    const premiumTiers = cleanAdminTiers(doc.premiumTiers);
+    const seasonTiers = cleanAdminTiers(doc.seasonTiers);
+    ADMIN_SEASON = {
+      tiers: tiers.length ? tiers : null,
+      premiumTiers: premiumTiers.length ? premiumTiers : null,
+      meta: {
+        key: doc.key,
+        name: doc.name,
+        passName: doc.passName,
+        icon: doc.icon,
+        accent: doc.accent,
+        months: doc.months,
+        year: doc.year,
+        premiumPrice: doc.premiumPrice,
+      },
+    };
+    // SEASON_TIERS se lee como propiedad fija del objeto exportado, así que
+    // se muta el mismo array en lugar de reemplazar la referencia. Si el
+    // panel no define niveles propios, se restauran los de fábrica.
+    SEASON_TIERS.length = 0;
+    (seasonTiers.length ? seasonTiers : SEASON_TIERS_DEFAULT).forEach((t) => SEASON_TIERS.push(t));
+  }
+  function getAdminSeasonMeta() {
+    return (ADMIN_SEASON && ADMIN_SEASON.meta) || null;
+  }
   function passTiers(d) {
+    if (ADMIN_SEASON && ADMIN_SEASON.tiers) return ADMIN_SEASON.tiers;
     const si = seasonIndex(d);
     const tiers = [];
     let coinI = 0,
@@ -5611,6 +5771,7 @@ window.DAT = (function () {
    * ------------------------------------------------------------------ */
   const PASS_PREMIUM_PRICE = 6000;
   function passPremiumTiers() {
+    if (ADMIN_SEASON && ADMIN_SEASON.premiumTiers) return ADMIN_SEASON.premiumTiers;
     return PASS_XP.map((xp, idx) => {
       let reward;
       switch (idx) {
@@ -5710,9 +5871,35 @@ window.DAT = (function () {
     });
   }
 
-  // Sobrescribe precios y visibilidad de objetos concretos publicados por el
-  // panel en catalog/{type}/items/{id}. Solo afecta a objetos que ya existen
-  // en el catálogo del juego; nunca inventa objetos nuevos.
+  // Tipos "sencillos" cuya forma de objeto es segura de generar desde cero
+  // (sin lógica de juego propia como las herramientas): el panel puede crear
+  // objetos nuevos de estos tipos, además de editar los ya existentes.
+  const CREATABLE_CATALOG_TYPES = ['skins', 'hats', 'effects'];
+  function buildNewCatalogItem(type, id, o) {
+    const base = { id, name: String(o.name || id).slice(0, 64), price: 0 };
+    if (type === 'skins') {
+      return Object.assign(base, {
+        body: o.body || '#3a3a3a',
+        wing: o.wing || '#262626',
+        belly: o.belly || '#e8e8e8',
+        beak: o.beak || '#ffb300',
+        cheek: o.cheek || '#ff8a80',
+        desc: String(o.desc || '').slice(0, 160),
+      });
+    }
+    if (type === 'hats') {
+      return Object.assign(base, { emoji: o.emoji || '🎩' });
+    }
+    if (type === 'effects') {
+      return Object.assign(base, { color: o.color || '#ffd54f' });
+    }
+    return base;
+  }
+
+  // Sobrescribe precios, visibilidad, nombre/ícono/rareza de objetos
+  // publicados por el panel en catalog/{type}/items/{id}. Para los tipos
+  // sencillos (skins/hats/effects) también puede dar de alta objetos nuevos
+  // que no existían en el código del juego; el resto solo se puede editar.
   function applyAdminCatalog(overrides) {
     if (!overrides || typeof overrides !== 'object') return;
     const priceLists = {
@@ -5728,9 +5915,14 @@ window.DAT = (function () {
       const group = overrides[type];
       if (!group || typeof group !== 'object') return;
       Object.keys(group).forEach((id) => {
-        const it = priceLists[type].find((x) => x.id === id || x.key === id);
-        if (!it) return;
+        const list = priceLists[type];
+        let it = list.find((x) => x.id === id || x.key === id);
         const o = group[id] || {};
+        if (!it) {
+          if (CREATABLE_CATALOG_TYPES.indexOf(type) === -1) return;
+          it = buildNewCatalogItem(type, id, o);
+          list.push(it);
+        }
         const p = Number(o.price);
         if (o.price != null && isFinite(p) && p > 0) {
           it.basePrice = p;
@@ -5738,6 +5930,11 @@ window.DAT = (function () {
         }
         if (o.enabled === false) it.adminDisabled = true;
         else if (o.enabled === true) it.adminDisabled = false;
+        if (o.name) it.name = String(o.name).slice(0, 64);
+        if (o.rarity) it.rarity = String(o.rarity).toLowerCase().slice(0, 16);
+        if (o.icon) it.icon = String(o.icon).slice(0, 8);
+        if (type === 'hats' && o.emoji) it.emoji = String(o.emoji).slice(0, 8);
+        if (type === 'effects' && o.color) it.color = String(o.color).slice(0, 16);
       });
     });
     // Logros y misiones: el panel solo puede ocultarlos/mostrarlos (no tienen
@@ -5752,6 +5949,7 @@ window.DAT = (function () {
         const o = group[id] || {};
         if (o.enabled === false) it.adminDisabled = true;
         else if (o.enabled === true) it.adminDisabled = false;
+        if (o.name) it.name = String(o.name).slice(0, 64);
       });
     });
     // Dificultades: el panel ajusta directamente los multiplicadores de
@@ -5790,6 +5988,8 @@ window.DAT = (function () {
     seasonKey,
     seasonInfo,
     passTiers,
+    applyAdminSeason,
+    getAdminSeasonMeta,
     CONTENT_EPOCH,
     curWeek,
     isUnlocked,

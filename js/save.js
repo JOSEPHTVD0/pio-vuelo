@@ -2072,6 +2072,10 @@ window.SAVE = (function () {
     if (r && r.skin && !owns(data.skinsOwned, r.skin)) {
       data.skinsOwned.push({ id: r.skin });
     }
+    // Pases armados desde el panel: varios objetos de catálogo a la vez.
+    if (r && Array.isArray(r.items)) {
+      r.items.forEach((it) => grantCatalogReward(it));
+    }
   }
 
   /* --- Pase de Vuelo 🎫 (rota automáticamente por temporada real) --- */

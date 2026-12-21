@@ -1285,6 +1285,11 @@ window.G = (function () {
         if (!p.passed && p.x + p.w < bird.x - bird.r) {
           p.passed = true;
           pipesDone++;
+          const mapNow = BG.getMap();
+          if (mapNow && (mapNow.pipeGlow || mapNow.accent)) {
+            FX.spark(p.x + p.w * 0.5, p.gap - 10, mapNow.pipeGlow || mapNow.accent);
+            FX.spark(p.x + p.w * 0.5, p.gap + 10, mapNow.pipeGlow || mapNow.accent);
+          }
           score +=
             (eff.x2 > t ? 2 : 1) +
             (rt.score ? 1 : 0) +
@@ -3143,7 +3148,7 @@ window.G = (function () {
     const birdStage = SAVE.skinStage(S.skin);
     const birdGolden = !!skin.golden;
 
-    pipes.forEach((p) => ENTS.drawPipe(ctx, p, BG.getMap(), groundH, W, H));
+    pipes.forEach((p) => ENTS.drawPipe(ctx, p, BG.getMap(), groundH, W, H, t));
     if (rt.mirilla && state === 'play') drawMirilla(ctx);
     coins.forEach((c) => ENTS.drawCoin(ctx, c, t));
     enemies.forEach((e) => ENTS.drawEnemy(ctx, e, t));

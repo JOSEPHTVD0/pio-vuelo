@@ -708,7 +708,7 @@
           <div class="card">
             <div class="card-head">
               <h3>Editar temporada</h3>
-              <span class="muted">Tier arrays en JSON</span>
+              <span class="muted">Niveles con selección múltiple</span>
             </div>
             <div class="form-grid">
               <label>Clave<input id="seKey" maxlength="32" placeholder="s1" /></label>
@@ -723,18 +723,36 @@
               <label>Año<input id="seYear" type="number" min="2000" max="2100" /></label>
               <label class="check"><input id="seActive" type="checkbox" /> Temporada activa</label>
             </div>
-            <label
-              >Tiers normales (JSON)<textarea id="seTiers" class="raw" rows="4">[]</textarea>
-            </label>
-            <label
-              >Tiers premium (JSON)<textarea id="sePremiumTiers" class="raw" rows="4">[]</textarea>
-            </label>
-            <label
-              >Tiers de temporada (JSON)<textarea id="seSeasonTiers" class="raw" rows="4">
-[]</textarea
-              >
-            </label>
-            <button class="btn primary" id="seSave">Guardar temporada</button>
+            <p class="hint">
+              Cada nivel se desbloquea al llegar a cierta XP acumulada y puede dar monedas, piezas,
+              escudos y varios objetos del catálogo a la vez (selección múltiple). Esto reemplaza
+              los niveles del Pase generados automáticamente mientras esta temporada esté activa.
+            </p>
+            <div class="tier-editor">
+              <div class="tier-editor-head">
+                <b>🎫 Niveles gratuitos (Pase)</b>
+                <button type="button" class="btn small" id="seTiersAdd">+ Nivel</button>
+              </div>
+              <div id="seTiersList" class="tier-list"></div>
+            </div>
+            <div class="tier-editor">
+              <div class="tier-editor-head">
+                <b>💎 Niveles premium (Pase)</b>
+                <button type="button" class="btn small" id="sePremiumAdd">+ Nivel</button>
+              </div>
+              <div id="sePremiumList" class="tier-list"></div>
+            </div>
+            <div class="tier-editor">
+              <div class="tier-editor-head">
+                <b>🗓 Niveles de temporada (para todos)</b>
+                <button type="button" class="btn small" id="seSeasonAdd">+ Nivel</button>
+              </div>
+              <div id="seSeasonList" class="tier-list"></div>
+            </div>
+            <div class="row">
+              <button class="btn primary" id="seSave">Guardar temporada</button>
+              <button class="btn" id="seNew" type="button">+ Nueva temporada (limpiar)</button>
+            </div>
           </div>
           <div class="card">
             <div class="card-head">
@@ -844,6 +862,8 @@
                 <option value="">Todos los estados</option>
                 <option value="on">Solo activos</option>
                 <option value="off">Solo desactivados</option></select
+              ><select id="catTagFilter">
+                <option value="">Todas las categorías/etiquetas</option></select
               ><button class="btn" id="catLoad">Cargar</button>
             </div>
             <div class="row wrap">
@@ -870,6 +890,7 @@
                     <th>ID</th>
                     <th>Nombre</th>
                     <th>Precio</th>
+                    <th>Rareza / etiquetas</th>
                     <th>Estado</th>
                     <th></th>
                   </tr>
@@ -883,6 +904,12 @@
               <h3>Editar objeto</h3>
               <span class="muted">Campos principales</span>
             </div>
+            <p class="hint">
+              Si escribes un ID que no existe todavía, se creará un objeto nuevo — esto solo
+              funciona para <b>skins</b>, <b>hats</b> y <b>effects</b> (los únicos tipos sin lógica
+              de código propia). Para el resto de tipos el panel solo puede editar objetos que ya
+              existen en el juego.
+            </p>
             <div class="form-grid">
               <label>ID<input id="catId" maxlength="64" /></label>
               <label>Nombre<input id="catName" maxlength="64" /></label>
@@ -892,6 +919,43 @@
               <label class="check" id="catEnabledWrap"
                 ><input id="catEnabled" type="checkbox" checked /> Disponible</label
               >
+              <label
+                >Rareza<input id="catRarity" maxlength="16" placeholder="común / rara / épica…"
+              /></label>
+              <label
+                >Categoría<input
+                  id="catCategory"
+                  maxlength="24"
+                  placeholder="p. ej. evento, premium…"
+              /></label>
+              <label class="grow"
+                >Etiquetas (separadas por coma)<input
+                  id="catTags"
+                  placeholder="navidad, exclusivo, nuevo"
+              /></label>
+            </div>
+            <div class="form-grid hidden" id="catNewSkinFields">
+              <p class="hint" style="grid-column: 1/-1">
+                Solo aplica al crear un skin nuevo (uno ya existente conserva sus colores).
+              </p>
+              <label>Color cuerpo<input id="catSkinBody" type="color" value="#3a3a3a" /></label>
+              <label>Color ala<input id="catSkinWing" type="color" value="#262626" /></label>
+              <label>Color pecho<input id="catSkinBelly" type="color" value="#e8e8e8" /></label>
+              <label>Color pico<input id="catSkinBeak" type="color" value="#ffb300" /></label>
+              <label>Color mejilla<input id="catSkinCheek" type="color" value="#ff8a80" /></label>
+              <label class="grow">Descripción<input id="catSkinDesc" maxlength="160" /></label>
+            </div>
+            <div class="form-grid hidden" id="catNewHatFields">
+              <p class="hint" style="grid-column: 1/-1">
+                Solo aplica al crear un sombrero nuevo: se dibuja con este emoji.
+              </p>
+              <label>Emoji<input id="catHatEmoji" maxlength="8" placeholder="🧢" /></label>
+            </div>
+            <div class="form-grid hidden" id="catNewFxFields">
+              <p class="hint" style="grid-column: 1/-1">
+                Solo aplica al crear una estela nueva: color de las partículas.
+              </p>
+              <label>Color<input id="catFxColor" type="color" value="#ffd54f" /></label>
             </div>
             <div class="form-grid hidden" id="catDiffFields">
               <label

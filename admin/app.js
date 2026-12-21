@@ -2203,11 +2203,127 @@ $('cpDelete').onclick = async () => {
    PASES Y TEMPORADA
    ================================================================== */
 let seEditing = null;
-function parseTiers(text) {
-  const v = JSON.parse(text || '[]');
-  if (!Array.isArray(v)) throw new Error('Los tiers deben ser un array JSON');
-  return v;
+
+/* ---------- Editor de niveles del Pase/Temporada (selección múltiple) ----------
+   Cada nivel en pantalla: {xp, coins, parts, shields, rewards:[{type,id,qty}]}.
+   Al guardar se convierte al formato que lee el juego:
+   {xp, reward:{coins,parts,shields,items:[...]}}. */
+let seTiersRows = [];
+let sePremiumRows = [];
+let seSeasonRows = [];
+function tierToRow(t) {
+  const r = (t && t.reward) || {};
+  return {
+    xp: num(t && t.xp, 0),
+    coins: num(r.coins, 0),
+    parts: num(r.parts, 0),
+    shields: num(r.shields, 0),
+    rewards: Array.isArray(r.items)
+      ? r.items.map((it) => ({ type: it.type, id: it.id, qty: it.qty || 1 }))
+      : [],
+  };
 }
+function rowToTier(row) {
+  const reward = {};
+  if (row.coins) reward.coins = Math.max(0, num(row.coins));
+  if (row.parts) reward.parts = Math.max(0, num(row.parts));
+  if (row.shields) reward.shields = Math.max(0, num(row.shields));
+  if (row.rewards && row.rewards.length) reward.items = row.rewards.slice(0, 12);
+  return { xp: Math.max(0, num(row.xp)), reward };
+}
+function blankTierRow() {
+  return { xp: 0, coins: 0, parts: 0, shields: 0, rewards: [] };
+}
+function renderTierList(listId, rows, rerender) {
+  const el = $(listId);
+  if (!rows.length) {
+    el.innerHTML = '<span class="muted">Sin niveles todavía. Usa «+ Nivel» para empezar.</span>';
+    return;
+  }
+  el.innerHTML = rows
+    .map(
+      (row, i) => `<div class="tier-row" data-i="${i}">
+        <span class="tier-n">#${i + 1}</span>
+        <label>XP<input type="number" min="0" class="tr-xp" value="${row.xp}"></label>
+        <label>🪙<input type="number" min="0" class="tr-coins" value="${row.coins}"></label>
+        <label>🔧<input type="number" min="0" class="tr-parts" value="${row.parts}"></label>
+        <label>🛡️<input type="number" min="0" class="tr-shields" value="${row.shields}"></label>
+        <div class="tier-rewards">${rewardChipsHtml(row.rewards) || '<span class="muted">Sin objetos</span>'}</div>
+        <button type="button" class="btn small tr-pick">🎁 Elegir</button>
+        <button type="button" class="btn small danger tier-rm">✕</button>
+      </div>`,
+    )
+    .join('');
+  el.querySelectorAll('.tier-row').forEach((rowEl) => {
+    const i = Number(rowEl.dataset.i);
+    rowEl.querySelector('.tr-xp').oninput = (e) => {
+      rows[i].xp = num(e.target.value);
+    };
+    rowEl.querySelector('.tr-coins').oninput = (e) => {
+      rows[i].coins = num(e.target.value);
+    };
+    rowEl.querySelector('.tr-parts').oninput = (e) => {
+      rows[i].parts = num(e.target.value);
+    };
+    rowEl.querySelector('.tr-shields').oninput = (e) => {
+      rows[i].shields = num(e.target.value);
+    };
+    rowEl.querySelector('.tr-pick').onclick = () => {
+      openRewardPicker(rows[i].rewards, (sel) => {
+        rows[i].rewards = sel;
+        rerender();
+      });
+    };
+    rowEl.querySelector('.tier-rm').onclick = () => {
+      rows.splice(i, 1);
+      rerender();
+    };
+  });
+}
+function renderSeTiers() {
+  renderTierList('seTiersList', seTiersRows, renderSeTiers);
+}
+function renderSePremium() {
+  renderTierList('sePremiumList', sePremiumRows, renderSePremium);
+}
+function renderSeSeason() {
+  renderTierList('seSeasonList', seSeasonRows, renderSeSeason);
+}
+$('seTiersAdd').onclick = () => {
+  seTiersRows.push(blankTierRow());
+  renderSeTiers();
+};
+$('sePremiumAdd').onclick = () => {
+  sePremiumRows.push(blankTierRow());
+  renderSePremium();
+};
+$('seSeasonAdd').onclick = () => {
+  seSeasonRows.push(blankTierRow());
+  renderSeSeason();
+};
+function seClearForm() {
+  seEditing = null;
+  $('seKey').value = '';
+  $('seName').value = '';
+  $('sePassName').value = '';
+  $('seIcon').value = '';
+  $('seAccent').value = '';
+  $('sePrice').value = 0;
+  $('seMonths').value = '';
+  $('seYear').value = new Date().getFullYear();
+  $('seActive').checked = false;
+  seTiersRows = [];
+  sePremiumRows = [];
+  seSeasonRows = [];
+  renderSeTiers();
+  renderSePremium();
+  renderSeSeason();
+}
+$('seNew').onclick = () => {
+  seClearForm();
+  toast('Formulario listo para una temporada nueva');
+};
+seClearForm();
 async function loadSeasons() {
   try {
     const snap = await getDocs(collection(db, 'seasons'));
@@ -2238,9 +2354,12 @@ async function loadSeasons() {
             $('seMonths').value = s.months || '';
             $('seYear').value = num(s.year, new Date().getFullYear());
             $('seActive').checked = s.active === true;
-            $('seTiers').value = JSON.stringify(s.tiers || [], null, 1);
-            $('sePremiumTiers').value = JSON.stringify(s.premiumTiers || [], null, 1);
-            $('seSeasonTiers').value = JSON.stringify(s.seasonTiers || [], null, 1);
+            seTiersRows = (s.tiers || []).map(tierToRow);
+            sePremiumRows = (s.premiumTiers || []).map(tierToRow);
+            seSeasonRows = (s.seasonTiers || []).map(tierToRow);
+            renderSeTiers();
+            renderSePremium();
+            renderSeSeason();
             toast('Temporada cargada');
           }),
       );
@@ -2301,9 +2420,9 @@ $('seSave').onclick = async () => {
       months: $('seMonths').value.trim().slice(0, 32),
       year: num($('seYear').value, new Date().getFullYear()),
       active: $('seActive').checked,
-      tiers: parseTiers($('seTiers').value),
-      premiumTiers: parseTiers($('sePremiumTiers').value),
-      seasonTiers: parseTiers($('seSeasonTiers').value),
+      tiers: seTiersRows.map(rowToTier),
+      premiumTiers: sePremiumRows.map(rowToTier),
+      seasonTiers: seSeasonRows.map(rowToTier),
       updatedAt: Date.now(),
     };
     await setDoc(doc(db, 'seasons', key), payload, { merge: true });
@@ -2314,10 +2433,10 @@ $('seSave').onclick = async () => {
       'Temporada: ' + payload.name,
     );
     toast('Temporada guardada');
-    seEditing = null;
+    seEditing = key;
     loadSeasons();
   } catch (e) {
-    toast('JSON inválido o sin permiso: ' + e.message, true);
+    toast('No se pudo guardar: ' + e.message, true);
   }
 };
 $('seCurrentSave').onclick = async () => {
@@ -2619,10 +2738,14 @@ function catalogFieldMode(type) {
   return 'price';
 }
 function updateCatFieldVisibility() {
-  const mode = catalogFieldMode($('catType').value);
+  const type = $('catType').value;
+  const mode = catalogFieldMode(type);
   $('catDiffFields').classList.toggle('hidden', mode !== 'diff');
   $('catPriceWrap').classList.toggle('hidden', mode !== 'price');
   $('catEnabledWrap').classList.toggle('hidden', mode === 'diff');
+  $('catNewSkinFields').classList.toggle('hidden', type !== 'skins');
+  $('catNewHatFields').classList.toggle('hidden', type !== 'hats');
+  $('catNewFxFields').classList.toggle('hidden', type !== 'effects');
 }
 $('catType').addEventListener('change', updateCatFieldVisibility);
 updateCatFieldVisibility();
@@ -2630,9 +2753,27 @@ updateCatFieldVisibility();
 let catRows = []; // última carga completa (sin filtrar) del tipo actual
 let catSelected = new Set();
 
+// Etiquetas/categoría son solo del panel (organización): no viajan al juego.
+function catTagsOf(r) {
+  const tags = Array.isArray(r.tags) ? r.tags.slice() : [];
+  if (r.category) tags.unshift(r.category);
+  return tags;
+}
+function refreshCatTagFilterOptions() {
+  const sel = $('catTagFilter');
+  const cur = sel.value;
+  const all = new Set();
+  catRows.forEach((r) => catTagsOf(r).forEach((t) => all.add(t)));
+  const opts = [...all].sort((a, b) => a.localeCompare(b));
+  sel.innerHTML =
+    '<option value="">Todas las categorías/etiquetas</option>' +
+    opts.map((t) => `<option value="${esc(t)}">${esc(t)}</option>`).join('');
+  if (opts.indexOf(cur) !== -1) sel.value = cur;
+}
 function catVisibleRows() {
   const q = $('catSearch').value.trim().toLowerCase();
   const st = $('catStatusFilter').value;
+  const tag = $('catTagFilter').value;
   return catRows.filter((r) => {
     if (
       q &&
@@ -2647,6 +2788,7 @@ function catVisibleRows() {
     const on = r.enabled !== false;
     if (st === 'on' && !on) return false;
     if (st === 'off' && on) return false;
+    if (tag && catTagsOf(r).indexOf(tag) === -1) return false;
     return true;
   });
 }
@@ -2658,17 +2800,22 @@ function renderCatTable() {
   catSelected = new Set([...catSelected].filter((id) => catRows.some((r) => r.id === id)));
   $('catSelCount').textContent = catSelected.size + ' seleccionados';
   $('catSelAll').checked = rows.length > 0 && rows.every((r) => catSelected.has(r.id));
+  refreshCatTagFilterOptions();
   $('catTable').querySelector('tbody').innerHTML =
     rows
       .map((r) => {
         const priceCell = mode === 'price' ? num(r.price) : mode === 'diff' ? '—' : '—';
+        const tagsCell = catTagsOf(r)
+          .map((t) => `<span class="reward-chip">${esc(t)}</span>`)
+          .join(' ');
         return `<tr>
       <td><input type="checkbox" class="cat-row-sel" data-id="${esc(r.id)}" ${catSelected.has(r.id) ? 'checked' : ''}></td>
       <td class="mono">${esc(r.id)}</td><td>${esc(r.name || r.title || '')}</td>
-      <td>${priceCell}</td><td>${r.enabled === false ? 'Desactivado' : 'Activo'}</td>
+      <td>${priceCell}</td><td>${r.rarity ? esc(r.rarity) + ' ' : ''}${tagsCell}</td>
+      <td>${r.enabled === false ? 'Desactivado' : 'Activo'}</td>
       <td><button class="btn small" data-cat-edit="${esc(r.id)}">✏️</button></td></tr>`;
       })
-      .join('') || '<tr><td colspan="6" class="muted">Sin objetos en esta categoría</td></tr>';
+      .join('') || '<tr><td colspan="7" class="muted">Sin objetos en esta categoría</td></tr>';
   $('catTable')
     .querySelectorAll('.cat-row-sel')
     .forEach((cb) => {
@@ -2688,6 +2835,17 @@ function renderCatTable() {
           $('catName').value = r.name || r.title || '';
           $('catPrice').value = num(r.price);
           $('catEnabled').checked = r.enabled !== false;
+          $('catRarity').value = r.rarity || '';
+          $('catCategory').value = r.category || '';
+          $('catTags').value = (r.tags || []).join(', ');
+          $('catSkinBody').value = r.body || '#3a3a3a';
+          $('catSkinWing').value = r.wing || '#262626';
+          $('catSkinBelly').value = r.belly || '#e8e8e8';
+          $('catSkinBeak').value = r.beak || '#ffb300';
+          $('catSkinCheek').value = r.cheek || '#ff8a80';
+          $('catSkinDesc').value = r.desc || '';
+          $('catHatEmoji').value = r.emoji || '';
+          $('catFxColor').value = r.color || '#ffd54f';
           DIFF_FIELDS.forEach((k) => {
             const el = $('cat' + k[0].toUpperCase() + k.slice(1));
             if (el) el.value = r[k] != null ? r[k] : 1;
@@ -2715,6 +2873,7 @@ async function loadCatalog() {
 $('catLoad').onclick = () => loadCatalog();
 $('catSearch').addEventListener('input', renderCatTable);
 $('catStatusFilter').addEventListener('change', renderCatTable);
+$('catTagFilter').addEventListener('change', renderCatTable);
 $('catSelAll').onchange = () => {
   const rows = catVisibleRows();
   if ($('catSelAll').checked) rows.forEach((r) => catSelected.add(r.id));
@@ -2749,6 +2908,36 @@ $('catSave').onclick = async () => {
         const el = $('cat' + k[0].toUpperCase() + k.slice(1));
         patch[k] = Math.max(0.3, Math.min(3, num(el.value, 1)));
       });
+    }
+    // Rareza/categoría/etiquetas: rareza sí la lee el juego (insignia de
+    // rareza); categoría y etiquetas son solo para organizar el panel.
+    const rarity = $('catRarity').value.trim().toLowerCase();
+    if (rarity) patch.rarity = rarity.slice(0, 16);
+    else delete patch.rarity;
+    const category = $('catCategory').value.trim();
+    if (category) patch.category = category.slice(0, 24);
+    else delete patch.category;
+    const tags = $('catTags')
+      .value.split(',')
+      .map((t) => t.trim())
+      .filter(Boolean)
+      .slice(0, 8);
+    if (tags.length) patch.tags = tags;
+    else delete patch.tags;
+    // Campos de objeto nuevo (solo tienen efecto en el juego si el ID no
+    // existía todavía, y solo para skins/hats/effects).
+    if (type === 'skins') {
+      patch.body = $('catSkinBody').value;
+      patch.wing = $('catSkinWing').value;
+      patch.belly = $('catSkinBelly').value;
+      patch.beak = $('catSkinBeak').value;
+      patch.cheek = $('catSkinCheek').value;
+      patch.desc = $('catSkinDesc').value.trim().slice(0, 160);
+    } else if (type === 'hats') {
+      const emoji = $('catHatEmoji').value.trim();
+      if (emoji) patch.emoji = emoji.slice(0, 8);
+    } else if (type === 'effects') {
+      patch.color = $('catFxColor').value;
     }
     await setDoc(doc(db, 'catalog', type, 'items', id), patch, { merge: true });
     await audit(
