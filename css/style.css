@@ -846,19 +846,21 @@ canvas#game {
 .shop-prev {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 16px;
   background: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.1),
+    rgba(255, 255, 255, 0.12),
     rgba(255, 255, 255, 0.04)
   );
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 18px;
-  margin: 10px 0 8px;
-  padding: 10px 14px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 22px;
+  margin: 10px 0 10px;
+  padding: 14px 16px;
   box-shadow:
-    0 8px 20px rgba(0, 0, 0, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    0 10px 26px rgba(0, 0, 0, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
   position: relative;
   overflow: hidden;
 }
@@ -866,11 +868,17 @@ canvas#game {
   content: "";
   position: absolute;
   inset: 0;
-  background: radial-gradient(
-    120px 90px at 22% 30%,
-    rgba(255, 224, 102, 0.18),
-    transparent 70%
-  );
+  background:
+    radial-gradient(
+      140px 110px at 22% 30%,
+      rgba(255, 224, 102, 0.22),
+      transparent 70%
+    ),
+    radial-gradient(
+      100px 90px at 85% 80%,
+      rgba(124, 77, 255, 0.16),
+      transparent 70%
+    );
   pointer-events: none;
 }
 .shop-prev canvas {
@@ -946,6 +954,64 @@ canvas#game {
 #screen-generic {
   z-index: 50;
 }
+/* Tienda: fondo con burbujas de color a la deriva, solo cuando está abierta
+   (clase puesta/quitada por openGeneric). Puramente decorativo y detrás de
+   todo el contenido real, así que no afecta clics ni accesibilidad. */
+#screen-generic.is-shop {
+  background:
+    radial-gradient(
+      1100px 760px at 12% -8%,
+      rgba(255, 224, 102, 0.1),
+      transparent 60%
+    ),
+    radial-gradient(
+      900px 680px at 112% 22%,
+      rgba(124, 77, 255, 0.14),
+      transparent 55%
+    ),
+    rgba(10, 14, 30, 0.55);
+}
+#screen-generic.is-shop::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background:
+    radial-gradient(
+      170px 170px at 18% 16%,
+      rgba(255, 213, 79, 0.22),
+      transparent 70%
+    ),
+    radial-gradient(
+      210px 210px at 84% 28%,
+      rgba(124, 77, 255, 0.2),
+      transparent 70%
+    ),
+    radial-gradient(
+      190px 190px at 28% 86%,
+      rgba(79, 195, 247, 0.18),
+      transparent 70%
+    );
+  animation: shopBlobs 16s ease-in-out infinite alternate;
+}
+@keyframes shopBlobs {
+  0% {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(14px, -10px) scale(1.08);
+  }
+  100% {
+    transform: translate(-10px, 8px) scale(0.98);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #screen-generic.is-shop::before {
+    animation: none;
+  }
+}
 .gen-top {
   display: flex;
   align-items: center;
@@ -998,10 +1064,12 @@ canvas#game {
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  padding: 8px 6px;
-  border-radius: 14px;
-  border: 2px solid rgba(255, 255, 255, 0.35);
-  background: rgba(255, 255, 255, 0.1);
+  padding: 9px 8px;
+  border-radius: 18px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
   color: #fff;
   font-weight: 800;
   font-size: 12px;
@@ -1031,10 +1099,12 @@ canvas#game {
   color: #ffe066;
 }
 .tab.active {
-  background: #ffd54f;
+  background: linear-gradient(165deg, #ffe484, #ffb300);
   color: #4a2c00;
-  border-color: #ffd54f;
-  box-shadow: 0 4px 14px rgba(255, 213, 79, 0.45);
+  border-color: #ffe9b0;
+  box-shadow:
+    0 6px 16px rgba(255, 213, 79, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
 }
 .tab.active .tab-ico {
   transform: scale(1.12) rotate(-4deg);
@@ -1173,27 +1243,58 @@ canvas#game {
 }
 .item {
   position: relative;
-  background: linear-gradient(
-    165deg,
-    rgba(255, 255, 255, 0.12),
-    rgba(255, 255, 255, 0.05)
-  );
+  /* Dos capas de fondo: la de siempre, más un brillo diagonal que en reposo
+     queda fuera del área visible (no cuesta nada) y se desliza sobre la
+     tarjeta solo al pasar el cursor/tocar. Se hace con "background" en vez
+     de un ::before/::after porque esos ya están ocupados por las insignias
+     "NUEVO" y "USANDO". */
+  background:
+    linear-gradient(
+        75deg,
+        transparent 35%,
+        rgba(255, 255, 255, 0.3) 48%,
+        rgba(255, 255, 255, 0.3) 52%,
+        transparent 65%
+      )
+      no-repeat,
+    linear-gradient(
+      165deg,
+      rgba(255, 255, 255, 0.14),
+      rgba(255, 255, 255, 0.04)
+    );
+  background-size:
+    260% 260%,
+    100% 100%;
+  background-position:
+    -160% -160%,
+    0 0;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   border: 2px solid rgba(255, 255, 255, 0.25);
-  border-radius: 16px;
+  border-radius: 18px;
   padding: 12px;
   color: #fff;
   cursor: pointer;
   opacity: 0;
+  box-shadow:
+    0 6px 16px rgba(0, 0, 0, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
   animation: itemIn 0.32s cubic-bezier(0.22, 0.85, 0.3, 1.1) both;
   transition:
     transform 0.14s ease,
     box-shadow 0.18s ease,
-    border-color 0.18s ease;
+    border-color 0.18s ease,
+    background-position 0.7s ease;
   will-change: transform;
 }
 .item:hover {
   transform: translateY(-3px);
-  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.3);
+  background-position:
+    160% 160%,
+    0 0;
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 .item:active {
   transform: scale(0.95);

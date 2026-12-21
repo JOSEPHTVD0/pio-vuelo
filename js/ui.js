@@ -1896,6 +1896,7 @@ window.UI = (function () {
     }
     currentGeneric = kind;
     $('screen-generic').classList.remove('hidden');
+    $('screen-generic').classList.toggle('is-shop', kind === 'shop');
     $('genBody').innerHTML = '';
     const titles = {
       shop: 'TIENDA',

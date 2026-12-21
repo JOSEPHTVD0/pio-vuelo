@@ -557,9 +557,29 @@ window.APP = (function () {
       if (e.target === $('modal')) $('modal').classList.add('hidden');
     });
 
-    // PWA
+    // PWA: el service worker ya hace skipWaiting()+clients.claim(), pero sin
+    // esto la pestaña abierta seguía usando los archivos viejos ya cargados
+    // en memoria hasta que el jugador cerraba y abría todo de nuevo a mano
+    // (por eso una actualización podía "no notarse"). Con este aviso, en
+    // cuanto el nuevo service worker toma el control se recarga una sola vez.
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
-      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+      navigator.serviceWorker
+        .register('sw.js', { updateViaCache: 'none' })
+        .then((reg) => {
+          if (reg && reg.update) reg.update().catch(() => {});
+        })
+        .catch(() => {});
+      let reloading = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (reloading) return;
+        reloading = true;
+        if (sessionStorage.getItem('swReloaded') === '1') return; // evita bucles
+        sessionStorage.setItem('swReloaded', '1');
+        location.reload();
+      });
+      window.addEventListener('load', () => {
+        setTimeout(() => sessionStorage.removeItem('swReloaded'), 4000);
+      });
     }
   }
 
