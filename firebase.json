@@ -9,12 +9,7 @@
   "functions": {
     "source": "functions",
     "runtime": "nodejs20",
-    "ignore": [
-      "node_modules",
-      ".git",
-      "*.log",
-      ".firebase/**"
-    ]
+    "ignore": ["node_modules", ".git", "*.log", ".firebase/**"]
   },
   "hosting": [
     {
@@ -45,36 +40,36 @@
       ],
       "headers": [
         {
-          "source": "**/*.@(js|css|png|webp|svg|woff2)",
+          "source": "**/*.@(png|webp|svg|woff2)",
           "headers": [
             { "key": "Cache-Control", "value": "public, max-age=604800" }
           ]
         },
         {
+          "source": "**/*.@(js|css)",
+          "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
+        },
+        {
           "source": "sw.js",
-          "headers": [
-            { "key": "Cache-Control", "value": "no-cache" }
-          ]
+          "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
         }
       ]
     },
     {
       "site": "pio-vuelo-admin",
       "public": "admin",
-      "ignore": [
-        "firebase.json",
-        "**/.*",
-        "**/node_modules/**"
-      ],
-      "rewrites": [
-        { "source": "**", "destination": "/index.html" }
-      ],
+      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "rewrites": [{ "source": "**", "destination": "/index.html" }],
       "headers": [
         {
-          "source": "**/*.@(js|css|png|webp|svg)",
+          "source": "**/*.@(png|webp|svg)",
           "headers": [
-            { "key": "Cache-Control", "value": "public, max-age=3600" }
+            { "key": "Cache-Control", "value": "public, max-age=604800" }
           ]
+        },
+        {
+          "source": "**/*.@(js|css)",
+          "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
         },
         {
           "source": "**/*",

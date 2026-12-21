@@ -1,4 +1,4 @@
-var CACHE = "piovuelo-v49";
+var CACHE = "piovuelo-v50";
 var FILES = [
   "./",
   "./index.html",
@@ -26,11 +26,24 @@ var FILES = [
 ];
 
 self.addEventListener("install", function (e) {
+  // Se pide cada archivo con cache:'reload' (en vez de c.addAll(FILES), que
+  // en algunos navegadores puede servirse del caché HTTP normal) para
+  // garantizar que la versión nueva del service worker siempre guarda bytes
+  // recién bajados del servidor, nunca una copia vieja que ya tuviera el
+  // navegador por ahí.
   e.waitUntil(
     caches
       .open(CACHE)
       .then(function (c) {
-        return c.addAll(FILES);
+        return Promise.all(
+          FILES.map(function (url) {
+            return fetch(url, { cache: "reload" })
+              .then(function (res) {
+                if (res && res.ok) return c.put(url, res);
+              })
+              .catch(function () {});
+          }),
+        );
       })
       .then(function () {
         return self.skipWaiting();
