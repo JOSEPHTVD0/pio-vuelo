@@ -2355,6 +2355,57 @@ window.CLOUD = (function () {
     return appConfigCache || normalizeAppConfig({});
   }
 
+  let appConfigUnsub = null;
+  // Tiempo real: precios base, multiplicadores, avisos, mantenimiento e
+  // interruptores de función se aplican en cuanto el panel los guarda, sin
+  // esperar el refresco de 45s ni recargar la página.
+  function watchAppConfig(cb) {
+    if (typeof cb !== 'function') return function () {};
+    if (!configured()) {
+      cb(normalizeAppConfig({}));
+      return function () {};
+    }
+    let stopped = false;
+    init()
+      .then(function () {
+        if (stopped) return;
+        if (!state.ready || !db) {
+          cb(appConfigCache || normalizeAppConfig({}));
+          return;
+        }
+        if (appConfigUnsub) {
+          try {
+            appConfigUnsub();
+          } catch (e) {}
+        }
+        appConfigUnsub = M.fsMod.onSnapshot(
+          M.fsMod.doc(db, 'config', 'app'),
+          function (snap) {
+            appConfigCache = normalizeAppConfig(snap.exists() ? snap.data() : {});
+            appConfigAt = Date.now();
+            emit('config', appConfigCache);
+            cb(appConfigCache);
+          },
+          function (err) {
+            warn('watchAppConfig:', err);
+          },
+        );
+      })
+      .catch(function (err) {
+        warn('watchAppConfig init:', err);
+        cb(appConfigCache || normalizeAppConfig({}));
+      });
+    return function () {
+      stopped = true;
+      if (appConfigUnsub) {
+        try {
+          appConfigUnsub();
+        } catch (e) {}
+        appConfigUnsub = null;
+      }
+    };
+  }
+
   /* Interruptores remotos del panel de administración (config.app.features).
      Antes se guardaban y normalizaban pero ninguna parte del juego los
      consultaba: activarlos o desactivarlos en el panel no tenía efecto
@@ -2454,72 +2505,127 @@ window.CLOUD = (function () {
     return { metric, tiers };
   }
 
+  // Convierte un doc crudo de adminEvents en el objeto que consume el juego.
+  // Compartido por fetchActiveEvents (lectura única) y watchActiveEvents
+  // (tiempo real), para que ambos se comporten exactamente igual.
+  function parseEventDoc(d) {
+    const e = d.data() || {};
+    // Recompensas de catálogo elegidas con el selector múltiple del panel
+    // (skins/sombreros/estelas/herramientas concretos, no solo monedas/XP).
+    const rewardsRaw = Array.isArray(e.rewards) ? e.rewards : [];
+    const rewards = rewardsRaw
+      .filter(function (r) {
+        return r && ['skin', 'hat', 'fx', 'tool'].indexOf(r.type) !== -1 && r.id;
+      })
+      .slice(0, 12)
+      .map(function (r) {
+        return {
+          type: String(r.type),
+          id: String(r.id).slice(0, 64),
+          qty: clampInt(r.qty, 1, 20) || 1,
+        };
+      });
+    const recurrence = sanitizeRecurrence(e.recurrence);
+    const exclusiveMapId = e.exclusiveMapId ? String(e.exclusiveMapId).slice(0, 64) : null;
+    const communityGoal = sanitizeCommunityGoal(e.communityGoal);
+    return {
+      id: d.id,
+      name: String(e.name || 'Evento').slice(0, 48),
+      icon: String(e.icon || '🎉').slice(0, 4),
+      desc: String(e.desc || '').slice(0, 160),
+      kind: String(e.kind || 'reto').slice(0, 16),
+      coins: clampInt(e.coins, 0, 999999),
+      xp: clampInt(e.xp, 0, 999999),
+      mult: Math.max(1, Math.min(5, Number(e.mult) || 1)),
+      rewards: rewards,
+      active: e.active !== false,
+      start: Math.max(0, Number(e.start) || 0),
+      end: Math.max(0, Number(e.end) || 0),
+      // Repetición automática (semanal/intervalo): si el evento la
+      // define, manda sobre start/end para decidir si está activo
+      // ahora mismo, pero start/end se conservan para mostrarlos.
+      recurrence: recurrence,
+      // Reto especial: mapa exclusivo jugable gratis mientras dura el
+      // evento, y/o meta comunitaria con recompensas por tramos.
+      exclusiveMapId: exclusiveMapId,
+      communityGoal: communityGoal,
+    };
+  }
+  function activeEventsFromDocs(docs, max) {
+    const now = Date.now();
+    const lim = clampInt(max, 1, 20);
+    return docs
+      .map(parseEventDoc)
+      .filter(function (e) {
+        if (!e.active) return false;
+        const recActive = isRecurrenceActiveNow(e.recurrence, now);
+        if (recActive !== null) return recActive;
+        return (!e.start || e.start <= now) && (!e.end || e.end >= now);
+      })
+      .sort(function (a, b) {
+        return (a.start || 0) - (b.start || 0);
+      })
+      .slice(0, lim);
+  }
   async function fetchActiveEvents(max) {
     if (!configured()) return [];
     try {
       await init();
       if (!state.ready || !db) return [];
       const snap = await M.fsMod.getDocs(M.fsMod.collection(db, 'adminEvents'));
-      const now = Date.now();
-      const lim = clampInt(max, 1, 20);
-      return snap.docs
-        .map(function (d) {
-          const e = d.data() || {};
-          // Recompensas de catálogo elegidas con el selector múltiple del panel
-          // (skins/sombreros/estelas/herramientas concretos, no solo monedas/XP).
-          const rewardsRaw = Array.isArray(e.rewards) ? e.rewards : [];
-          const rewards = rewardsRaw
-            .filter(function (r) {
-              return r && ['skin', 'hat', 'fx', 'tool'].indexOf(r.type) !== -1 && r.id;
-            })
-            .slice(0, 12)
-            .map(function (r) {
-              return {
-                type: String(r.type),
-                id: String(r.id).slice(0, 64),
-                qty: clampInt(r.qty, 1, 20) || 1,
-              };
-            });
-          const recurrence = sanitizeRecurrence(e.recurrence);
-          const exclusiveMapId = e.exclusiveMapId ? String(e.exclusiveMapId).slice(0, 64) : null;
-          const communityGoal = sanitizeCommunityGoal(e.communityGoal);
-          return {
-            id: d.id,
-            name: String(e.name || 'Evento').slice(0, 48),
-            icon: String(e.icon || '🎉').slice(0, 4),
-            desc: String(e.desc || '').slice(0, 160),
-            kind: String(e.kind || 'reto').slice(0, 16),
-            coins: clampInt(e.coins, 0, 999999),
-            xp: clampInt(e.xp, 0, 999999),
-            mult: Math.max(1, Math.min(5, Number(e.mult) || 1)),
-            rewards: rewards,
-            active: e.active !== false,
-            start: Math.max(0, Number(e.start) || 0),
-            end: Math.max(0, Number(e.end) || 0),
-            // Repetición automática (semanal/intervalo): si el evento la
-            // define, manda sobre start/end para decidir si está activo
-            // ahora mismo, pero start/end se conservan para mostrarlos.
-            recurrence: recurrence,
-            // Reto especial: mapa exclusivo jugable gratis mientras dura el
-            // evento, y/o meta comunitaria con recompensas por tramos.
-            exclusiveMapId: exclusiveMapId,
-            communityGoal: communityGoal,
-          };
-        })
-        .filter(function (e) {
-          if (!e.active) return false;
-          const recActive = isRecurrenceActiveNow(e.recurrence, now);
-          if (recActive !== null) return recActive;
-          return (!e.start || e.start <= now) && (!e.end || e.end >= now);
-        })
-        .sort(function (a, b) {
-          return (a.start || 0) - (b.start || 0);
-        })
-        .slice(0, lim);
+      return activeEventsFromDocs(snap.docs, max);
     } catch (err) {
       warn('fetchActiveEvents:', err);
       return [];
     }
+  }
+
+  let eventsUnsub = null;
+  // Tiempo real: cualquier evento que el panel cree, edite, active/desactive
+  // o borre se refleja en el juego en cuanto Firestore lo propaga (sin
+  // esperar al refresco periódico ni recargar la página).
+  function watchActiveEvents(cb, max) {
+    if (typeof cb !== 'function') return function () {};
+    if (!configured()) {
+      cb([]);
+      return function () {};
+    }
+    let stopped = false;
+    init()
+      .then(function () {
+        if (stopped) return;
+        if (!state.ready || !db) {
+          cb([]);
+          return;
+        }
+        if (eventsUnsub) {
+          try {
+            eventsUnsub();
+          } catch (e) {}
+        }
+        eventsUnsub = M.fsMod.onSnapshot(
+          M.fsMod.collection(db, 'adminEvents'),
+          function (snap) {
+            cb(activeEventsFromDocs(snap.docs, max));
+          },
+          function (err) {
+            warn('watchActiveEvents:', err);
+          },
+        );
+      })
+      .catch(function (err) {
+        warn('watchActiveEvents init:', err);
+        cb([]);
+      });
+    return function () {
+      stopped = true;
+      if (eventsUnsub) {
+        try {
+          eventsUnsub();
+        } catch (e) {}
+        eventsUnsub = null;
+      }
+    };
   }
 
   /* Meta comunitaria de un evento: todos los jugadores suman al mismo
@@ -2614,6 +2720,25 @@ window.CLOUD = (function () {
   // Pase y temporada armados desde el panel (editor de niveles con selección
   // múltiple). Si no hay nada configurado, el juego sigue usando sus niveles
   // generados automáticamente (ver DAT.passTiers / DAT.SEASON_TIERS).
+  // Convierte el doc seasons/{key} en el objeto que consume el juego.
+  // Compartido por fetchActiveSeason (lectura única) y watchActiveSeason
+  // (tiempo real).
+  function parseSeasonDoc(key, s) {
+    s = s || {};
+    return {
+      key: key,
+      name: String(s.name || '').slice(0, 48),
+      passName: String(s.passName || '').slice(0, 48),
+      icon: String(s.icon || '').slice(0, 8),
+      accent: String(s.accent || '').slice(0, 16),
+      premiumPrice: s.premiumPrice ? clampInt(s.premiumPrice, 0, 999999) : 0,
+      months: String(s.months || '').slice(0, 32),
+      year: clampInt(s.year, 2020, 2100) || new Date().getFullYear(),
+      tiers: sanitizeSeasonTiers(s.tiers),
+      premiumTiers: sanitizeSeasonTiers(s.premiumTiers),
+      seasonTiers: sanitizeSeasonTiers(s.seasonTiers),
+    };
+  }
   async function fetchActiveSeason() {
     if (!configured()) return null;
     try {
@@ -2624,99 +2749,165 @@ window.CLOUD = (function () {
       if (!key) return null;
       const snap = await M.fsMod.getDoc(M.fsMod.doc(db, 'seasons', key));
       if (!snap.exists()) return null;
-      const s = snap.data() || {};
-      return {
-        key: key,
-        name: String(s.name || '').slice(0, 48),
-        passName: String(s.passName || '').slice(0, 48),
-        icon: String(s.icon || '').slice(0, 8),
-        accent: String(s.accent || '').slice(0, 16),
-        premiumPrice: s.premiumPrice ? clampInt(s.premiumPrice, 0, 999999) : 0,
-        months: String(s.months || '').slice(0, 32),
-        year: clampInt(s.year, 2020, 2100) || new Date().getFullYear(),
-        tiers: sanitizeSeasonTiers(s.tiers),
-        premiumTiers: sanitizeSeasonTiers(s.premiumTiers),
-        seasonTiers: sanitizeSeasonTiers(s.seasonTiers),
-      };
+      return parseSeasonDoc(key, snap.data());
     } catch (err) {
       warn('fetchActiveSeason:', err);
       return null;
     }
   }
 
+  let seasonCurUnsub = null;
+  let seasonDocUnsub = null;
+  // Tiempo real: el editor de Pase/Temporada del panel (niveles, precio del
+  // Pase Prémium, recompensas) se aplica en cuanto se publica, encadenando
+  // dos escuchas: el puntero seasons/current y, cuando cambia, el documento
+  // de esa temporada.
+  function watchActiveSeason(cb) {
+    if (typeof cb !== 'function') return function () {};
+    if (!configured()) {
+      cb(null);
+      return function () {};
+    }
+    let stopped = false;
+    function stopDoc() {
+      if (seasonDocUnsub) {
+        try {
+          seasonDocUnsub();
+        } catch (e) {}
+        seasonDocUnsub = null;
+      }
+    }
+    init()
+      .then(function () {
+        if (stopped) return;
+        if (!state.ready || !db) {
+          cb(null);
+          return;
+        }
+        if (seasonCurUnsub) {
+          try {
+            seasonCurUnsub();
+          } catch (e) {}
+        }
+        seasonCurUnsub = M.fsMod.onSnapshot(
+          M.fsMod.doc(db, 'seasons', 'current'),
+          function (curSnap) {
+            const key = curSnap.exists() ? String(curSnap.data().key || '').slice(0, 40) : '';
+            stopDoc();
+            if (!key) {
+              cb(null);
+              return;
+            }
+            seasonDocUnsub = M.fsMod.onSnapshot(
+              M.fsMod.doc(db, 'seasons', key),
+              function (snap) {
+                cb(snap.exists() ? parseSeasonDoc(key, snap.data()) : null);
+              },
+              function (err) {
+                warn('watchActiveSeason (doc):', err);
+              },
+            );
+          },
+          function (err) {
+            warn('watchActiveSeason (current):', err);
+          },
+        );
+      })
+      .catch(function (err) {
+        warn('watchActiveSeason init:', err);
+        cb(null);
+      });
+    return function () {
+      stopped = true;
+      stopDoc();
+      if (seasonCurUnsub) {
+        try {
+          seasonCurUnsub();
+        } catch (e) {}
+        seasonCurUnsub = null;
+      }
+    };
+  }
+
   // Catálogo editable desde el panel: precios/visibilidad de objetos que ya
   // existen en el juego, más (para logros y misiones) activar/desactivar, y
   // (para dificultades) los multiplicadores de velocidad/espacio/aparición.
   // Nunca se confía en el cliente para crear objetos nuevos de la nada.
+  const CATALOG_TYPES = [
+    'skins',
+    'hats',
+    'effects',
+    'maps',
+    'tools',
+    'eggs',
+    'decor',
+    'achievements',
+    'missions',
+    'difficulties',
+  ];
+  // Convierte un doc de catalog/{type}/items/{id} en la entrada que consume
+  // el juego. Compartido por fetchAdminCatalog (lectura única) y
+  // watchAdminCatalog (tiempo real).
+  function catalogEntryFromDoc(type, d) {
+    const v = d.data() || {};
+    const id = String(v.id || d.id).slice(0, 64);
+    if (type === 'difficulties') {
+      // Multiplicadores de dificultad: sin precio ni activo/inactivo, solo
+      // el ajuste fino de velocidad/hueco/gravedad/aparición/monedas.
+      const clampMul = (n, def) => {
+        const x = Number(n);
+        return isFinite(x) && x > 0 ? Math.max(0.3, Math.min(3, x)) : def;
+      };
+      return {
+        id: id,
+        gapMul: v.gapMul != null ? clampMul(v.gapMul, 1) : undefined,
+        speedMul: v.speedMul != null ? clampMul(v.speedMul, 1) : undefined,
+        gravityMul: v.gravityMul != null ? clampMul(v.gravityMul, 1) : undefined,
+        spawnMul: v.spawnMul != null ? clampMul(v.spawnMul, 1) : undefined,
+        coinMul: v.coinMul != null ? clampMul(v.coinMul, 1) : undefined,
+      };
+    }
+    if (type === 'achievements' || type === 'missions') {
+      return {
+        id: id,
+        enabled: v.enabled !== false,
+        name: v.name ? String(v.name).slice(0, 64) : undefined,
+      };
+    }
+    const entry = {
+      id: id,
+      price: Math.max(0, Math.floor(Number(v.price) || 0)),
+      enabled: v.enabled !== false,
+    };
+    if (v.name) entry.name = String(v.name).slice(0, 64);
+    if (v.rarity) entry.rarity = String(v.rarity).toLowerCase().slice(0, 16);
+    if (v.icon) entry.icon = String(v.icon).slice(0, 8);
+    // Campos propios de un objeto nuevo creado desde el panel (solo tienen
+    // efecto si el id todavía no existe en el juego).
+    if (type === 'skins') {
+      ['body', 'wing', 'belly', 'beak', 'cheek'].forEach(function (k) {
+        if (v[k]) entry[k] = String(v[k]).slice(0, 16);
+      });
+      if (v.desc) entry.desc = String(v.desc).slice(0, 160);
+    } else if (type === 'hats') {
+      if (v.emoji) entry.emoji = String(v.emoji).slice(0, 8);
+    } else if (type === 'effects') {
+      if (v.color) entry.color = String(v.color).slice(0, 16);
+    }
+    return entry;
+  }
   async function fetchAdminCatalog() {
     if (!configured()) return {};
     try {
       await init();
       if (!state.ready || !db) return {};
       const out = {};
-      const types = [
-        'skins',
-        'hats',
-        'effects',
-        'maps',
-        'tools',
-        'eggs',
-        'decor',
-        'achievements',
-        'missions',
-        'difficulties',
-      ];
-      for (let i = 0; i < types.length; i++) {
-        const type = types[i];
+      for (let i = 0; i < CATALOG_TYPES.length; i++) {
+        const type = CATALOG_TYPES[i];
         const snap = await M.fsMod.getDocs(M.fsMod.collection(db, 'catalog', type, 'items'));
+        out[type] = {};
         snap.docs.forEach(function (d) {
-          const v = d.data() || {};
-          const id = String(v.id || d.id).slice(0, 64);
-          out[type] = out[type] || {};
-          if (type === 'difficulties') {
-            // Multiplicadores de dificultad: sin precio ni activo/inactivo,
-            // solo el ajuste fino de velocidad/hueco/gravedad/aparición/monedas.
-            const clampMul = (n, def) => {
-              const x = Number(n);
-              return isFinite(x) && x > 0 ? Math.max(0.3, Math.min(3, x)) : def;
-            };
-            out[type][id] = {
-              id: id,
-              gapMul: v.gapMul != null ? clampMul(v.gapMul, 1) : undefined,
-              speedMul: v.speedMul != null ? clampMul(v.speedMul, 1) : undefined,
-              gravityMul: v.gravityMul != null ? clampMul(v.gravityMul, 1) : undefined,
-              spawnMul: v.spawnMul != null ? clampMul(v.spawnMul, 1) : undefined,
-              coinMul: v.coinMul != null ? clampMul(v.coinMul, 1) : undefined,
-            };
-          } else if (type === 'achievements' || type === 'missions') {
-            out[type][id] = {
-              id: id,
-              enabled: v.enabled !== false,
-              name: v.name ? String(v.name).slice(0, 64) : undefined,
-            };
-          } else {
-            const entry = {
-              id: id,
-              price: Math.max(0, Math.floor(Number(v.price) || 0)),
-              enabled: v.enabled !== false,
-            };
-            if (v.name) entry.name = String(v.name).slice(0, 64);
-            if (v.rarity) entry.rarity = String(v.rarity).toLowerCase().slice(0, 16);
-            if (v.icon) entry.icon = String(v.icon).slice(0, 8);
-            // Campos propios de un objeto nuevo creado desde el panel (solo
-            // tienen efecto si el id todavía no existe en el juego).
-            if (type === 'skins') {
-              ['body', 'wing', 'belly', 'beak', 'cheek'].forEach(function (k) {
-                if (v[k]) entry[k] = String(v[k]).slice(0, 16);
-              });
-              if (v.desc) entry.desc = String(v.desc).slice(0, 160);
-            } else if (type === 'hats') {
-              if (v.emoji) entry.emoji = String(v.emoji).slice(0, 8);
-            } else if (type === 'effects') {
-              if (v.color) entry.color = String(v.color).slice(0, 16);
-            }
-            out[type][id] = entry;
-          }
+          out[type][String(d.data().id || d.id).slice(0, 64)] = catalogEntryFromDoc(type, d);
         });
       }
       return out;
@@ -2724,6 +2915,80 @@ window.CLOUD = (function () {
       warn('fetchAdminCatalog:', err);
       return {};
     }
+  }
+
+  let catalogUnsubs = [];
+  // Tiempo real: cualquier objeto nuevo, precio, activación o cambio de
+  // catálogo (skins, sombreros, efectos, mapas, herramientas, dificultades,
+  // logros, misiones...) se aplica en cuanto el panel lo guarda. Son 10
+  // colecciones separadas, así que se escuchan todas y se agrupa el aviso al
+  // jugador (un pequeño retardo) para no refrescar la tienda 10 veces seguidas
+  // cuando el admin guarda varias cosas de golpe o al conectar por primera vez.
+  function watchAdminCatalog(cb) {
+    if (typeof cb !== 'function') return function () {};
+    if (!configured()) {
+      cb({});
+      return function () {};
+    }
+    const out = {};
+    CATALOG_TYPES.forEach(function (t) {
+      out[t] = {};
+    });
+    let notifyTimer = null;
+    function scheduleNotify() {
+      if (notifyTimer) return;
+      notifyTimer = setTimeout(function () {
+        notifyTimer = null;
+        cb(out);
+      }, 250);
+    }
+    let stopped = false;
+    init()
+      .then(function () {
+        if (stopped) return;
+        if (!state.ready || !db) {
+          cb(out);
+          return;
+        }
+        stopAll();
+        CATALOG_TYPES.forEach(function (type) {
+          const unsub = M.fsMod.onSnapshot(
+            M.fsMod.collection(db, 'catalog', type, 'items'),
+            function (snap) {
+              const fresh = {};
+              snap.docs.forEach(function (d) {
+                fresh[String(d.data().id || d.id).slice(0, 64)] = catalogEntryFromDoc(type, d);
+              });
+              out[type] = fresh;
+              scheduleNotify();
+            },
+            function (err) {
+              warn('watchAdminCatalog (' + type + '):', err);
+            },
+          );
+          catalogUnsubs.push(unsub);
+        });
+      })
+      .catch(function (err) {
+        warn('watchAdminCatalog init:', err);
+        cb(out);
+      });
+    function stopAll() {
+      catalogUnsubs.forEach(function (u) {
+        try {
+          u();
+        } catch (e) {}
+      });
+      catalogUnsubs = [];
+    }
+    return function () {
+      stopped = true;
+      if (notifyTimer) {
+        clearTimeout(notifyTimer);
+        notifyTimer = null;
+      }
+      stopAll();
+    };
   }
 
   /* Cupones canjeables publicados desde el panel (colección `coupons`).
@@ -3133,12 +3398,18 @@ window.CLOUD = (function () {
     watchNotifications: watchNotifications,
     stopNotifications: stopNotifications,
     fetchAppConfig: fetchAppConfig,
+    watchAppConfig: watchAppConfig,
     getAppConfig: getAppConfig,
     featureEnabled: featureEnabled,
     fetchActiveEvents: fetchActiveEvents,
+    watchActiveEvents: watchActiveEvents,
+    fetchEventCommunityProgress: fetchEventCommunityProgress,
+    contributeEventProgress: contributeEventProgress,
     fetchActiveSeason: fetchActiveSeason,
+    watchActiveSeason: watchActiveSeason,
     fetchDailyChallenge: fetchDailyChallenge,
     fetchAdminCatalog: fetchAdminCatalog,
+    watchAdminCatalog: watchAdminCatalog,
     redeemCoupon: redeemCoupon,
     getMyBan: getMyBan,
     watchMyBan: watchMyBan,

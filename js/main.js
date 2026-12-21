@@ -216,6 +216,87 @@ window.APP = (function () {
     window.addEventListener('piovuelo:openstore', throttledRefreshRemoteState);
   }
 
+  // Si hay una pantalla de tienda/mapas/pase/eventos abierta cuando llega un
+  // cambio en vivo del panel, se vuelve a dibujar con los datos nuevos al
+  // instante (en vez de esperar a que el jugador la cierre y la reabra).
+  function rerenderOpenScreenIfAny() {
+    const kind = window.UI && UI.current && UI.current();
+    if (kind && UI.openGeneric) UI.openGeneric(kind);
+  }
+
+  // Tiempo real: todo lo que se cree/edite/active en el panel de admin se
+  // aplica en el juego en cuanto Firestore lo propaga, sin esperar al
+  // refresco periódico (que se deja como red de seguridad) ni recargar la
+  // página. Extiende el mismo patrón de watch* ya usado por las notificaciones
+  // y el estado de baneo (ver startNotifications/startBanWatch).
+  let liveSyncStarted = false;
+  function startLiveAdminSync() {
+    if (liveSyncStarted) return;
+    if (!window.CLOUD || typeof CLOUD.configured !== 'function' || !CLOUD.configured()) return;
+    liveSyncStarted = true;
+    let firstConfig = true;
+    if (typeof CLOUD.watchAppConfig === 'function') {
+      CLOUD.watchAppConfig((cfg) => {
+        if (cfg && typeof SAVE.applyRemoteConfig === 'function') SAVE.applyRemoteConfig(cfg);
+        if (UI.setRemoteState) UI.setRemoteState({ config: cfg || {} });
+        // El primer aviso llega justo al conectar (refreshRemoteState() ya
+        // mostró el mantenimiento/aviso en el arranque); solo se avisa de
+        // nuevo si cambia mientras se está jugando.
+        if (!firstConfig) {
+          if (cfg && cfg.maintenance)
+            UI.toast('🛠️ Mantenimiento en curso. Algunas funciones pueden fallar.', 'warning');
+          if (cfg && cfg.notice) UI.toast('📢 ' + String(cfg.notice).slice(0, 120), 'info');
+          rerenderOpenScreenIfAny();
+        }
+        firstConfig = false;
+        if (UI.refreshHome) UI.refreshHome();
+      });
+    }
+    let firstEvents = true;
+    if (typeof CLOUD.watchActiveEvents === 'function') {
+      CLOUD.watchActiveEvents((events) => {
+        if (typeof SAVE.setEventBoost === 'function') {
+          const maxMult = (events || []).reduce((m, e) => Math.max(m, Number(e.mult) || 1), 1);
+          SAVE.setEventBoost(maxMult);
+        }
+        if (typeof SAVE.ensureMapOwnershipOrFallback === 'function') {
+          const exclusiveIds = (events || []).map((e) => e.exclusiveMapId).filter(Boolean);
+          SAVE.ensureMapOwnershipOrFallback(exclusiveIds);
+        }
+        if (UI.setRemoteState) UI.setRemoteState({ events: events || [] });
+        if (!firstEvents) rerenderOpenScreenIfAny();
+        firstEvents = false;
+        if (UI.refreshHome) UI.refreshHome();
+      }, 8);
+    }
+    let firstCatalog = true;
+    if (typeof CLOUD.watchAdminCatalog === 'function') {
+      CLOUD.watchAdminCatalog((catalog) => {
+        const cfg = UI.getRemoteConfig ? UI.getRemoteConfig() : null;
+        const catalogOn = !cfg || !cfg.features || cfg.features.catalog !== false;
+        if (catalogOn && window.DAT && typeof DAT.applyAdminCatalog === 'function') {
+          DAT.applyAdminCatalog(catalog);
+        }
+        if (!firstCatalog) {
+          rerenderOpenScreenIfAny();
+          if (UI.refreshHome) UI.refreshHome();
+        }
+        firstCatalog = false;
+      });
+    }
+    let firstSeason = true;
+    if (typeof CLOUD.watchActiveSeason === 'function') {
+      CLOUD.watchActiveSeason((season) => {
+        if (window.DAT && typeof DAT.applyAdminSeason === 'function') DAT.applyAdminSeason(season);
+        if (!firstSeason) {
+          rerenderOpenScreenIfAny();
+          if (UI.refreshHome) UI.refreshHome();
+        }
+        firstSeason = false;
+      });
+    }
+  }
+
   function finishLoading() {
     $('loadFill').style.width = '100%';
     SND.ensure();
@@ -266,6 +347,7 @@ window.APP = (function () {
     startNotifications();
     startBanWatch();
     refreshRemoteState();
+    startLiveAdminSync();
     const st = SAVE.get().set;
     SND.setSfx(st.sfx);
     SND.setMusic(st.music);
