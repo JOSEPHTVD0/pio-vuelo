@@ -180,6 +180,27 @@ window.APP = (function () {
     }
   }
 
+  // Lo que se configura en el panel de admin (precios, catálogo, eventos,
+  // dificultades, avisos) debe notarse en el juego sin tener que reiniciarlo.
+  // Antes solo se leía una vez al arrancar; ahora se refresca sola cada rato
+  // mientras la pestaña está activa (se pausa en segundo plano para no gastar
+  // batería/datos sin necesidad).
+  let remoteRefreshTimer = null;
+  let lastRemoteRefreshAt = 0;
+  function throttledRefreshRemoteState() {
+    const now = Date.now();
+    if (now - lastRemoteRefreshAt < 8000) return; // evita ráfagas si se abre/cierra rápido
+    lastRemoteRefreshAt = now;
+    refreshRemoteState();
+  }
+  function startRemoteRefreshLoop() {
+    if (remoteRefreshTimer) return;
+    remoteRefreshTimer = setInterval(() => {
+      if (!document.hidden) throttledRefreshRemoteState();
+    }, 45000);
+    window.addEventListener('piovuelo:openstore', throttledRefreshRemoteState);
+  }
+
   function finishLoading() {
     $('loadFill').style.width = '100%';
     SND.ensure();
@@ -669,8 +690,12 @@ window.APP = (function () {
     // Pantalla apagada / app en segundo plano: paralizar bucle + música, y reanudar al volver
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) G.suspend();
-      else G.resumeLoop();
+      else {
+        G.resumeLoop();
+        throttledRefreshRemoteState(); // al volver, que la config/eventos/catálogo estén al día
+      }
     });
+    startRemoteRefreshLoop();
     window.addEventListener('pagehide', () => {
       G.suspend();
     });

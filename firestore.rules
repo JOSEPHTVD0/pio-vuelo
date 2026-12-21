@@ -286,6 +286,28 @@ service cloud.firestore {
       allow write: if canManage();
     }
 
+    /* ---------- Cupones canjeables ----------
+       El panel crea/edita/borra el cupón entero. Un jugador que canjea solo
+       puede subir `uses` en exactamente 1 (nunca tocar otro campo), y deja
+       un recibo propio en la subcolección `redemptions` que nunca puede
+       editar ni borrar después: así no puede canjear el mismo código dos
+       veces ni manipular el contador. */
+    match /coupons/{code} {
+      allow read: if true;
+      allow write: if canManage();
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uses'])
+        && request.resource.data.uses == resource.data.uses + 1;
+
+      match /redemptions/{uid} {
+        allow read: if isSelf(uid) || isAdmin();
+        allow create: if isSelf(uid)
+          && request.resource.data.keys().hasOnly(['uid', 'at'])
+          && request.resource.data.uid == uid;
+        allow update, delete: if canManage();
+      }
+    }
+
     /* ---------- Panel de administración ---------- */
     match /admins/{uid} {
       allow read: if isSelf(uid);

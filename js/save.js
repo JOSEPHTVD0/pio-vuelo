@@ -1608,6 +1608,7 @@ window.SAVE = (function () {
   function checkAch() {
     const news = [];
     DAT.ACH.forEach((a) => {
+      if (a.adminDisabled) return;
       if (data.achieved.indexOf(a.id) !== -1) return;
       if (a.check(SAVE)) {
         data.achieved.push(a.id);
@@ -1709,6 +1710,24 @@ window.SAVE = (function () {
       return (t ? t.name : r.id) + ' x' + qty;
     }
     return null;
+  }
+  // El canje del cupón ya se validó y marcó usado en la nube (cloud.js,
+  // transaccional); aquí solo se aplica el resultado a la partida local,
+  // igual que con los eventos.
+  function applyCouponResult(res) {
+    if (!res || !res.ok) return null;
+    const coins = Math.max(0, Number(res.coins) || 0);
+    const xp = Math.max(0, Number(res.xp) || 0);
+    const rewardsIn = Array.isArray(res.rewards) ? res.rewards : [];
+    if (coins) addCoins(coins);
+    if (xp) addXp(xp);
+    const granted = [];
+    rewardsIn.forEach((r) => {
+      const label = grantCatalogReward(r);
+      if (label) granted.push(label);
+    });
+    save();
+    return { coins: coins, xp: xp, items: granted };
   }
   function claimEvent(ev) {
     if (!ev || !ev.id) return null;
@@ -2435,6 +2454,7 @@ window.SAVE = (function () {
     dailyInfo,
     claimDaily,
     claimEvent,
+    applyCouponResult,
     eventClaimed,
     setEventBoost,
     getEventBoost,

@@ -427,7 +427,7 @@ window.UI = (function () {
         action: 'daily',
       });
     const claim = DAT.MISSIONS.filter(
-      (m) => SAVE.missionProgress(m) >= m.target && !SAVE.missionDoneToday(m),
+      (m) => !m.adminDisabled && SAVE.missionProgress(m) >= m.target && !SAVE.missionDoneToday(m),
     ).length;
     if (claim)
       out.push({
@@ -503,7 +503,7 @@ window.UI = (function () {
       el.classList.toggle('hidden', !n);
     };
     const claim = DAT.MISSIONS.filter(
-      (m) => SAVE.missionProgress(m) >= m.target && !SAVE.missionDoneToday(m),
+      (m) => !m.adminDisabled && SAVE.missionProgress(m) >= m.target && !SAVE.missionDoneToday(m),
     ).length;
     set('badgeMissions', claim);
     let passN = (SAVE.passReached ? SAVE.passReached() - SAVE.passClaimedCount() : 0) || 0;
@@ -1897,6 +1897,10 @@ window.UI = (function () {
     currentGeneric = kind;
     $('screen-generic').classList.remove('hidden');
     $('screen-generic').classList.toggle('is-shop', kind === 'shop');
+    // Que el admin pueda cambiar precios/objetos y se note al instante al
+    // abrir la tienda, sin esperar al refresco periódico de fondo.
+    if (kind === 'shop' || kind === 'maps')
+      window.dispatchEvent(new CustomEvent('piovuelo:openstore'));
     $('genBody').innerHTML = '';
     const titles = {
       shop: 'TIENDA',
@@ -3082,9 +3086,10 @@ window.UI = (function () {
     renderSeason(body);
     const achTitle = document.createElement('h3');
     achTitle.style.cssText = 'color:#ffe066;font-size:15px;margin:6px 0 10px;letter-spacing:1px';
-    achTitle.textContent = '🏅 LOGROS (' + s.achieved.length + '/' + DAT.ACH.length + ')';
+    const achList = DAT.ACH.filter((a) => !a.adminDisabled);
+    achTitle.textContent = '🏅 LOGROS (' + s.achieved.length + '/' + achList.length + ')';
     body.appendChild(achTitle);
-    DAT.ACH.forEach((a) => {
+    achList.forEach((a) => {
       const got = s.achieved.indexOf(a.id) !== -1;
       const d = document.createElement('div');
       d.className = 'achv' + (got ? ' unlocked' : '');
@@ -4123,6 +4128,51 @@ window.UI = (function () {
       '</span></div>' +
       '<div class="profile-hint">Los escudos comprados se acumulan aquí y no tienen tope, pero cada partida solo puede gastar <b>1</b> al bloquear un choque (tubo, enemigo o suelo). Si no lo usas, sigue guardado para otro vuelo. Los 🛡️ que recoges durante la partida son aparte: se acumulan solo en ese vuelo, se gastan antes que los guardados y desaparecen al terminar.</div>';
     body.appendChild(sh);
+
+    // Cupones canjeables publicados desde el panel de admin (código promo).
+    const cp = document.createElement('div');
+    cp.className = 'profile-panel';
+    cp.innerHTML =
+      '<h3>🎟️ CANJEAR CÓDIGO</h3>' +
+      '<div class="coupon-row">' +
+      '<input id="couponInput" class="coupon-input" maxlength="24" placeholder="Ej: VERANO2026" />' +
+      '<button class="btn" id="couponBtn">Canjear</button>' +
+      '</div>' +
+      '<div class="profile-hint">Códigos promocionales publicados por el equipo del juego: eventos, colaboraciones o regalos puntuales.</div>';
+    body.appendChild(cp);
+    const couponBtn = cp.querySelector('#couponBtn');
+    const couponInput = cp.querySelector('#couponInput');
+    couponBtn.onclick = async () => {
+      const code = couponInput.value.trim();
+      if (!code) return;
+      if (!window.CLOUD || typeof CLOUD.redeemCoupon !== 'function') {
+        toast('Necesitas conexión para canjear un código', 'warning');
+        return;
+      }
+      couponBtn.disabled = true;
+      couponBtn.textContent = 'Canjeando…';
+      try {
+        const res = await CLOUD.redeemCoupon(code);
+        if (!res || !res.ok) {
+          toast('⚠️ ' + ((res && res.msg) || 'No se pudo canjear ese código'), 'warning');
+          return;
+        }
+        const applied =
+          typeof SAVE.applyCouponResult === 'function' ? SAVE.applyCouponResult(res) : null;
+        const bits = [];
+        if (applied && applied.coins) bits.push('+' + applied.coins + ' 🪙');
+        if (applied && applied.xp) bits.push('+' + applied.xp + ' XP');
+        if (applied && applied.items && applied.items.length) bits.push(applied.items.join(', '));
+        toast('🎉 Código canjeado: ' + (bits.join(' · ') || '¡listo!'), 'good');
+        couponInput.value = '';
+        if (UI.refreshHome) UI.refreshHome();
+      } catch (e) {
+        toast('No se pudo canjear. Intenta de nuevo.', 'warning');
+      } finally {
+        couponBtn.disabled = false;
+        couponBtn.textContent = 'Canjear';
+      }
+    };
 
     const note = document.createElement('div');
     note.className = 'panel-note';
@@ -5550,17 +5600,17 @@ window.UI = (function () {
       {
         key: 'daily',
         title: '📌 DIARIAS',
-        list: DAT.MISSIONS.filter((m) => !m.weekly && !m.special),
+        list: DAT.MISSIONS.filter((m) => !m.weekly && !m.special && !m.adminDisabled),
       },
       {
         key: 'weekly',
         title: '🎖 SEMANALES',
-        list: DAT.MISSIONS.filter((m) => m.weekly && !m.special),
+        list: DAT.MISSIONS.filter((m) => m.weekly && !m.special && !m.adminDisabled),
       },
       {
         key: 'special',
         title: '⭐ ESPECIALES · no rotan',
-        list: DAT.MISSIONS.filter((m) => m.special),
+        list: DAT.MISSIONS.filter((m) => m.special && !m.adminDisabled),
       },
     ];
     groups.forEach((g) => {

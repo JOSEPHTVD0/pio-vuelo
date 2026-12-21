@@ -487,6 +487,7 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
       rankings: 'Rankings y récords',
       economy: 'Economía y recompensas',
       events: 'Eventos',
+      coupons: 'Cupones',
       seasons: 'Pases y temporada',
       challenges: 'Desafíos diarios',
       catalog: 'Catálogo',
@@ -528,6 +529,7 @@ function loadSection() {
     loadEvents();
     loadConfig();
   }
+  if (currentSection === 'coupons') loadCoupons();
   if (currentSection === 'seasons') loadSeasons();
   if (currentSection === 'challenges') loadChallenges();
   if (currentSection === 'catalog') loadCatalog();
@@ -1514,6 +1516,8 @@ async function loadConfig() {
   }
 }
 async function saveConfig(extra = {}) {
+  const beforeSnap = await getDoc(doc(db, 'config', 'app'));
+  const before = beforeSnap.exists() ? beforeSnap.data() : null;
   const patch = {
     coinMul: Math.max(0.1, Math.min(10, num($('cfgCoinMul').value, 1))),
     xpMul: Math.max(0.1, Math.min(10, num($('cfgXpMul').value, 1))),
@@ -1540,7 +1544,7 @@ async function saveConfig(extra = {}) {
     'config',
     'app',
     'Actualizó la configuración global',
-    JSON.stringify(patch),
+    JSON.stringify({ before, after: patch }),
   );
   return patch;
 }
@@ -1779,20 +1783,68 @@ $('roleDelete').onclick = async () => {
   }
 };
 
+// Acciones que guardan un "antes/después" en `details` (JSON) y por tanto se
+// pueden deshacer con un clic, sin tener que recordar qué valor había antes.
+const UNDOABLE_ACTIONS = ['guardar_catalogo', 'borrar_catalogo', 'configuracion'];
+function undoablePayload(a) {
+  if (UNDOABLE_ACTIONS.indexOf(a.action) === -1) return null;
+  try {
+    const d = JSON.parse(a.details || '{}');
+    if (!('before' in d)) return null;
+    return d;
+  } catch (e) {
+    return null;
+  }
+}
 async function loadAudit() {
   try {
     const q = query(collection(db, 'adminAudit'), orderBy('at', 'desc'), limit(150));
     const snap = await getDocs(q);
-    auditRowsCache = snap.docs.map((d) => d.data());
+    auditRowsCache = snap.docs.map((d) => ({ _docId: d.id, ...d.data() }));
     $('auditTable').querySelector('tbody').innerHTML =
-      snap.docs
-        .map((d) => {
-          const a = d.data();
-          return `<tr><td>${fmt(a.at)}</td><td>${esc(a.actorEmail || a.actorUid)}</td><td>${esc(a.action)}</td><td>${esc(a.summary)} ${esc(a.details || '')}</td></tr>`;
+      auditRowsCache
+        .map((a, i) => {
+          const canUndo = undoablePayload(a) != null;
+          return `<tr><td>${fmt(a.at)}</td><td>${esc(a.actorEmail || a.actorUid)}</td><td>${esc(a.action)}</td><td>${esc(a.summary)} ${esc(a.details || '')}</td><td>${canUndo ? `<button class="btn small" data-undo="${i}">↩️ Deshacer</button>` : ''}</td></tr>`;
         })
-        .join('') || '<tr><td colspan="4">Sin acciones registradas</td></tr>';
+        .join('') || '<tr><td colspan="5">Sin acciones registradas</td></tr>';
+    $('auditTable')
+      .querySelectorAll('[data-undo]')
+      .forEach((b) => (b.onclick = () => undoAudit(Number(b.dataset.undo))));
   } catch (e) {
     toast('No se pudo leer la auditoría: ' + e.message, true);
+  }
+}
+async function undoAudit(i) {
+  const a = auditRowsCache[i];
+  const payload = a && undoablePayload(a);
+  if (!payload) return;
+  if (
+    !(await confirmAsk(
+      'Deshacer cambio',
+      `Se revertirá: "${a.summary}". Esto queda registrado como un nuevo cambio.`,
+    ))
+  )
+    return;
+  try {
+    if (a.action === 'configuracion') {
+      if (payload.before) await setDoc(doc(db, 'config', 'app'), payload.before);
+      await audit('deshacer', 'config', 'app', 'Deshizo "' + a.summary + '"');
+    } else if (a.action === 'guardar_catalogo' || a.action === 'borrar_catalogo') {
+      // targetId tiene forma "tipo/id"
+      const slash = String(a.targetId || '').indexOf('/');
+      const type = slash === -1 ? $('catType').value : a.targetId.slice(0, slash);
+      const id = slash === -1 ? a.targetId : a.targetId.slice(slash + 1);
+      if (payload.before) await setDoc(doc(db, 'catalog', type, 'items', id), payload.before);
+      else await deleteDoc(doc(db, 'catalog', type, 'items', id));
+      await audit('deshacer', 'catalog', type + '/' + id, 'Deshizo "' + a.summary + '"');
+    }
+    toast('Cambio deshecho');
+    loadAudit();
+    if (currentSection === 'catalog') loadCatalog();
+    if (currentSection === 'config') loadConfig();
+  } catch (e) {
+    toast(e.message, true);
   }
 }
 
@@ -1992,6 +2044,156 @@ $('evToggle').onclick = async () => {
       'Eventos ' + ($('cfgEvents').checked ? 'activados' : 'desactivados'),
     );
     toast('Módulo de eventos actualizado');
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+
+/* ==================================================================
+   CUPONES: códigos canjeables una vez por jugador (coupons/{código})
+   ================================================================== */
+function normalizeCouponCode(code) {
+  return String(code || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]/g, '')
+    .slice(0, 24);
+}
+let cpRewards = [];
+function renderCpRewardChips() {
+  $('cpRewardChips').innerHTML = cpRewards.length
+    ? cpRewards
+        .map((r) => {
+          const def = findCatalogDef(r.type, r.id);
+          if (!def) return '';
+          return `<span class="reward-chip">${def.icon} ${esc(def.name)}${r.type === 'tool' && r.qty > 1 ? ' x' + r.qty : ''}</span>`;
+        })
+        .join('')
+    : '<span class="muted">Ninguna seleccionada</span>';
+}
+$('cpPickRewards').onclick = () => {
+  openRewardPicker(cpRewards, (sel) => {
+    cpRewards = sel;
+    renderCpRewardChips();
+  });
+};
+async function loadCoupons() {
+  try {
+    const snap = await getDocs(collection(db, 'coupons'));
+    const rows = snap.docs.map((d) => ({ code: d.id, ...d.data() }));
+    rows.sort((a, b) => num(b.updatedAt) - num(a.updatedAt));
+    const now = Date.now();
+    $('couponsTable').querySelector('tbody').innerHTML =
+      rows
+        .map((c) => {
+          const expired = c.expires && num(c.expires) > 0 && num(c.expires) < now;
+          const maxUses = Math.max(0, num(c.maxUses));
+          const uses = Math.max(0, num(c.uses));
+          const exhausted = maxUses > 0 && uses >= maxUses;
+          const status =
+            c.active === false
+              ? 'Desactivado'
+              : expired
+                ? 'Vencido'
+                : exhausted
+                  ? 'Agotado'
+                  : 'Activo';
+          return `<tr><td class="mono">${esc(c.code)}</td>
+        <td>+${num(c.coins)} 🪙 · +${num(c.xp)} XP${rewardChipsHtml(c.rewards)}</td>
+        <td>${uses}${maxUses ? ' / ' + maxUses : ' (sin límite)'}</td>
+        <td>${c.expires ? fmt(num(c.expires)) : 'nunca'}</td>
+        <td>${status}</td>
+        <td><button class="btn small" data-cp-edit="${esc(c.code)}">✏️</button></td></tr>`;
+        })
+        .join('') || '<tr><td colspan="6" class="muted">Sin cupones</td></tr>';
+    $('couponsTable')
+      .querySelectorAll('[data-cp-edit]')
+      .forEach(
+        (b) =>
+          (b.onclick = () => {
+            const c = rows.find((x) => x.code === b.dataset.cpEdit);
+            $('cpCode').value = c.code;
+            $('cpCoins').value = num(c.coins);
+            $('cpXp').value = num(c.xp);
+            $('cpMaxUses').value = num(c.maxUses);
+            $('cpExpires').value = msToLocalInput(num(c.expires));
+            $('cpActive').checked = c.active !== false;
+            cpRewards = Array.isArray(c.rewards) ? c.rewards.slice() : [];
+            renderCpRewardChips();
+            toast('Cupón cargado para editar');
+          }),
+      );
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+$('cpSave').onclick = async () => {
+  const code = normalizeCouponCode($('cpCode').value);
+  if (code.length < 3) {
+    toast('Escribe un código de al menos 3 caracteres', true);
+    return;
+  }
+  const coins = Math.max(0, num($('cpCoins').value));
+  const xp = Math.max(0, num($('cpXp').value));
+  if (!coins && !xp && !cpRewards.length) {
+    toast('El cupón necesita monedas, XP o alguna recompensa', true);
+    return;
+  }
+  try {
+    const cur = await getDoc(doc(db, 'coupons', code));
+    const payload = {
+      ...(cur.exists() ? { uses: num(cur.data().uses) } : { uses: 0 }),
+      coins,
+      xp,
+      maxUses: Math.max(0, num($('cpMaxUses').value)),
+      expires: localInputToMs($('cpExpires').value),
+      active: $('cpActive').checked,
+      rewards: cpRewards.map((r) => ({
+        type: r.type,
+        id: r.id,
+        qty: r.qty || 1,
+      })),
+      updatedAt: Date.now(),
+      createdBy: me.uid,
+    };
+    await setDoc(doc(db, 'coupons', code), payload, { merge: true });
+    await audit(
+      cur.exists() ? 'editar_cupon' : 'crear_cupon',
+      'coupon',
+      code,
+      (cur.exists() ? 'Editó' : 'Creó') + ' el cupón ' + code,
+    );
+    toast(cur.exists() ? 'Cupón actualizado' : 'Cupón creado');
+    $('cpClear').click();
+    loadCoupons();
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+$('cpClear').onclick = () => {
+  $('cpCode').value = '';
+  $('cpCoins').value = 0;
+  $('cpXp').value = 0;
+  $('cpMaxUses').value = 0;
+  $('cpExpires').value = '';
+  $('cpActive').checked = true;
+  cpRewards = [];
+  renderCpRewardChips();
+};
+$('cpDelete').onclick = async () => {
+  const code = normalizeCouponCode($('cpCode').value);
+  if (!code) {
+    toast('Escribe un código', true);
+    return;
+  }
+  if (!(await confirmAsk('Eliminar cupón', 'Se borrará; los canjeos ya hechos no se revierten.')))
+    return;
+  try {
+    await deleteDoc(doc(db, 'coupons', code));
+    await audit('borrar_cupon', 'coupon', code, 'Borró el cupón ' + code, '', 'warn');
+    toast('Cupón eliminado');
+    $('cpClear').click();
+    loadCoupons();
   } catch (e) {
     toast(e.message, true);
   }
@@ -2404,42 +2606,120 @@ async function catalogIds(type) {
   window.PIO_ADMIN_CATALOG[type] = ids;
   return ids;
 }
+
+// Tipos "de multiplicador" (ajustan números de juego, no precio/visibilidad)
+// y tipos "de interruptor" (solo activar/desactivar, sin precio).
+const DIFF_TYPES = ['difficulties'];
+const TOGGLE_ONLY_TYPES = ['achievements', 'missions'];
+const DIFF_FIELDS = ['gapMul', 'speedMul', 'gravityMul', 'spawnMul', 'coinMul'];
+
+function catalogFieldMode(type) {
+  if (DIFF_TYPES.indexOf(type) !== -1) return 'diff';
+  if (TOGGLE_ONLY_TYPES.indexOf(type) !== -1) return 'toggle';
+  return 'price';
+}
+function updateCatFieldVisibility() {
+  const mode = catalogFieldMode($('catType').value);
+  $('catDiffFields').classList.toggle('hidden', mode !== 'diff');
+  $('catPriceWrap').classList.toggle('hidden', mode !== 'price');
+  $('catEnabledWrap').classList.toggle('hidden', mode === 'diff');
+}
+$('catType').addEventListener('change', updateCatFieldVisibility);
+updateCatFieldVisibility();
+
+let catRows = []; // última carga completa (sin filtrar) del tipo actual
+let catSelected = new Set();
+
+function catVisibleRows() {
+  const q = $('catSearch').value.trim().toLowerCase();
+  const st = $('catStatusFilter').value;
+  return catRows.filter((r) => {
+    if (
+      q &&
+      !(
+        String(r.id).toLowerCase().includes(q) ||
+        String(r.name || '')
+          .toLowerCase()
+          .includes(q)
+      )
+    )
+      return false;
+    const on = r.enabled !== false;
+    if (st === 'on' && !on) return false;
+    if (st === 'off' && on) return false;
+    return true;
+  });
+}
+function renderCatTable() {
+  const mode = catalogFieldMode($('catType').value);
+  const rows = catVisibleRows();
+  const visibleIds = new Set(rows.map((r) => r.id));
+  // Una selección no se pierde al filtrar: solo se olvida de lo que ya no existe.
+  catSelected = new Set([...catSelected].filter((id) => catRows.some((r) => r.id === id)));
+  $('catSelCount').textContent = catSelected.size + ' seleccionados';
+  $('catSelAll').checked = rows.length > 0 && rows.every((r) => catSelected.has(r.id));
+  $('catTable').querySelector('tbody').innerHTML =
+    rows
+      .map((r) => {
+        const priceCell = mode === 'price' ? num(r.price) : mode === 'diff' ? '—' : '—';
+        return `<tr>
+      <td><input type="checkbox" class="cat-row-sel" data-id="${esc(r.id)}" ${catSelected.has(r.id) ? 'checked' : ''}></td>
+      <td class="mono">${esc(r.id)}</td><td>${esc(r.name || r.title || '')}</td>
+      <td>${priceCell}</td><td>${r.enabled === false ? 'Desactivado' : 'Activo'}</td>
+      <td><button class="btn small" data-cat-edit="${esc(r.id)}">✏️</button></td></tr>`;
+      })
+      .join('') || '<tr><td colspan="6" class="muted">Sin objetos en esta categoría</td></tr>';
+  $('catTable')
+    .querySelectorAll('.cat-row-sel')
+    .forEach((cb) => {
+      cb.onchange = () => {
+        if (cb.checked) catSelected.add(cb.dataset.id);
+        else catSelected.delete(cb.dataset.id);
+        $('catSelCount').textContent = catSelected.size + ' seleccionados';
+      };
+    });
+  $('catTable')
+    .querySelectorAll('[data-cat-edit]')
+    .forEach(
+      (b) =>
+        (b.onclick = () => {
+          const r = catRows.find((x) => x.id === b.dataset.catEdit);
+          $('catId').value = r.id;
+          $('catName').value = r.name || r.title || '';
+          $('catPrice').value = num(r.price);
+          $('catEnabled').checked = r.enabled !== false;
+          DIFF_FIELDS.forEach((k) => {
+            const el = $('cat' + k[0].toUpperCase() + k.slice(1));
+            if (el) el.value = r[k] != null ? r[k] : 1;
+          });
+        }),
+    );
+}
 async function loadCatalog() {
   try {
     const type = $('catType').value;
+    updateCatFieldVisibility();
     const snap = await getDocs(collection(db, 'catalog', type, 'items'));
     const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     rows.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    catRows = rows;
+    catSelected = new Set();
     _catalogCache[type] = rows.map((r) => r.id);
     window.PIO_ADMIN_CATALOG = window.PIO_ADMIN_CATALOG || {};
     window.PIO_ADMIN_CATALOG[type] = rows.map((r) => r.id);
-    $('catTable').querySelector('tbody').innerHTML =
-      rows
-        .map(
-          (r) => `<tr>
-      <td class="mono">${esc(r.id)}</td><td>${esc(r.name || r.title || '')}</td>
-      <td>${num(r.price)}</td><td>${r.enabled === false ? 'Desactivado' : 'Activo'}</td>
-      <td><button class="btn small" data-cat-edit="${esc(r.id)}">✏️</button></td></tr>`,
-        )
-        .join('') || '<tr><td colspan="5" class="muted">Sin objetos en esta categoría</td></tr>';
-    $('catTable')
-      .querySelectorAll('[data-cat-edit]')
-      .forEach(
-        (b) =>
-          (b.onclick = () => {
-            const r = rows.find((x) => x.id === b.dataset.catEdit);
-            $('catId').value = r.id;
-            $('catName').value = r.name || r.title || '';
-            $('catPrice').value = num(r.price);
-            $('catEnabled').checked = r.enabled !== false;
-          }),
-      );
+    renderCatTable();
   } catch (e) {
     toast(e.message, true);
   }
 }
-$('catLoad').onclick = () => {
-  loadCatalog();
+$('catLoad').onclick = () => loadCatalog();
+$('catSearch').addEventListener('input', renderCatTable);
+$('catStatusFilter').addEventListener('change', renderCatTable);
+$('catSelAll').onchange = () => {
+  const rows = catVisibleRows();
+  if ($('catSelAll').checked) rows.forEach((r) => catSelected.add(r.id));
+  else rows.forEach((r) => catSelected.delete(r.id));
+  renderCatTable();
 };
 $('catSave').onclick = async () => {
   const id = $('catId').value.trim();
@@ -2449,21 +2729,35 @@ $('catSave').onclick = async () => {
   }
   try {
     const type = $('catType').value;
+    const mode = catalogFieldMode(type);
     const cur = await getDoc(doc(db, 'catalog', type, 'items', id));
-    await setDoc(
-      doc(db, 'catalog', type, 'items', id),
-      {
-        ...(cur.exists() ? cur.data() : {}),
-        type,
-        id,
-        name: $('catName').value.trim().slice(0, 64),
-        price: Math.max(0, num($('catPrice').value)),
-        enabled: $('catEnabled').checked,
-        updatedAt: Date.now(),
-      },
-      { merge: true },
+    const before = cur.exists() ? cur.data() : null;
+    const patch = {
+      ...(before || {}),
+      type,
+      id,
+      name: $('catName').value.trim().slice(0, 64),
+      updatedAt: Date.now(),
+    };
+    if (mode === 'price') {
+      patch.price = Math.max(0, num($('catPrice').value));
+      patch.enabled = $('catEnabled').checked;
+    } else if (mode === 'toggle') {
+      patch.enabled = $('catEnabled').checked;
+    } else if (mode === 'diff') {
+      DIFF_FIELDS.forEach((k) => {
+        const el = $('cat' + k[0].toUpperCase() + k.slice(1));
+        patch[k] = Math.max(0.3, Math.min(3, num(el.value, 1)));
+      });
+    }
+    await setDoc(doc(db, 'catalog', type, 'items', id), patch, { merge: true });
+    await audit(
+      'guardar_catalogo',
+      'catalog',
+      type + '/' + id,
+      'Objeto ' + id + ' guardado',
+      JSON.stringify({ before, after: patch }),
     );
-    await audit('guardar_catalogo', 'catalog', type + '/' + id, 'Objeto ' + id + ' guardado');
     toast('Objeto guardado');
     loadCatalog();
   } catch (e) {
@@ -2478,8 +2772,18 @@ $('catDelete').onclick = async () => {
   }
   if (!(await confirmAsk('Eliminar objeto', 'Se borrará del catálogo de la nube.'))) return;
   try {
-    await deleteDoc(doc(db, 'catalog', $('catType').value, 'items', id));
-    await audit('borrar_catalogo', 'catalog', id, 'Objeto borrado', '', 'warn');
+    const type = $('catType').value;
+    const cur = await getDoc(doc(db, 'catalog', type, 'items', id));
+    const before = cur.exists() ? cur.data() : null;
+    await deleteDoc(doc(db, 'catalog', type, 'items', id));
+    await audit(
+      'borrar_catalogo',
+      'catalog',
+      type + '/' + id,
+      'Objeto borrado',
+      JSON.stringify({ before }),
+      'warn',
+    );
     toast('Objeto eliminado');
     $('catId').value = '';
     loadCatalog();
@@ -2521,6 +2825,60 @@ async function catBulkEnable(enabled) {
 }
 $('catEnableAll').onclick = () => catBulkEnable(true);
 $('catDisableAll').onclick = () => catBulkEnable(false);
+
+// Selección múltiple: aplica solo a los objetos marcados (de la vista ya
+// filtrada), no a todo el tipo. Así se puede, por ejemplo, subir el precio
+// de solo los objetos "legendarios" que coincidan con la búsqueda.
+async function catBulkSelected(action) {
+  const type = $('catType').value;
+  const ids = [...catSelected];
+  if (!ids.length) {
+    toast('No hay objetos seleccionados', true);
+    return;
+  }
+  const label =
+    action === 'enable' ? 'activar' : action === 'disable' ? 'desactivar' : 'cambiar el precio de';
+  if (
+    !(await confirmAsk(
+      'Selección múltiple',
+      `Vas a ${label} ${ids.length} objeto(s) de "${type}".`,
+    ))
+  )
+    return;
+  let price = 0;
+  if (action === 'price') {
+    price = Math.max(0, num($('catBulkPrice').value));
+    if (!price) {
+      toast('Escribe un precio válido', true);
+      return;
+    }
+  }
+  try {
+    let n = 0;
+    for (const id of ids) {
+      const patch = { updatedAt: Date.now() };
+      if (action === 'enable') patch.enabled = true;
+      else if (action === 'disable') patch.enabled = false;
+      else if (action === 'price') patch.price = price;
+      await updateDoc(doc(db, 'catalog', type, 'items', id), patch)
+        .then(() => n++)
+        .catch(() => null);
+    }
+    await audit(
+      'bulk_' + action + '_catalogo',
+      'catalog',
+      type,
+      `Selección múltiple: ${label} ${n} objeto(s) de "${type}"`,
+    );
+    toast(`${n} objeto(s) actualizados`);
+    loadCatalog();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+$('catBulkEnable').onclick = () => catBulkSelected('enable');
+$('catBulkDisable').onclick = () => catBulkSelected('disable');
+$('catBulkPriceApply').onclick = () => catBulkSelected('price');
 
 /* ==================================================================
    SANCIONES
@@ -2729,6 +3087,64 @@ $('toolsExport').onclick = async () => {
     toast(e.message, true);
   }
 };
+$('toolsImport').onclick = () => $('toolsImportFile').click();
+$('toolsImportFile').onchange = async (ev) => {
+  const file = ev.target.files && ev.target.files[0];
+  ev.target.value = '';
+  if (!file) return;
+  if (role !== 'superadmin') {
+    toast('Solo un superadmin puede importar configuración', true);
+    return;
+  }
+  try {
+    const text = await file.text();
+    const data = JSON.parse(text);
+    if (!data || typeof data !== 'object') throw new Error('Archivo inválido');
+    const counts = {
+      config: data.config && typeof data.config === 'object' ? 1 : 0,
+      events: Array.isArray(data.events) ? data.events.length : 0,
+      seasons: Array.isArray(data.seasons) ? data.seasons.length : 0,
+      challenges: Array.isArray(data.challenges) ? data.challenges.length : 0,
+    };
+    // Los admins NUNCA se importan de un archivo: los roles de acceso solo
+    // se cambian a mano desde el panel, nunca desde un JSON que pudo salir
+    // de cualquier parte.
+    if (
+      !(await confirmAsk(
+        'Importar configuración',
+        `Se sobrescribirán: config (${counts.config ? 'sí' : 'no'}), ${counts.events} evento(s), ${counts.seasons} temporada(s), ${counts.challenges} desafío(s). No se tocan los roles de admin.`,
+      ))
+    )
+      return;
+    if (data.config && typeof data.config === 'object') {
+      await setDoc(doc(db, 'config', 'app'), data.config, { merge: false });
+    }
+    for (const e of Array.isArray(data.events) ? data.events : []) {
+      const { id, ...rest } = e;
+      if (id) await setDoc(doc(db, 'adminEvents', id), rest, { merge: true });
+    }
+    for (const s of Array.isArray(data.seasons) ? data.seasons : []) {
+      const { id, ...rest } = s;
+      if (id) await setDoc(doc(db, 'seasons', id), rest, { merge: true });
+    }
+    for (const c of Array.isArray(data.challenges) ? data.challenges : []) {
+      const { id, ...rest } = c;
+      if (id) await setDoc(doc(db, 'dailyChallenges', id), rest, { merge: true });
+    }
+    await audit(
+      'importar_config',
+      'config',
+      'app',
+      `Importó configuración: ${counts.events} evento(s), ${counts.seasons} temporada(s), ${counts.challenges} desafío(s)`,
+      '',
+      'warn',
+    );
+    logTool('Configuración importada desde ' + file.name);
+    toast('Configuración importada');
+  } catch (e) {
+    toast('No se pudo importar: ' + e.message, true);
+  }
+};
 $('toolsSync').onclick = async () => {
   try {
     const n = await syncRank();
@@ -2845,26 +3261,31 @@ $('mirrorRoles').onclick = async () => {
 };
 $('auditFilter').addEventListener('input', () => {
   const f = $('auditFilter').value.trim().toLowerCase();
-  const rows = auditRowsCache.filter(
-    (a) =>
-      String(a.action || '')
-        .toLowerCase()
-        .includes(f) ||
-      String(a.actorEmail || a.actorUid || '')
-        .toLowerCase()
-        .includes(f) ||
-      String(a.summary || '')
-        .toLowerCase()
-        .includes(f),
-  );
+  const rows = auditRowsCache
+    .map((a, i) => [a, i])
+    .filter(
+      ([a]) =>
+        String(a.action || '')
+          .toLowerCase()
+          .includes(f) ||
+        String(a.actorEmail || a.actorUid || '')
+          .toLowerCase()
+          .includes(f) ||
+        String(a.summary || '')
+          .toLowerCase()
+          .includes(f),
+    );
   $('auditTable').querySelector('tbody').innerHTML =
     rows
       .slice(0, 150)
-      .map(
-        (a) =>
-          `<tr><td>${fmt(a.at)}</td><td>${esc(a.actorEmail || a.actorUid)}</td><td>${esc(a.action)}</td><td>${esc(a.summary)} ${esc(a.details || '')}</td></tr>`,
-      )
-      .join('') || '<tr><td colspan="4" class="muted">Sin resultados</td></tr>';
+      .map(([a, i]) => {
+        const canUndo = undoablePayload(a) != null;
+        return `<tr><td>${fmt(a.at)}</td><td>${esc(a.actorEmail || a.actorUid)}</td><td>${esc(a.action)}</td><td>${esc(a.summary)} ${esc(a.details || '')}</td><td>${canUndo ? `<button class="btn small" data-undo="${i}">↩️ Deshacer</button>` : ''}</td></tr>`;
+      })
+      .join('') || '<tr><td colspan="5" class="muted">Sin resultados</td></tr>';
+  $('auditTable')
+    .querySelectorAll('[data-undo]')
+    .forEach((b) => (b.onclick = () => undoAudit(Number(b.dataset.undo))));
 });
 $('auditExport').onclick = () => {
   const head = 'fecha,operador,accion,detalle\n';

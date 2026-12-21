@@ -2,10 +2,7 @@
 <html lang="es">
   <head>
     <meta charset="utf-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1, viewport-fit=cover"
-    />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0b1224" />
     <title>Pío Vuelo · Panel de Control</title>
     <link rel="stylesheet" href="styles.css" />
@@ -21,8 +18,8 @@
           </div>
         </div>
         <p class="muted">
-          Acceso privado para el equipo del juego. Tus credenciales se verifican
-          con Firebase Auth y con el documento <code>admins/{uid}</code>.
+          Acceso privado para el equipo del juego. Tus credenciales se verifican con Firebase Auth y
+          con el documento <code>admins/{uid}</code>.
         </p>
         <label
           >Correo<input
@@ -40,9 +37,7 @@
             required
             placeholder="••••••••"
         /></label>
-        <button class="btn primary" id="loginBtn" type="submit">
-          Entrar al panel
-        </button>
+        <button class="btn primary" id="loginBtn" type="submit">Entrar al panel</button>
         <div id="loginError" class="error hidden"></div>
       </form>
     </div>
@@ -75,47 +70,24 @@
           <button class="nav-btn" data-section="guide">
             <span>📖</span> Guía: qué puedo editar
           </button>
-          <button class="nav-btn active" data-section="players">
-            <span>👥</span> Jugadores
-          </button>
-          <button class="nav-btn" data-section="rankings">
-            <span>🏆</span> Rankings
-          </button>
-          <button class="nav-btn" data-section="economy">
-            <span>💰</span> Economía
-          </button>
-          <button class="nav-btn" data-section="events">
-            <span>🎪</span> Eventos
-          </button>
-          <button class="nav-btn" data-section="seasons">
-            <span>🎫</span> Pases y temporada
-          </button>
+          <button class="nav-btn active" data-section="players"><span>👥</span> Jugadores</button>
+          <button class="nav-btn" data-section="rankings"><span>🏆</span> Rankings</button>
+          <button class="nav-btn" data-section="economy"><span>💰</span> Economía</button>
+          <button class="nav-btn" data-section="events"><span>🎪</span> Eventos</button>
+          <button class="nav-btn" data-section="coupons"><span>🎟️</span> Cupones</button>
+          <button class="nav-btn" data-section="seasons"><span>🎫</span> Pases y temporada</button>
           <button class="nav-btn" data-section="challenges">
             <span>🌙</span> Desafíos diarios
           </button>
-          <button class="nav-btn" data-section="catalog">
-            <span>📦</span> Catálogo
-          </button>
-          <button class="nav-btn" data-section="sanctions">
-            <span>⛔</span> Sanciones
-          </button>
-          <button class="nav-btn" data-section="config">
-            <span>⚙️</span> Avisos y config
-          </button>
-          <button class="nav-btn" data-section="audit">
-            <span>🛡️</span> Auditoría y roles
-          </button>
-          <button class="nav-btn" data-section="tools">
-            <span>🧰</span> Herramientas
-          </button>
-          <button class="nav-btn" data-section="account">
-            <span>🔐</span> Mi cuenta
-          </button>
+          <button class="nav-btn" data-section="catalog"><span>📦</span> Catálogo</button>
+          <button class="nav-btn" data-section="sanctions"><span>⛔</span> Sanciones</button>
+          <button class="nav-btn" data-section="config"><span>⚙️</span> Avisos y config</button>
+          <button class="nav-btn" data-section="audit"><span>🛡️</span> Auditoría y roles</button>
+          <button class="nav-btn" data-section="tools"><span>🧰</span> Herramientas</button>
+          <button class="nav-btn" data-section="account"><span>🔐</span> Mi cuenta</button>
         </nav>
         <div class="side-foot">
-          <div class="who">
-            <b id="whoEmail"></b><small id="whoRole"></small>
-          </div>
+          <div class="who"><b id="whoEmail"></b><small id="whoRole"></small></div>
           <button class="btn ghost small" id="logoutBtn">Salir</button>
         </div>
       </aside>
@@ -128,37 +100,19 @@
           </div>
           <div class="top-actions">
             <span class="pill" id="backendPill">Firebase conectado</span>
-            <button class="btn ghost small" id="refreshBtn">
-              ↻ Actualizar
-            </button>
+            <button class="btn ghost small" id="refreshBtn">↻ Actualizar</button>
           </div>
         </header>
 
         <div id="dash" class="cards">
-          <div class="stat">
-            <span>Jugadores</span><b id="statPlayers">—</b>
-          </div>
-          <div class="stat">
-            <span>Entradas de ranking</span><b id="statEntries">—</b>
-          </div>
-          <div class="stat">
-            <span>Eventos activos</span><b id="statEvents">—</b>
-          </div>
-          <div class="stat">
-            <span>Sanciones activas</span><b id="statSanctions">—</b>
-          </div>
-          <div class="stat">
-            <span>Administradores</span><b id="statAdmins">—</b>
-          </div>
-          <div class="stat">
-            <span>Acciones auditadas</span><b id="statAudit">—</b>
-          </div>
-          <div class="stat">
-            <span>Desafíos activos</span><b id="statChallenges">—</b>
-          </div>
-          <div class="stat">
-            <span>Jugadores baneados</span><b id="statBanned">—</b>
-          </div>
+          <div class="stat"><span>Jugadores</span><b id="statPlayers">—</b></div>
+          <div class="stat"><span>Entradas de ranking</span><b id="statEntries">—</b></div>
+          <div class="stat"><span>Eventos activos</span><b id="statEvents">—</b></div>
+          <div class="stat"><span>Sanciones activas</span><b id="statSanctions">—</b></div>
+          <div class="stat"><span>Administradores</span><b id="statAdmins">—</b></div>
+          <div class="stat"><span>Acciones auditadas</span><b id="statAudit">—</b></div>
+          <div class="stat"><span>Desafíos activos</span><b id="statChallenges">—</b></div>
+          <div class="stat"><span>Jugadores baneados</span><b id="statBanned">—</b></div>
         </div>
 
         <!-- ==================== GUÍA ==================== -->
@@ -166,96 +120,80 @@
           <div class="card">
             <div class="card-head">
               <h3>Todo lo que puedes configurar y editar</h3>
-              <span class="muted"
-                >Un resumen de cada herramienta del panel</span
-              >
+              <span class="muted">Un resumen de cada herramienta del panel</span>
             </div>
             <div class="guide-grid">
               <div class="guide-item">
                 <h4>👥 Jugadores</h4>
                 <p>
-                  Busca cualquier cuenta, ve su progreso, otórgale
-                  monedas/XP/piezas a mano, banea/desbanea y ordena la tabla por
-                  nivel, monedas, récord o vuelos.
+                  Busca cualquier cuenta, ve su progreso, otórgale monedas/XP/piezas a mano,
+                  banea/desbanea y ordena la tabla por nivel, monedas, récord o vuelos.
                 </p>
               </div>
               <div class="guide-item">
                 <h4>🏆 Rankings</h4>
                 <p>
-                  Consulta y sincroniza la tabla de líderes, oculta entradas
-                  puntuales o reinicia el ranking global.
+                  Consulta y sincroniza la tabla de líderes, oculta entradas puntuales o reinicia el
+                  ranking global.
                 </p>
               </div>
               <div class="guide-item">
                 <h4>💰 Economía</h4>
                 <p>
-                  Ajusta multiplicadores globales de monedas/XP/recompensas y el
-                  precio base de la tienda — afecta a todos los jugadores de
-                  inmediato.
+                  Ajusta multiplicadores globales de monedas/XP/recompensas y el precio base de la
+                  tienda — afecta a todos los jugadores de inmediato.
                 </p>
               </div>
               <div class="guide-item">
                 <h4>🎪 Eventos</h4>
                 <p>
-                  Crea, edita, programa (fecha de inicio/fin) y publica eventos
-                  con icono, descripción, recompensa única de monedas/XP y un
-                  multiplicador temporal de monedas en partida. Puedes avisar a
-                  todos los jugadores con un botón.
+                  Crea, edita, programa (fecha de inicio/fin) y publica eventos con icono,
+                  descripción, recompensa única de monedas/XP y un multiplicador temporal de monedas
+                  en partida. Puedes avisar a todos los jugadores con un botón.
                 </p>
               </div>
               <div class="guide-item">
                 <h4>🎫 Pases y temporada</h4>
                 <p>
-                  Define la temporada activa, sus niveles/tiers de recompensa
-                  (pase gratis y prémium) y el pase actual que ven los
-                  jugadores.
+                  Define la temporada activa, sus niveles/tiers de recompensa (pase gratis y
+                  prémium) y el pase actual que ven los jugadores.
                 </p>
               </div>
               <div class="guide-item">
                 <h4>🌙 Desafíos diarios</h4>
-                <p>
-                  Publica el reto del día, revisa los anteriores y purga los
-                  desafíos vencidos.
-                </p>
+                <p>Publica el reto del día, revisa los anteriores y purga los desafíos vencidos.</p>
               </div>
               <div class="guide-item">
                 <h4>📦 Catálogo</h4>
                 <p>
-                  Activa/desactiva o fija precios de skins, sombreros, efectos,
-                  mapas, decoraciones, logros y herramientas ya existentes en el
-                  juego (no crea objetos nuevos, solo controla
-                  visibilidad/precio de los que ya hay).
+                  Activa/desactiva o fija precios de skins, sombreros, efectos, mapas, decoraciones,
+                  logros y herramientas ya existentes en el juego (no crea objetos nuevos, solo
+                  controla visibilidad/precio de los que ya hay).
                 </p>
               </div>
               <div class="guide-item">
                 <h4>⛔ Sanciones</h4>
-                <p>
-                  Banea o desbanea cuentas con motivo, visible para el jugador
-                  afectado.
-                </p>
+                <p>Banea o desbanea cuentas con motivo, visible para el jugador afectado.</p>
               </div>
               <div class="guide-item">
                 <h4>⚙️ Avisos y config</h4>
                 <p>
-                  Mensaje global (notice), modo mantenimiento, e interruptores
-                  de funciones: catálogo remoto, nube/cloudSave, ranking,
-                  presencia y duelos.
+                  Mensaje global (notice), modo mantenimiento, e interruptores de funciones:
+                  catálogo remoto, nube/cloudSave, ranking, presencia y duelos.
                 </p>
               </div>
               <div class="guide-item">
                 <h4>🛡️ Auditoría y roles</h4>
                 <p>
-                  Historial de cada acción de administración (quién hizo qué y
-                  cuándo) y gestión de roles de otros administradores
-                  (superadmin/admin/soporte).
+                  Historial de cada acción de administración (quién hizo qué y cuándo) y gestión de
+                  roles de otros administradores (superadmin/admin/soporte).
                 </p>
               </div>
               <div class="guide-item">
                 <h4>🧰 Herramientas</h4>
                 <p>
-                  Exportar/respaldar toda la configuración a un archivo,
-                  sincronizar el ranking, repartir monedas/XP a todos los
-                  jugadores a la vez.
+                  Exportar/respaldar toda la configuración a un archivo, sincronizar el ranking,
+                  repartir monedas/XP a todos los jugadores a la vez.
                 </p>
               </div>
               <div class="guide-item">
@@ -264,8 +202,8 @@
               </div>
             </div>
             <div class="set-note" style="margin-top: 14px">
-              Usa la búsqueda del menú (🔎 arriba a la izquierda) para saltar
-              directo a una herramienta por su nombre.
+              Usa la búsqueda del menú (🔎 arriba a la izquierda) para saltar directo a una
+              herramienta por su nombre.
             </div>
           </div>
         </section>
@@ -278,29 +216,19 @@
               <span class="muted">Firestore · players/{uid}</span>
             </div>
             <div class="row">
-              <input
-                id="playerSearch"
-                placeholder="Nombre o UID"
-                class="grow"
-              />
+              <input id="playerSearch" placeholder="Nombre o UID" class="grow" />
               <button class="btn" id="playerSearchBtn">Buscar</button>
             </div>
             <div class="table-wrap">
               <table id="playersTable">
                 <thead>
                   <tr>
-                    <th data-sort-key="name" style="cursor: pointer">
-                      Jugador
-                    </th>
+                    <th data-sort-key="name" style="cursor: pointer">Jugador</th>
                     <th>UID</th>
                     <th data-sort-key="level" style="cursor: pointer">Nivel</th>
-                    <th data-sort-key="coins" style="cursor: pointer">
-                      Monedas
-                    </th>
+                    <th data-sort-key="coins" style="cursor: pointer">Monedas</th>
                     <th data-sort-key="best" style="cursor: pointer">Récord</th>
-                    <th data-sort-key="flights" style="cursor: pointer">
-                      Vuelos
-                    </th>
+                    <th data-sort-key="flights" style="cursor: pointer">Vuelos</th>
                     <th></th>
                   </tr>
                 </thead>
@@ -316,77 +244,29 @@
             </div>
             <div class="form-grid">
               <label>Nombre<input id="edName" maxlength="16" /></label>
-              <label
-                >Nivel<input id="edLevel" type="number" min="1" max="999"
-              /></label>
-              <label
-                >XP<input id="edXp" type="number" min="0" max="999999999"
-              /></label>
-              <label
-                >Monedas<input
-                  id="edCoins"
-                  type="number"
-                  min="0"
-                  max="999999999"
-              /></label>
-              <label
-                >Piezas<input
-                  id="edParts"
-                  type="number"
-                  min="0"
-                  max="999999999"
-              /></label>
-              <label
-                >Escudos<input
-                  id="edShields"
-                  type="number"
-                  min="0"
-                  max="999999"
-              /></label>
-              <label
-                >Récord<input id="edBest" type="number" min="0" max="10000000"
-              /></label>
-              <label
-                >Vuelos<input
-                  id="edFlights"
-                  type="number"
-                  min="0"
-                  max="99999999"
-              /></label>
-              <label
-                >Tubos<input id="edPipes" type="number" min="0" max="99999999"
-              /></label>
-              <label
-                >Distancia<input
-                  id="edDistance"
-                  type="number"
-                  min="0"
-                  max="99999999"
-              /></label>
+              <label>Nivel<input id="edLevel" type="number" min="1" max="999" /></label>
+              <label>XP<input id="edXp" type="number" min="0" max="999999999" /></label>
+              <label>Monedas<input id="edCoins" type="number" min="0" max="999999999" /></label>
+              <label>Piezas<input id="edParts" type="number" min="0" max="999999999" /></label>
+              <label>Escudos<input id="edShields" type="number" min="0" max="999999" /></label>
+              <label>Récord<input id="edBest" type="number" min="0" max="10000000" /></label>
+              <label>Vuelos<input id="edFlights" type="number" min="0" max="99999999" /></label>
+              <label>Tubos<input id="edPipes" type="number" min="0" max="99999999" /></label>
+              <label>Distancia<input id="edDistance" type="number" min="0" max="99999999" /></label>
               <label>Ave<input id="edSkin" maxlength="32" /></label>
               <label>Sombrero<input id="edHat" maxlength="32" /></label>
               <label>Efecto<input id="edFx" maxlength="32" /></label>
               <label>Mapa<input id="edMap" maxlength="32" /></label>
             </div>
             <div class="row wrap">
-              <button class="btn primary" id="playerSave">
-                Guardar cambios
-              </button>
+              <button class="btn primary" id="playerSave">Guardar cambios</button>
               <button class="btn danger" id="playerBan">Banear</button>
-              <button class="btn ghost" id="playerLoadSave">
-                Ver copia de progreso
-              </button>
+              <button class="btn ghost" id="playerLoadSave">Ver copia de progreso</button>
               <button class="btn ghost" id="playerRuns">Ver vuelos</button>
-              <button class="btn danger" id="playerDelete">
-                Eliminar jugador
-              </button>
+              <button class="btn danger" id="playerDelete">Eliminar jugador</button>
             </div>
             <div class="row">
-              <input
-                id="notifyTitle"
-                placeholder="Título del aviso"
-                class="grow"
-              /><input
+              <input id="notifyTitle" placeholder="Título del aviso" class="grow" /><input
                 id="notifyBody"
                 placeholder="Mensaje"
                 class="grow"
@@ -398,9 +278,7 @@
               spellcheck="false"
               placeholder="Copia completa del progreso (JSON)"
             ></textarea>
-            <button class="btn hidden" id="rawSaveBtn">
-              Guardar copia de progreso
-            </button>
+            <button class="btn hidden" id="rawSaveBtn">Guardar copia de progreso</button>
             <div class="table-wrap hidden" id="runsWrap">
               <table id="runsTable">
                 <thead>
@@ -421,66 +299,31 @@
           <div class="card">
             <div class="card-head">
               <h3>Herramientas de progreso</h3>
-              <span class="muted"
-                >Editan la copia completa en accounts/{uid}</span
-              >
+              <span class="muted">Editan la copia completa en accounts/{uid}</span>
             </div>
             <p class="hint">
-              Selecciona un jugador en la tabla y usa estas acciones. Todas
-              quedan registradas en auditoría.
+              Selecciona un jugador en la tabla y usa estas acciones. Todas quedan registradas en
+              auditoría.
             </p>
             <p class="muted">
               Jugador seleccionado:
               <span class="mono" id="progUid">Ninguno</span>
             </p>
             <div class="form-grid">
-              <label
-                >Monedas a entregar<input
-                  id="progCoins"
-                  type="number"
-                  value="1000"
-              /></label>
-              <label
-                >XP a entregar<input id="progXp" type="number" value="500"
-              /></label>
-              <label
-                >Piezas a entregar<input id="progParts" type="number" value="5"
-              /></label>
-              <label
-                >Escudos a entregar<input
-                  id="progShields"
-                  type="number"
-                  value="1"
-              /></label>
-              <label
-                >Herramientas a entregar<input
-                  id="progTools"
-                  type="number"
-                  value="5"
-              /></label>
-              <label
-                >Racha diaria<input
-                  id="progStreak"
-                  type="number"
-                  min="0"
-                  value="1"
-              /></label>
+              <label>Monedas a entregar<input id="progCoins" type="number" value="1000" /></label>
+              <label>XP a entregar<input id="progXp" type="number" value="500" /></label>
+              <label>Piezas a entregar<input id="progParts" type="number" value="5" /></label>
+              <label>Escudos a entregar<input id="progShields" type="number" value="1" /></label>
+              <label>Herramientas a entregar<input id="progTools" type="number" value="5" /></label>
+              <label>Racha diaria<input id="progStreak" type="number" min="0" value="1" /></label>
             </div>
             <div class="row wrap">
               <button class="btn primary" id="progGrant">Entregar lote</button>
               <button class="btn" id="progUnlockAll">Desbloquear todo</button>
-              <button class="btn" id="progMaxTools">
-                Herramientas al máximo
-              </button>
-              <button class="btn" id="progPassAll">
-                Pase y temporada completos
-              </button>
-              <button class="btn" id="progDailyReset">
-                Reiniciar desafío diario
-              </button>
-              <button class="btn danger" id="progResetAll">
-                Reiniciar progreso
-              </button>
+              <button class="btn" id="progMaxTools">Herramientas al máximo</button>
+              <button class="btn" id="progPassAll">Pase y temporada completos</button>
+              <button class="btn" id="progDailyReset">Reiniciar desafío diario</button>
+              <button class="btn danger" id="progResetAll">Reiniciar progreso</button>
             </div>
           </div>
 
@@ -492,14 +335,7 @@
             <div class="form-grid">
               <label>UID<input id="newUid" maxlength="64" /></label>
               <label>Nombre<input id="newName" maxlength="16" /></label>
-              <label
-                >Nivel<input
-                  id="newLevel"
-                  type="number"
-                  min="1"
-                  max="999"
-                  value="1"
-              /></label>
+              <label>Nivel<input id="newLevel" type="number" min="1" max="999" value="1" /></label>
             </div>
             <button class="btn" id="newPlayerBtn">Crear perfil</button>
           </div>
@@ -513,14 +349,11 @@
               <span class="muted">leaderboards/global/entries</span>
             </div>
             <div class="row wrap">
-              <button class="btn small" id="syncRankBtn">
-                Sincronizar desde perfiles</button
-              ><button class="btn small danger" id="rankResetAll">
-                Reiniciar ranking completo</button
+              <button class="btn small" id="syncRankBtn">Sincronizar desde perfiles</button
+              ><button class="btn small danger" id="rankResetAll">Reiniciar ranking completo</button
               ><span class="muted"
-                >Edita una entrada con el botón ✏️. Ocultar guarda una copia
-                recuperable. Reiniciar oculta TODAS las entradas (quedan
-                recuperables en la pestaña de ocultas).</span
+                >Edita una entrada con el botón ✏️. Ocultar guarda una copia recuperable. Reiniciar
+                oculta TODAS las entradas (quedan recuperables en la pestaña de ocultas).</span
               >
             </div>
             <div class="table-wrap">
@@ -565,28 +398,13 @@
             </div>
             <p id="killRecordInfo" class="muted">Cargando…</p>
             <div class="form-grid">
-              <label
-                >UID<input
-                  id="killUid"
-                  maxlength="64"
-                  placeholder="UID del récord"
-              /></label>
-              <label
-                >Nombre<input id="killName" maxlength="16" placeholder="Nombre"
-              /></label>
-              <label
-                >Eliminaciones<input
-                  id="killKills"
-                  type="number"
-                  min="1"
-                  max="10000"
-              /></label>
+              <label>UID<input id="killUid" maxlength="64" placeholder="UID del récord" /></label>
+              <label>Nombre<input id="killName" maxlength="16" placeholder="Nombre" /></label>
+              <label>Eliminaciones<input id="killKills" type="number" min="1" max="10000" /></label>
             </div>
             <div class="row wrap">
               <button class="btn" id="killSet">Fijar récord</button
-              ><button class="btn danger" id="resetKills">
-                Reiniciar récord global
-              </button>
+              ><button class="btn danger" id="resetKills">Reiniciar récord global</button>
             </div>
             <div class="table-wrap">
               <table id="recordBoardTable">
@@ -664,39 +482,22 @@
                   max="100000"
               /></label>
               <label>Versión<input id="cfgVersion" maxlength="16" /></label>
-              <label
-                >Versión mínima<input id="cfgMinVersion" maxlength="16"
-              /></label>
+              <label>Versión mínima<input id="cfgMinVersion" maxlength="16" /></label>
             </div>
             <div class="row wrap">
+              <label class="check"><input id="cfgEvents" type="checkbox" /> Eventos activos</label>
               <label class="check"
-                ><input id="cfgEvents" type="checkbox" /> Eventos activos</label
+                ><input id="cfgMaintenance" type="checkbox" /> Modo mantenimiento</label
               >
+              <label class="check"><input id="cfgFeatLeaderboard" type="checkbox" /> Ranking</label>
+              <label class="check"><input id="cfgFeatPresence" type="checkbox" /> Presencia</label>
               <label class="check"
-                ><input id="cfgMaintenance" type="checkbox" /> Modo
-                mantenimiento</label
+                ><input id="cfgFeatCloudSave" type="checkbox" /> Copia en nube</label
               >
-              <label class="check"
-                ><input id="cfgFeatLeaderboard" type="checkbox" />
-                Ranking</label
-              >
-              <label class="check"
-                ><input id="cfgFeatPresence" type="checkbox" /> Presencia</label
-              >
-              <label class="check"
-                ><input id="cfgFeatCloudSave" type="checkbox" /> Copia en
-                nube</label
-              >
-              <label class="check"
-                ><input id="cfgFeatCatalog" type="checkbox" /> Catálogo</label
-              >
-              <label class="check"
-                ><input id="cfgFeatDuels" type="checkbox" /> Duelos</label
-              >
+              <label class="check"><input id="cfgFeatCatalog" type="checkbox" /> Catálogo</label>
+              <label class="check"><input id="cfgFeatDuels" type="checkbox" /> Duelos</label>
             </div>
-            <button class="btn primary" id="cfgSave">
-              Guardar configuración
-            </button>
+            <button class="btn primary" id="cfgSave">Guardar configuración</button>
           </div>
           <div class="card">
             <div class="card-head">
@@ -704,40 +505,23 @@
               <span class="muted">Resumen del jugador</span>
             </div>
             <div class="row">
-              <input
-                id="rewardUid"
-                placeholder="UID del jugador"
-                class="grow"
-              /><button class="btn" id="rewardLoad">Cargar</button>
+              <input id="rewardUid" placeholder="UID del jugador" class="grow" /><button
+                class="btn"
+                id="rewardLoad"
+              >
+                Cargar
+              </button>
             </div>
-            <p id="rewardInfo" class="muted">
-              Introduce un UID para ver su progreso.
-            </p>
+            <p id="rewardInfo" class="muted">Introduce un UID para ver su progreso.</p>
             <div class="form-grid">
-              <label
-                >Monedas<input id="rewardCoins" type="number" value="1000"
-              /></label>
+              <label>Monedas<input id="rewardCoins" type="number" value="1000" /></label>
               <label>XP<input id="rewardXp" type="number" value="500" /></label>
-              <label
-                >Piezas<input id="rewardParts" type="number" value="0"
-              /></label>
-              <label
-                >Escudos<input id="rewardShields" type="number" value="0"
-              /></label>
-              <label
-                >Ítem<input id="rewardItem" placeholder="clave del ítem"
-              /></label>
-              <label
-                >Cantidad<input
-                  id="rewardItemN"
-                  type="number"
-                  value="1"
-                  min="1"
-              /></label>
+              <label>Piezas<input id="rewardParts" type="number" value="0" /></label>
+              <label>Escudos<input id="rewardShields" type="number" value="0" /></label>
+              <label>Ítem<input id="rewardItem" placeholder="clave del ítem" /></label>
+              <label>Cantidad<input id="rewardItemN" type="number" value="1" min="1" /></label>
             </div>
-            <button class="btn primary" id="rewardSend">
-              Entregar recompensa
-            </button>
+            <button class="btn primary" id="rewardSend">Entregar recompensa</button>
           </div>
           <div class="card">
             <div class="card-head">
@@ -745,16 +529,9 @@
               <span class="muted">Todos los perfiles registrados</span>
             </div>
             <div class="row wrap">
-              <input
-                id="batchCoins"
-                type="number"
-                placeholder="Monedas"
-                value="500"
-              />
+              <input id="batchCoins" type="number" placeholder="Monedas" value="500" />
               <input id="batchXp" type="number" placeholder="XP" value="200" />
-              <button class="btn danger" id="batchSend">
-                Repartir a todos
-              </button>
+              <button class="btn danger" id="batchSend">Repartir a todos</button>
             </div>
           </div>
         </section>
@@ -768,10 +545,7 @@
             </div>
             <div class="form-grid">
               <label
-                >Nombre<input
-                  id="evName"
-                  maxlength="48"
-                  placeholder="Semana del récord"
+                >Nombre<input id="evName" maxlength="48" placeholder="Semana del récord"
               /></label>
               <label
                 >Tipo<select id="evKind">
@@ -781,18 +555,9 @@
                   <option value="comunidad">Comunidad</option>
                 </select></label
               >
+              <label>Icono<input id="evIcon" maxlength="4" placeholder="🎉" value="🎉" /></label>
               <label
-                >Icono<input
-                  id="evIcon"
-                  maxlength="4"
-                  placeholder="🎉"
-                  value="🎉"
-              /></label>
-              <label
-                >Descripción<input
-                  id="evDesc"
-                  maxlength="160"
-                  placeholder="Consigue 20 tubos"
+                >Descripción<input id="evDesc" maxlength="160" placeholder="Consigue 20 tubos"
               /></label>
               <label
                 >Monedas de recompensa (una vez por jugador)<input
@@ -809,8 +574,7 @@
                   value="0"
               /></label>
               <label
-                >Multiplicador de monedas en partidas (1 = normal, 2 =
-                doble)<input
+                >Multiplicador de monedas en partidas (1 = normal, 2 = doble)<input
                   id="evMult"
                   type="number"
                   min="1"
@@ -818,18 +582,13 @@
                   step="0.1"
                   value="1"
               /></label>
-              <label class="check"
-                ><input id="evActive" type="checkbox" checked /> Activo</label
-              >
+              <label class="check"><input id="evActive" type="checkbox" checked /> Activo</label>
               <label>Inicio<input id="evStart" type="datetime-local" /></label>
-              <label
-                >Fin (vacío = sin fin)<input id="evEnd" type="datetime-local"
-              /></label>
+              <label>Fin (vacío = sin fin)<input id="evEnd" type="datetime-local" /></label>
             </div>
             <div class="reward-field">
               <div class="row">
-                <span class="muted grow"
-                  >🎁 Recompensas de catálogo (además de monedas/XP)</span
+                <span class="muted grow">🎁 Recompensas de catálogo (además de monedas/XP)</span
                 ><button class="btn small" id="evPickRewards" type="button">
                   Elegir del catálogo
                 </button>
@@ -842,9 +601,7 @@
               <button class="btn primary" id="evSave">Publicar evento</button
               ><button class="btn ghost" id="evClear">Limpiar formulario</button
               ><button class="btn" id="evDup">Duplicar último</button
-              ><button class="btn" id="evToggle">
-                Activar/desactivar módulo
-              </button>
+              ><button class="btn" id="evToggle">Activar/desactivar módulo</button>
             </div>
             <div class="table-wrap">
               <table id="eventsTable">
@@ -854,6 +611,67 @@
                     <th>Tipo</th>
                     <th>Descripción</th>
                     <th>Recompensa</th>
+                    <th>Estado</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== CUPONES ==================== -->
+        <section class="view hidden" id="view-coupons">
+          <div class="card">
+            <div class="card-head">
+              <h3>Cupones canjeables</h3>
+              <span class="muted">coupons/{código} · se canjean desde el perfil del jugador</span>
+            </div>
+            <p class="hint">
+              Un código se canjea una sola vez por jugador. Se agota solo cuando llega a "Usos
+              máximos" (0 = sin límite).
+            </p>
+            <div class="form-grid">
+              <label
+                >Código<input
+                  id="cpCode"
+                  maxlength="24"
+                  placeholder="VERANO2026"
+                  style="text-transform: uppercase"
+              /></label>
+              <label>Monedas<input id="cpCoins" type="number" min="0" value="0" /></label>
+              <label>XP<input id="cpXp" type="number" min="0" value="0" /></label>
+              <label
+                >Usos máximos (0 = sin límite)<input id="cpMaxUses" type="number" min="0" value="0"
+              /></label>
+              <label>Vence (vacío = nunca)<input id="cpExpires" type="datetime-local" /></label>
+              <label class="check"><input id="cpActive" type="checkbox" checked /> Activo</label>
+            </div>
+            <div class="reward-field">
+              <div class="row">
+                <span class="muted grow">🎁 Recompensas de catálogo (además de monedas/XP)</span
+                ><button class="btn small" id="cpPickRewards" type="button">
+                  Elegir del catálogo
+                </button>
+              </div>
+              <div class="reward-chips" id="cpRewardChips">
+                <span class="muted">Ninguna seleccionada</span>
+              </div>
+            </div>
+            <div class="row wrap">
+              <button class="btn primary" id="cpSave">Guardar cupón</button
+              ><button class="btn ghost" id="cpClear">Limpiar formulario</button
+              ><button class="btn danger" id="cpDelete">Eliminar cupón</button>
+            </div>
+            <div class="table-wrap">
+              <table id="couponsTable">
+                <thead>
+                  <tr>
+                    <th>Código</th>
+                    <th>Recompensa</th>
+                    <th>Usos</th>
+                    <th>Vence</th>
                     <th>Estado</th>
                     <th></th>
                   </tr>
@@ -893,59 +711,26 @@
               <span class="muted">Tier arrays en JSON</span>
             </div>
             <div class="form-grid">
-              <label
-                >Clave<input id="seKey" maxlength="32" placeholder="s1"
-              /></label>
+              <label>Clave<input id="seKey" maxlength="32" placeholder="s1" /></label>
               <label>Nombre<input id="seName" maxlength="48" /></label>
+              <label>Nombre del pase<input id="sePassName" maxlength="48" /></label>
+              <label>Icono<input id="seIcon" maxlength="8" placeholder="🌙" /></label>
               <label
-                >Nombre del pase<input id="sePassName" maxlength="48"
+                >Color de acento<input id="seAccent" maxlength="16" placeholder="#ffd166"
               /></label>
-              <label
-                >Icono<input id="seIcon" maxlength="8" placeholder="🌙"
-              /></label>
-              <label
-                >Color de acento<input
-                  id="seAccent"
-                  maxlength="16"
-                  placeholder="#ffd166"
-              /></label>
-              <label
-                >Precio premium<input
-                  id="sePrice"
-                  type="number"
-                  min="0"
-                  value="0"
-              /></label>
-              <label
-                >Meses<input id="seMonths" maxlength="32" placeholder="Ene-Feb"
-              /></label>
-              <label
-                >Año<input id="seYear" type="number" min="2000" max="2100"
-              /></label>
-              <label class="check"
-                ><input id="seActive" type="checkbox" /> Temporada activa</label
-              >
+              <label>Precio premium<input id="sePrice" type="number" min="0" value="0" /></label>
+              <label>Meses<input id="seMonths" maxlength="32" placeholder="Ene-Feb" /></label>
+              <label>Año<input id="seYear" type="number" min="2000" max="2100" /></label>
+              <label class="check"><input id="seActive" type="checkbox" /> Temporada activa</label>
             </div>
             <label
-              >Tiers normales (JSON)<textarea id="seTiers" class="raw" rows="4">
-[]</textarea
-              >
+              >Tiers normales (JSON)<textarea id="seTiers" class="raw" rows="4">[]</textarea>
             </label>
             <label
-              >Tiers premium (JSON)<textarea
-                id="sePremiumTiers"
-                class="raw"
-                rows="4"
-              >
-[]</textarea
-              >
+              >Tiers premium (JSON)<textarea id="sePremiumTiers" class="raw" rows="4">[]</textarea>
             </label>
             <label
-              >Tiers de temporada (JSON)<textarea
-                id="seSeasonTiers"
-                class="raw"
-                rows="4"
-              >
+              >Tiers de temporada (JSON)<textarea id="seSeasonTiers" class="raw" rows="4">
 []</textarea
               >
             </label>
@@ -971,15 +756,9 @@
               <input id="seUid" placeholder="UID del jugador" class="grow" />
             </div>
             <div class="row wrap">
-              <button class="btn" id="seGrantPremium">
-                Activar pase premium
-              </button>
-              <button class="btn" id="seClaimAll">
-                Reclamar todos los niveles
-              </button>
-              <button class="btn danger" id="seResetPlayer">
-                Reiniciar pase del jugador
-              </button>
+              <button class="btn" id="seGrantPremium">Activar pase premium</button>
+              <button class="btn" id="seClaimAll">Reclamar todos los niveles</button>
+              <button class="btn danger" id="seResetPlayer">Reiniciar pase del jugador</button>
             </div>
           </div>
         </section>
@@ -992,16 +771,8 @@
               <span class="muted">dailyChallenges/YYYY-MM-DD</span>
             </div>
             <div class="form-grid">
-              <label
-                >Fecha (YYYY-MM-DD)<input id="chDate" placeholder="2026-12-19"
-              /></label>
-              <label
-                >Semilla<input
-                  id="chSeed"
-                  type="number"
-                  min="1"
-                  max="2147483646"
-              /></label>
+              <label>Fecha (YYYY-MM-DD)<input id="chDate" placeholder="2026-12-19" /></label>
+              <label>Semilla<input id="chSeed" type="number" min="1" max="2147483646" /></label>
               <label
                 >Modo<select id="chMode">
                   <option value="challenge">challenge</option>
@@ -1012,29 +783,17 @@
                 </select></label
               >
               <label
-                >Objetivo<input
-                  id="chTarget"
-                  type="number"
-                  min="1"
-                  max="1000"
-                  value="30"
+                >Objetivo<input id="chTarget" type="number" min="1" max="1000" value="30"
               /></label>
-              <label
-                >Monedas<input id="chCoins" type="number" min="0" value="150"
-              /></label>
-              <label class="check"
-                ><input id="chActive" type="checkbox" checked /> Activo</label
-              >
+              <label>Monedas<input id="chCoins" type="number" min="0" value="150" /></label>
+              <label class="check"><input id="chActive" type="checkbox" checked /> Activo</label>
             </div>
             <div class="row wrap">
               <button class="btn primary" id="chSave">Guardar desafío</button
-              ><button class="btn" id="chGenerate">
-                Generar 7 próximos días</button
+              ><button class="btn" id="chGenerate">Generar 7 próximos días</button
               ><button class="btn ghost" id="chClear">Limpiar</button
               ><button class="btn" id="chNotify">Avisar del desafío</button
-              ><button class="btn danger" id="chPurgeOld">
-                Purgar desafíos pasados
-              </button>
+              ><button class="btn danger" id="chPurgeOld">Purgar desafíos pasados</button>
             </div>
             <div class="table-wrap">
               <table id="challengesTable">
@@ -1063,10 +822,11 @@
               <span class="muted">catalog/{tipo}/items/{id}</span>
             </div>
             <p class="hint">
-              El juego usa su catálogo local; estos documentos alimentan la nube
-              y futuras versiones. Los cambios se registran en auditoría.
+              Estos documentos SÍ llegan al juego en vivo: el juego los lee al iniciar, al abrir la
+              tienda y cada ~45s mientras está abierto. Los cambios se registran en auditoría y
+              pueden deshacerse ahí.
             </p>
-            <div class="row">
+            <div class="row wrap">
               <select id="catType" class="grow">
                 <option value="skins">skins</option>
                 <option value="hats">hats</option>
@@ -1078,16 +838,35 @@
                 <option value="eggs">eggs</option>
                 <option value="decor">decor</option>
                 <option value="difficulties">difficulties</option></select
-              ><button class="btn" id="catLoad">Cargar</button
-              ><button class="btn small" id="catEnableAll">Activar todo</button
-              ><button class="btn small danger" id="catDisableAll">
-                Desactivar todo
-              </button>
+              ><input id="catSearch" class="grow" placeholder="Buscar por ID o nombre…" /><select
+                id="catStatusFilter"
+              >
+                <option value="">Todos los estados</option>
+                <option value="on">Solo activos</option>
+                <option value="off">Solo desactivados</option></select
+              ><button class="btn" id="catLoad">Cargar</button>
+            </div>
+            <div class="row wrap">
+              <label class="check"
+                ><input id="catSelAll" type="checkbox" /> Seleccionar visibles</label
+              ><span class="muted" id="catSelCount">0 seleccionados</span>
+              <button class="btn small" id="catBulkEnable">Activar selección</button
+              ><button class="btn small danger" id="catBulkDisable">Desactivar selección</button>
+              <input
+                id="catBulkPrice"
+                type="number"
+                min="0"
+                placeholder="Precio"
+                style="width: 90px"
+              /><button class="btn small" id="catBulkPriceApply">Aplicar precio a selección</button>
+              <button class="btn small" id="catEnableAll">Activar todo el tipo</button
+              ><button class="btn small danger" id="catDisableAll">Desactivar todo el tipo</button>
             </div>
             <div class="table-wrap">
               <table id="catTable">
                 <thead>
                   <tr>
+                    <th></th>
                     <th>ID</th>
                     <th>Nombre</th>
                     <th>Precio</th>
@@ -1107,19 +886,58 @@
             <div class="form-grid">
               <label>ID<input id="catId" maxlength="64" /></label>
               <label>Nombre<input id="catName" maxlength="64" /></label>
-              <label
+              <label id="catPriceWrap"
                 >Precio<input id="catPrice" type="number" min="0" value="0"
               /></label>
-              <label class="check"
-                ><input id="catEnabled" type="checkbox" checked />
-                Disponible</label
+              <label class="check" id="catEnabledWrap"
+                ><input id="catEnabled" type="checkbox" checked /> Disponible</label
               >
+            </div>
+            <div class="form-grid hidden" id="catDiffFields">
+              <label
+                >Multiplicador de hueco (gapMul)<input
+                  id="catGapMul"
+                  type="number"
+                  step="0.05"
+                  min="0.3"
+                  max="3"
+              /></label>
+              <label
+                >Multiplicador de velocidad (speedMul)<input
+                  id="catSpeedMul"
+                  type="number"
+                  step="0.05"
+                  min="0.3"
+                  max="3"
+              /></label>
+              <label
+                >Multiplicador de gravedad (gravityMul)<input
+                  id="catGravityMul"
+                  type="number"
+                  step="0.05"
+                  min="0.3"
+                  max="3"
+              /></label>
+              <label
+                >Multiplicador de aparición (spawnMul)<input
+                  id="catSpawnMul"
+                  type="number"
+                  step="0.05"
+                  min="0.3"
+                  max="3"
+              /></label>
+              <label
+                >Multiplicador de monedas (coinMul)<input
+                  id="catCoinMul"
+                  type="number"
+                  step="0.05"
+                  min="0.3"
+                  max="3"
+              /></label>
             </div>
             <div class="row wrap">
               <button class="btn primary" id="catSave">Guardar objeto</button
-              ><button class="btn danger" id="catDelete">
-                Eliminar objeto
-              </button>
+              ><button class="btn danger" id="catDelete">Eliminar objeto</button>
             </div>
           </div>
         </section>
@@ -1129,9 +947,7 @@
           <div class="card">
             <div class="card-head">
               <h3>Sanciones</h3>
-              <span class="muted"
-                >adminSanctions · se reflejan en bans/{uid}</span
-              >
+              <span class="muted">adminSanctions · se reflejan en bans/{uid}</span>
             </div>
             <div class="form-grid">
               <label>UID<input id="sanUid" maxlength="64" /></label>
@@ -1154,8 +970,7 @@
             </div>
             <div class="row wrap">
               <button class="btn primary" id="sanAdd">Añadir sanción</button
-              ><button class="btn danger" id="sanBanPlayer">
-                Banear jugador</button
+              ><button class="btn danger" id="sanBanPlayer">Banear jugador</button
               ><button class="btn" id="sanUnbanPlayer">Desbanear</button>
             </div>
             <div class="table-wrap">
@@ -1183,10 +998,7 @@
               <span class="muted">Se envía a todos los jugadores</span>
             </div>
             <label
-              >Título<input
-                id="globalTitle"
-                maxlength="64"
-                placeholder="Aviso del equipo"
+              >Título<input id="globalTitle" maxlength="64" placeholder="Aviso del equipo"
             /></label>
             <label
               >Mensaje<textarea
@@ -1216,12 +1028,7 @@
               <h3>Configuración remota</h3>
               <span class="muted">Solo lectura</span>
             </div>
-            <textarea
-              id="configView"
-              class="raw"
-              readonly
-              spellcheck="false"
-            ></textarea>
+            <textarea id="configView" class="raw" readonly spellcheck="false"></textarea>
           </div>
         </section>
 
@@ -1234,16 +1041,10 @@
             </div>
             <div class="form-grid">
               <label
-                >UID<input
-                  id="roleUid"
-                  maxlength="64"
-                  placeholder="UID de Firebase Auth"
+                >UID<input id="roleUid" maxlength="64" placeholder="UID de Firebase Auth"
               /></label>
               <label
-                >Correo<input
-                  id="roleEmail"
-                  type="email"
-                  placeholder="admin@correo.com"
+                >Correo<input id="roleEmail" type="email" placeholder="admin@correo.com"
               /></label>
               <label
                 >Rol<select id="roleSelect">
@@ -1252,9 +1053,7 @@
                   <option value="support">support</option>
                 </select></label
               >
-              <label class="check"
-                ><input id="roleActive" type="checkbox" checked /> Activo</label
-              >
+              <label class="check"><input id="roleActive" type="checkbox" checked /> Activo</label>
             </div>
             <div class="row">
               <button class="btn primary" id="roleSave">Guardar rol</button
@@ -1295,11 +1094,16 @@
                     <th>Operador</th>
                     <th>Acción</th>
                     <th>Detalle</th>
+                    <th></th>
                   </tr>
                 </thead>
                 <tbody></tbody>
               </table>
             </div>
+            <p class="hint">
+              Las filas con "↩️ Deshacer" guardaron el estado anterior y se pueden revertir con un
+              clic (queda registrado como un nuevo cambio, no se borra el historial).
+            </p>
           </div>
         </section>
 
@@ -1311,21 +1115,13 @@
               <span class="muted">Acciones globales</span>
             </div>
             <div class="row wrap">
-              <button class="btn" id="toolsExport">
-                Exportar configuración (JSON)
-              </button>
-              <button class="btn" id="toolsExportPlayers">
-                Exportar jugadores (CSV)
-              </button>
-              <button class="btn" id="toolsSync">
-                Sincronizar ranking desde perfiles
-              </button>
-              <button class="btn" id="toolsCleanDuels">
-                Limpiar duelos antiguos
-              </button>
-              <button class="btn danger" id="toolsPurgeBans">
-                Quitar baneos inactivos
-              </button>
+              <button class="btn" id="toolsExport">Exportar configuración (JSON)</button>
+              <button class="btn" id="toolsImport">Importar configuración (JSON)</button>
+              <input type="file" id="toolsImportFile" accept="application/json" class="hidden" />
+              <button class="btn" id="toolsExportPlayers">Exportar jugadores (CSV)</button>
+              <button class="btn" id="toolsSync">Sincronizar ranking desde perfiles</button>
+              <button class="btn" id="toolsCleanDuels">Limpiar duelos antiguos</button>
+              <button class="btn danger" id="toolsPurgeBans">Quitar baneos inactivos</button>
             </div>
             <textarea
               id="toolsLog"
@@ -1345,8 +1141,8 @@
               <span class="muted">Firebase Auth · correo/contraseña</span>
             </div>
             <p class="muted">
-              Necesitas tu contraseña actual para autorizar el cambio. La nueva
-              clave se aplica de inmediato en este proyecto.
+              Necesitas tu contraseña actual para autorizar el cambio. La nueva clave se aplica de
+              inmediato en este proyecto.
             </p>
             <div class="form-grid">
               <label
@@ -1372,9 +1168,7 @@
               /></label>
             </div>
             <div class="row wrap">
-              <button class="btn primary" id="passChange">
-                Cambiar contraseña
-              </button>
+              <button class="btn primary" id="passChange">Cambiar contraseña</button>
               <button class="btn ghost" id="passResetSelf">
                 Enviarme email de restablecimiento
               </button>
@@ -1386,8 +1180,7 @@
               <span class="muted">Solo superadmin</span>
             </div>
             <p class="muted">
-              Envía un correo de restablecimiento a otro administrador que haya
-              olvidado su clave.
+              Envía un correo de restablecimiento a otro administrador que haya olvidado su clave.
             </p>
             <div class="row">
               <input
@@ -1395,9 +1188,7 @@
                 type="email"
                 placeholder="correo@dominio.com"
                 class="grow"
-              /><button class="btn" id="resetSend">
-                Enviar restablecimiento
-              </button>
+              /><button class="btn" id="resetSend">Enviar restablecimiento</button>
             </div>
           </div>
         </section>
@@ -1421,15 +1212,9 @@
     <div id="rewardModal" class="modal hidden">
       <div class="modal-card reward-card">
         <h3 id="rewardModalTitle">Elegir recompensas</h3>
-        <p class="muted">
-          Toca para seleccionar. Puedes combinar varios objetos del catálogo.
-        </p>
+        <p class="muted">Toca para seleccionar. Puedes combinar varios objetos del catálogo.</p>
         <div class="row">
-          <input
-            id="rewardSearch"
-            class="grow"
-            placeholder="Buscar por nombre o ID…"
-          />
+          <input id="rewardSearch" class="grow" placeholder="Buscar por nombre o ID…" />
         </div>
         <div class="tabs" id="rewardTabs">
           <button class="btn small active" data-rw-tab="skins">🐤 Aves</button>

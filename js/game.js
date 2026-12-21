@@ -210,7 +210,8 @@ window.G = (function () {
   function dprCap() {
     // Calidad de render adaptada al dispositivo y al ajuste de gráficos:
     // menos píxeles = menos batería y menos cierres en móviles modestos.
-    const gfx = window.SAVE && SAVE.get && SAVE.get().set ? SAVE.get().set.gfx : 'high';
+    const s = window.SAVE && SAVE.get ? SAVE.get() : null;
+    const gfx = s && s.set ? s.set.gfx : 'high';
     let cap = gfx === 'low' ? 1 : gfx === 'medium' ? 1.5 : 2;
     const mem = navigator.deviceMemory || 4;
     const cores = navigator.hardwareConcurrency || 4;
@@ -252,7 +253,8 @@ window.G = (function () {
     qualityTick += rawDt;
     if (qualityTick < 2 || !window.FX || !FX.setBudget) return;
     qualityTick = 0;
-    const gfx = window.SAVE && SAVE.get && SAVE.get().set ? SAVE.get().set.gfx : 'high';
+    const s = window.SAVE && SAVE.get ? SAVE.get() : null;
+    const gfx = s && s.set ? s.set.gfx : 'high';
     const base = gfx === 'high' ? 420 : gfx === 'medium' ? 280 : 160;
     const b = fpsEma < 40 ? Math.round(base * 0.55) : fpsEma < 52 ? Math.round(base * 0.78) : base;
     FX.setBudget(b);

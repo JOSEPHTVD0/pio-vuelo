@@ -2419,15 +2419,28 @@ window.CLOUD = (function () {
     }
   }
 
-  // Catálogo editable desde el panel: solo precios y visibilidad de objetos
-  // que ya existen en el juego. Nunca se confía en el cliente para crear objetos.
+  // Catálogo editable desde el panel: precios/visibilidad de objetos que ya
+  // existen en el juego, más (para logros y misiones) activar/desactivar, y
+  // (para dificultades) los multiplicadores de velocidad/espacio/aparición.
+  // Nunca se confía en el cliente para crear objetos nuevos de la nada.
   async function fetchAdminCatalog() {
     if (!configured()) return {};
     try {
       await init();
       if (!state.ready || !db) return {};
       const out = {};
-      const types = ['skins', 'hats', 'effects', 'maps', 'tools', 'eggs', 'decor'];
+      const types = [
+        'skins',
+        'hats',
+        'effects',
+        'maps',
+        'tools',
+        'eggs',
+        'decor',
+        'achievements',
+        'missions',
+        'difficulties',
+      ];
       for (let i = 0; i < types.length; i++) {
         const type = types[i];
         const snap = await M.fsMod.getDocs(M.fsMod.collection(db, 'catalog', type, 'items'));
@@ -2435,17 +2448,109 @@ window.CLOUD = (function () {
           const v = d.data() || {};
           const id = String(v.id || d.id).slice(0, 64);
           out[type] = out[type] || {};
-          out[type][id] = {
-            id: id,
-            price: Math.max(0, Math.floor(Number(v.price) || 0)),
-            enabled: v.enabled !== false,
-          };
+          if (type === 'difficulties') {
+            // Multiplicadores de dificultad: sin precio ni activo/inactivo,
+            // solo el ajuste fino de velocidad/hueco/gravedad/aparición/monedas.
+            const clampMul = (n, def) => {
+              const x = Number(n);
+              return isFinite(x) && x > 0 ? Math.max(0.3, Math.min(3, x)) : def;
+            };
+            out[type][id] = {
+              id: id,
+              gapMul: v.gapMul != null ? clampMul(v.gapMul, 1) : undefined,
+              speedMul: v.speedMul != null ? clampMul(v.speedMul, 1) : undefined,
+              gravityMul: v.gravityMul != null ? clampMul(v.gravityMul, 1) : undefined,
+              spawnMul: v.spawnMul != null ? clampMul(v.spawnMul, 1) : undefined,
+              coinMul: v.coinMul != null ? clampMul(v.coinMul, 1) : undefined,
+            };
+          } else if (type === 'achievements' || type === 'missions') {
+            out[type][id] = { id: id, enabled: v.enabled !== false };
+          } else {
+            out[type][id] = {
+              id: id,
+              price: Math.max(0, Math.floor(Number(v.price) || 0)),
+              enabled: v.enabled !== false,
+            };
+          }
         });
       }
       return out;
     } catch (err) {
       warn('fetchAdminCatalog:', err);
       return {};
+    }
+  }
+
+  /* Cupones canjeables publicados desde el panel (colección `coupons`).
+     Transaccional para que dos canjeos a la vez no dejen pasar más usos de
+     los permitidos, y para que el mismo jugador no pueda canjear el mismo
+     código dos veces (se guarda un recibo en coupons/{code}/redemptions/{uid}). */
+  function normalizeCouponCode(code) {
+    return String(code || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9-]/g, '')
+      .slice(0, 24);
+  }
+  async function redeemCoupon(code) {
+    const key = normalizeCouponCode(code);
+    if (!key) return { ok: false, msg: 'Código no válido.' };
+    if (!configured()) return { ok: false, msg: 'Sin conexión con el servidor.' };
+    try {
+      await init();
+      if (!state.ready || !db || !state.uid)
+        return { ok: false, msg: 'Sin conexión con el servidor.' };
+      let result = { ok: false, msg: 'Código no válido.' };
+      await M.fsMod.runTransaction(db, async function (tx) {
+        const couponRef = M.fsMod.doc(db, 'coupons', key);
+        const redRef = M.fsMod.doc(db, 'coupons', key, 'redemptions', state.uid);
+        const [snap, redSnap] = await Promise.all([tx.get(couponRef), tx.get(redRef)]);
+        if (!snap.exists()) {
+          result = { ok: false, msg: 'Código no válido.' };
+          return;
+        }
+        const c = snap.data() || {};
+        const now = Date.now();
+        if (c.active === false) {
+          result = { ok: false, msg: 'Este código ya no está activo.' };
+          return;
+        }
+        if (c.expires && Number(c.expires) > 0 && Number(c.expires) < now) {
+          result = { ok: false, msg: 'Este código ya venció.' };
+          return;
+        }
+        const maxUses = Math.max(0, Math.floor(Number(c.maxUses) || 0));
+        const uses = Math.max(0, Math.floor(Number(c.uses) || 0));
+        if (maxUses > 0 && uses >= maxUses) {
+          result = { ok: false, msg: 'Este código ya se agotó.' };
+          return;
+        }
+        if (redSnap.exists()) {
+          result = { ok: false, msg: 'Ya canjeaste este código.' };
+          return;
+        }
+        const rewardsRaw = Array.isArray(c.rewards) ? c.rewards : [];
+        const rewards = rewardsRaw
+          .filter((r) => r && ['skin', 'hat', 'fx', 'tool'].indexOf(r.type) !== -1 && r.id)
+          .slice(0, 12)
+          .map((r) => ({
+            type: String(r.type),
+            id: String(r.id).slice(0, 64),
+            qty: clampInt(r.qty, 1, 20) || 1,
+          }));
+        tx.set(couponRef, { uses: uses + 1 }, { merge: true });
+        tx.set(redRef, { uid: state.uid, at: now });
+        result = {
+          ok: true,
+          coins: clampInt(c.coins, 0, 999999),
+          xp: clampInt(c.xp, 0, 999999),
+          rewards: rewards,
+        };
+      });
+      return result;
+    } catch (err) {
+      warn('redeemCoupon:', err);
+      return { ok: false, msg: 'No se pudo canjear. Intenta de nuevo.' };
     }
   }
 
@@ -2788,6 +2893,7 @@ window.CLOUD = (function () {
     fetchActiveEvents: fetchActiveEvents,
     fetchDailyChallenge: fetchDailyChallenge,
     fetchAdminCatalog: fetchAdminCatalog,
+    redeemCoupon: redeemCoupon,
     getMyBan: getMyBan,
     watchMyBan: watchMyBan,
   };

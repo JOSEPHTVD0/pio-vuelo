@@ -3059,6 +3059,27 @@ canvas#game {
 .profile-input:focus {
   border-color: #29b6f6;
 }
+.coupon-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+.coupon-input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  background: rgba(0, 0, 0, 0.3);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+  text-transform: uppercase;
+  outline: none;
+}
+.coupon-input:focus {
+  border-color: #29b6f6;
+}
 .profile-msg {
   font-size: 11px;
   min-height: 16px;

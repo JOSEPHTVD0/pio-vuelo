@@ -1206,6 +1206,44 @@ window.DAT = (function () {
       cheek: '#a5d6a7',
       nebula: true,
     },
+    /* ---- AMPLIACIÓN DE CATÁLOGO ---- */
+    {
+      id: 'tormenta',
+      name: 'Tormenta',
+      desc: 'Trae el rayo bajo el ala.',
+      price: 980,
+      body: '#37474f',
+      wing: '#1a2327',
+      belly: '#b0bec5',
+      beak: '#ffd54f',
+      cheek: '#78909c',
+      sparkle: true,
+    },
+    {
+      id: 'coral',
+      name: 'Coral',
+      desc: 'Pescada en un arrecife encantado.',
+      price: 420,
+      body: '#ff7a7a',
+      wing: '#ff5252',
+      belly: '#ffe0e0',
+      beak: '#ffab40',
+      cheek: '#ffb3b3',
+    },
+    {
+      id: 'obsidiana',
+      name: 'Obsidiana',
+      desc: 'Volcánica, pulida como cristal negro.',
+      price: 1450,
+      exclusive: false,
+      rarity: 'épica',
+      body: '#1b1b1f',
+      wing: '#0d0d10',
+      belly: '#4a4a52',
+      beak: '#ff6d00',
+      cheek: '#2e2e35',
+      shine: true,
+    },
   ];
 
   /* ---- RECOMPENSAS EXCLUSIVAS DEL PASE PRÉMIUM ----
@@ -2109,6 +2147,20 @@ window.DAT = (function () {
       price: 680,
       type: 'helmet',
     },
+    /* ---- AMPLIACIÓN DE CATÁLOGO ---- */
+    { id: 'hat-boina-roja', name: 'Boina Roja', price: 390, type: 'bonnet' },
+    {
+      id: 'hat-antenas-luz',
+      name: 'Antenas de Luz',
+      price: 560,
+      type: 'antenna',
+    },
+    {
+      id: 'hat-corona-coral',
+      name: 'Corona Coral',
+      price: 760,
+      type: 'crown',
+    },
   ];
   HATS.push(
     {
@@ -2497,6 +2549,21 @@ window.DAT = (function () {
       price: 880,
       color: '#b3e5fc',
       stars: true,
+    },
+    /* ---- AMPLIACIÓN DE CATÁLOGO ---- */
+    {
+      id: 'fx-magma',
+      name: 'Magma',
+      price: 860,
+      color: '#ff3d00',
+      stars: true,
+    },
+    {
+      id: 'fx-aurora2',
+      name: 'Aurora Verde',
+      price: 940,
+      color: '#00e5a0',
+      rainbow: true,
     },
   ];
   EFFECTS.push(
@@ -3554,6 +3621,26 @@ window.DAT = (function () {
       grid: false,
       pipe: '#7de3ff',
       pipeRim: '#3aa0d0',
+      accent: '#ffd54f',
+    },
+    /* ---- AMPLIACIÓN DE CATÁLOGO ---- */
+    {
+      id: 'arrecife',
+      name: 'Arrecife de Coral',
+      icon: '🐠',
+      price: 1720,
+      minScore: 80,
+      unlock: 'coins',
+      sky: ['#003c5c', '#0f8fa8'],
+      ground: '#024a63',
+      hill1: '#0a6a82',
+      hill2: '#128a9e',
+      cloud: '#7fd8e8',
+      stars: false,
+      bubbles: true,
+      grid: false,
+      pipe: '#ff8a5c',
+      pipeRim: '#e2603a',
       accent: '#ffd54f',
     },
   ];
@@ -5628,7 +5715,7 @@ window.DAT = (function () {
   // en el catálogo del juego; nunca inventa objetos nuevos.
   function applyAdminCatalog(overrides) {
     if (!overrides || typeof overrides !== 'object') return;
-    const lists = {
+    const priceLists = {
       skins: SKINS,
       hats: HATS,
       effects: EFFECTS,
@@ -5637,11 +5724,11 @@ window.DAT = (function () {
       eggs: EGGS,
       decor: DECOR,
     };
-    Object.keys(lists).forEach((type) => {
+    Object.keys(priceLists).forEach((type) => {
       const group = overrides[type];
       if (!group || typeof group !== 'object') return;
       Object.keys(group).forEach((id) => {
-        const it = lists[type].find((x) => x.id === id || x.key === id);
+        const it = priceLists[type].find((x) => x.id === id || x.key === id);
         if (!it) return;
         const o = group[id] || {};
         const p = Number(o.price);
@@ -5653,6 +5740,34 @@ window.DAT = (function () {
         else if (o.enabled === true) it.adminDisabled = false;
       });
     });
+    // Logros y misiones: el panel solo puede ocultarlos/mostrarlos (no tienen
+    // precio). Se guarda en adminDisabled, igual que el resto del catálogo.
+    const toggleLists = { achievements: ACH, missions: MISSIONS };
+    Object.keys(toggleLists).forEach((type) => {
+      const group = overrides[type];
+      if (!group || typeof group !== 'object') return;
+      Object.keys(group).forEach((id) => {
+        const it = toggleLists[type].find((x) => x.id === id);
+        if (!it) return;
+        const o = group[id] || {};
+        if (o.enabled === false) it.adminDisabled = true;
+        else if (o.enabled === true) it.adminDisabled = false;
+      });
+    });
+    // Dificultades: el panel ajusta directamente los multiplicadores de
+    // velocidad/hueco/gravedad/aparición/monedas de cada modo existente.
+    const diffGroup = overrides.difficulties;
+    if (diffGroup && typeof diffGroup === 'object') {
+      Object.keys(diffGroup).forEach((id) => {
+        const d = DIFFS.find((x) => x.id === id);
+        if (!d) return;
+        const o = diffGroup[id] || {};
+        ['gapMul', 'speedMul', 'gravityMul', 'spawnMul', 'coinMul'].forEach((k) => {
+          const v = Number(o[k]);
+          if (o[k] != null && isFinite(v) && v > 0) d[k] = Math.max(0.3, Math.min(3, v));
+        });
+      });
+    }
   }
 
   return {
