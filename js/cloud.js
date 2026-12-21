@@ -23,12 +23,15 @@ window.CLOUD = (function () {
 
   const CFG = window.PIO_FIREBASE || {};
   const CONF = CFG.config || {};
-  const OPT = Object.assign({
-    board: 'global',
-    presence: true,
-    runs: true,
-    heartbeatMs: 60000
-  }, CFG.options || {});
+  const OPT = Object.assign(
+    {
+      board: 'global',
+      presence: true,
+      runs: true,
+      heartbeatMs: 60000,
+    },
+    CFG.options || {},
+  );
 
   const QUEUE_KEY = 'piovuelo_cloud_queue';
   const QUEUE_MAX = 50;
@@ -36,59 +39,67 @@ window.CLOUD = (function () {
   const BOARD_CACHE_MAX = 25;
   const SIGNED_OUT_KEY = 'piovuelo_signed_out';
   const ACCOUNT_SCHEMA = 1;
-  const ACCOUNT_SAVE_MAX = 900000;   // bytes; el documento de Firestore admite 1 MB
+  const ACCOUNT_SAVE_MAX = 900000; // bytes; el documento de Firestore admite 1 MB
   const VALID_MODES = ['free', 'zen', 'boss', 'wind', 'challenge', 'duel', 'replay'];
 
   const state = {
-    status: 'off',       // off | connecting | online | error
+    status: 'off', // off | connecting | online | error
     ready: false,
     uid: null,
     name: '',
-    account: false,      // sesión con usuario/contraseña (no anónima)
+    account: false, // sesión con usuario/contraseña (no anónima)
     username: '',
-    hasAccount: false,   // existe accounts/{uid} en Firestore
-    pending: false,      // hay que elegir entre progreso local y de la nube
-    restoring: false,    // se está importando el progreso de la nube
+    hasAccount: false, // existe accounts/{uid} en Firestore
+    pending: false, // hay que elegir entre progreso local y de la nube
+    restoring: false, // se está importando el progreso de la nube
     error: null,
-    lastSync: 0
+    lastSync: 0,
   };
 
   let app = null;
   let auth = null;
   let db = null;
   let rtdb = null;
-  let functions = null;         // Cloud Functions (backend dedicado)
-  let M = null;                 // módulos del SDK
+  let functions = null; // Cloud Functions (backend dedicado)
+  let M = null; // módulos del SDK
   let initPromise = null;
   let boardUnsub = null;
   let duelUnsub = null;
-  let duelDisc = null;          // onDisconnect de la sala (marca caída por desconexión)
+  let duelDisc = null; // onDisconnect de la sala (marca caída por desconexión)
   let presenceTimer = null;
   let presenceRef = null;
   let presenceHooked = false;
   let saveTimer = null;
-  let pendingLogin = null;      // { username, cloudRaw, local, cloud }
+  let pendingLogin = null; // { username, cloudRaw, local, cloud }
 
   /* ------------------------------------------------------------------ */
   /* Utilidades                                                          */
   /* ------------------------------------------------------------------ */
 
   function configured() {
-    return CFG.enabled === true
-      && !!CONF.projectId && !!CONF.apiKey && !!CONF.appId
-      && !/REEMPLAZA|XXXX|TU_/i.test(CONF.projectId)
-      && !/REEMPLAZA|XXXX|TU_/i.test(CONF.apiKey)
-      && !/REEMPLAZA|XXXX|TU_/i.test(CONF.appId);
+    return (
+      CFG.enabled === true &&
+      !!CONF.projectId &&
+      !!CONF.apiKey &&
+      !!CONF.appId &&
+      !/REEMPLAZA|XXXX|TU_/i.test(CONF.projectId) &&
+      !/REEMPLAZA|XXXX|TU_/i.test(CONF.apiKey) &&
+      !/REEMPLAZA|XXXX|TU_/i.test(CONF.appId)
+    );
   }
 
   function emit(name, detail) {
     try {
       window.dispatchEvent(new CustomEvent('piovuelo:' + name, { detail: detail }));
-    } catch (e) { /* entorno sin CustomEvent */ }
+    } catch (e) {
+      /* entorno sin CustomEvent */
+    }
   }
 
   function warn() {
-    try { console.warn.apply(console, ['[Pío Vuelo · nube]'].concat([].slice.call(arguments))); } catch (e) { }
+    try {
+      console.warn.apply(console, ['[Pío Vuelo · nube]'].concat([].slice.call(arguments)));
+    } catch (e) {}
   }
 
   function clampInt(value, min, max) {
@@ -102,11 +113,11 @@ window.CLOUD = (function () {
   }
 
   function localSave() {
-    return (window.SAVE && typeof window.SAVE.get === 'function') ? window.SAVE.get() : null;
+    return window.SAVE && typeof window.SAVE.get === 'function' ? window.SAVE.get() : null;
   }
 
   function localProfile() {
-    return (window.SAVE && typeof window.SAVE.getProfile === 'function')
+    return window.SAVE && typeof window.SAVE.getProfile === 'function'
       ? window.SAVE.getProfile()
       : { id: '', name: 'Jugador', created: 0 };
   }
@@ -116,8 +127,12 @@ window.CLOUD = (function () {
   /* ------------------------------------------------------------------ */
 
   function canonicalUser(name) {
-    let s = String(name == null ? '' : name).replace(/\s+/g, ' ').trim();
-    try { s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); } catch (e) { }
+    let s = String(name == null ? '' : name)
+      .replace(/\s+/g, ' ')
+      .trim();
+    try {
+      s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    } catch (e) {}
     return s.toLowerCase().replace(/\s+/g, ' ').trim();
   }
 
@@ -126,11 +141,15 @@ window.CLOUD = (function () {
   // interno de la cuenta. La contraseña la guarda Firebase, nunca este código.
   function base64Url(text) {
     let bin = '';
-    try { bin = unescape(encodeURIComponent(text)); }
-    catch (e) { bin = text; }
+    try {
+      bin = unescape(encodeURIComponent(text));
+    } catch (e) {
+      bin = text;
+    }
     let out = '';
-    try { out = btoa(bin); }
-    catch (e) {
+    try {
+      out = btoa(bin);
+    } catch (e) {
       out = '';
       for (let i = 0; i < bin.length; i++) out += String.fromCharCode(bin.charCodeAt(i));
       out = btoa(out);
@@ -143,15 +162,23 @@ window.CLOUD = (function () {
   }
 
   function cleanUser(raw) {
-    const original = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
+    const original = String(raw == null ? '' : raw)
+      .replace(/\s+/g, ' ')
+      .trim();
     if (!original) return { ok: false, msg: 'Escribe tu usuario.' };
-    if (original.length < 2) return { ok: false, msg: 'El usuario debe tener al menos 2 caracteres.' };
-    if (original.length > 16) return { ok: false, msg: 'El usuario admite como máximo 16 caracteres.' };
-    const nm = (window.SAVE && typeof window.SAVE.cleanName === 'function')
-      ? window.SAVE.cleanName(original)
-      : original;
+    if (original.length < 2)
+      return { ok: false, msg: 'El usuario debe tener al menos 2 caracteres.' };
+    if (original.length > 16)
+      return { ok: false, msg: 'El usuario admite como máximo 16 caracteres.' };
+    const nm =
+      window.SAVE && typeof window.SAVE.cleanName === 'function'
+        ? window.SAVE.cleanName(original)
+        : original;
     if (!nm || nm !== original) {
-      return { ok: false, msg: 'Solo letras, números, espacios, punto, guion y guion bajo.' };
+      return {
+        ok: false,
+        msg: 'Solo letras, números, espacios, punto, guion y guion bajo.',
+      };
     }
     return { ok: true, name: nm, key: nameKey(nm) };
   }
@@ -162,16 +189,28 @@ window.CLOUD = (function () {
 
   function authMessage(err) {
     const code = String((err && err.code) || '');
-    if (code === 'auth/email-already-in-use' || code === 'auth/credential-already-in-use' || code === 'auth/account-exists-with-different-credential') {
+    if (
+      code === 'auth/email-already-in-use' ||
+      code === 'auth/credential-already-in-use' ||
+      code === 'auth/account-exists-with-different-credential'
+    ) {
       return 'Ese usuario ya existe. Elige otro nombre o inicia sesión.';
     }
-    if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found' || code === 'auth/invalid-login-credentials') {
+    if (
+      code === 'auth/invalid-credential' ||
+      code === 'auth/wrong-password' ||
+      code === 'auth/user-not-found' ||
+      code === 'auth/invalid-login-credentials'
+    ) {
       return 'Usuario o contraseña incorrectos.';
     }
     if (code === 'auth/weak-password') return 'La contraseña debe tener al menos 6 caracteres.';
-    if (code === 'auth/too-many-requests') return 'Demasiados intentos. Espera un momento y vuelve a probar.';
-    if (code === 'auth/network-request-failed') return 'Sin conexión. Revisa tu red e inténtalo de nuevo.';
-    if (code === 'auth/operation-not-allowed') return 'El acceso con usuario y contraseña no está activado en el servidor.';
+    if (code === 'auth/too-many-requests')
+      return 'Demasiados intentos. Espera un momento y vuelve a probar.';
+    if (code === 'auth/network-request-failed')
+      return 'Sin conexión. Revisa tu red e inténtalo de nuevo.';
+    if (code === 'auth/operation-not-allowed')
+      return 'El acceso con usuario y contraseña no está activado en el servidor.';
     if (code === 'auth/requires-recent-login') return 'Por seguridad, vuelve a iniciar sesión.';
     if (code === 'auth/user-disabled') return 'Esta cuenta está desactivada.';
     return 'No se pudo completar la operación' + (code ? ' (' + code + ')' : '') + '.';
@@ -180,8 +219,10 @@ window.CLOUD = (function () {
   function safeParse(raw) {
     try {
       const obj = JSON.parse(String(raw || ''));
-      return (obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj : null;
-    } catch (e) { return null; }
+      return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : null;
+    } catch (e) {
+      return null;
+    }
   }
 
   function totalXpOf(save) {
@@ -193,18 +234,20 @@ window.CLOUD = (function () {
   }
 
   function saveStats(save) {
-    return (save && save.stats && typeof save.stats === 'object') ? save.stats : {};
+    return save && save.stats && typeof save.stats === 'object' ? save.stats : {};
   }
 
   function isFreshSave(save) {
     if (!save) return true;
     const st = saveStats(save);
-    return !(Number(st.flights) > 0)
-      && !(Number(st.best) > 0)
-      && !(Number(save.level) > 1)
-      && !(Number(save.xp) > 0)
-      && !(Number(save.coinsEarned) > 0)
-      && !(Number(save.parts) > 0);
+    return (
+      !(Number(st.flights) > 0) &&
+      !(Number(st.best) > 0) &&
+      !(Number(save.level) > 1) &&
+      !(Number(save.xp) > 0) &&
+      !(Number(save.coinsEarned) > 0) &&
+      !(Number(save.parts) > 0)
+    );
   }
 
   function summarizeSave(save) {
@@ -216,7 +259,7 @@ window.CLOUD = (function () {
       xp: totalXpOf(s),
       coins: Math.max(0, Math.floor(Number(s.coins) || 0)),
       best: Math.max(0, Math.floor(Number(st.best) || 0)),
-      flights: Math.max(0, Math.floor(Number(st.flights) || 0))
+      flights: Math.max(0, Math.floor(Number(st.flights) || 0)),
     };
   }
 
@@ -238,16 +281,19 @@ window.CLOUD = (function () {
       Math.max(0, Math.floor(Number(st.flights) || 0)),
       totalXpOf(s),
       Math.max(0, Math.floor(Number(st.best) || 0)),
-      Math.max(0, Math.floor(Number(st.coinsGot) || 0)) + Math.max(0, Math.floor(Number(st.spent) || 0)),
+      Math.max(0, Math.floor(Number(st.coinsGot) || 0)) +
+        Math.max(0, Math.floor(Number(st.spent) || 0)),
       Math.max(0, Math.floor(Number(st.pipes) || 0)),
-      Math.max(0, Math.floor(Number(st.dist) || 0))
+      Math.max(0, Math.floor(Number(st.dist) || 0)),
     ];
   }
 
   function byteLength(text) {
     const s = String(text || '');
     if (typeof TextEncoder !== 'undefined') {
-      try { return new TextEncoder().encode(s).length; } catch (e) { }
+      try {
+        return new TextEncoder().encode(s).length;
+      } catch (e) {}
     }
     return s.length * 2;
   }
@@ -259,7 +305,13 @@ window.CLOUD = (function () {
     let raw = JSON.stringify(copy);
     if (byteLength(raw) <= ACCOUNT_SAVE_MAX) return raw;
     if (copy.replay) {
-      copy.replay = { score: copy.replay.score, seed: copy.replay.seed, date: copy.replay.date, map: copy.replay.map, taps: [] };
+      copy.replay = {
+        score: copy.replay.score,
+        seed: copy.replay.seed,
+        date: copy.replay.date,
+        map: copy.replay.map,
+        taps: [],
+      };
       raw = JSON.stringify(copy);
       if (byteLength(raw) <= ACCOUNT_SAVE_MAX) return raw;
     }
@@ -277,16 +329,22 @@ window.CLOUD = (function () {
     if (local && JSON.stringify(local) === cloudRaw) return false;
     state.restoring = true;
     try {
-      const r = (window.SAVE && typeof window.SAVE.importData === 'function')
-        ? window.SAVE.importData(cloudRaw)
-        : { ok: false };
-      if (!r || !r.ok) { state.restoring = false; return false; }
+      const r =
+        window.SAVE && typeof window.SAVE.importData === 'function'
+          ? window.SAVE.importData(cloudRaw)
+          : { ok: false };
+      if (!r || !r.ok) {
+        state.restoring = false;
+        return false;
+      }
       if (state.username && window.SAVE && typeof window.SAVE.setProfileName === 'function') {
         window.SAVE.setProfileName(state.username);
       }
       setTimeout(function () {
-        try { if (typeof location !== 'undefined' && typeof location.reload === 'function') location.reload(); }
-        catch (e) { }
+        try {
+          if (typeof location !== 'undefined' && typeof location.reload === 'function')
+            location.reload();
+        } catch (e) {}
       }, 60);
       return true;
     } catch (err) {
@@ -299,7 +357,7 @@ window.CLOUD = (function () {
   async function readAccount() {
     if (!db || !state.uid) return null;
     const snap = await M.fsMod.getDoc(M.fsMod.doc(db, 'accounts', state.uid));
-    return snap.exists() ? (snap.data() || null) : null;
+    return snap.exists() ? snap.data() || null : null;
   }
 
   async function writeAccount(username) {
@@ -312,20 +370,26 @@ window.CLOUD = (function () {
       return false;
     }
     const st = saveStats(save);
-    const name = String(username || state.username || (save.profile && save.profile.name) || 'Jugador').slice(0, 16);
+    const name = String(
+      username || state.username || (save.profile && save.profile.name) || 'Jugador',
+    ).slice(0, 16);
     try {
-      await M.fsMod.setDoc(M.fsMod.doc(db, 'accounts', state.uid), {
-        uid: state.uid,
-        username: name,
-        nameKey: nameKey(name),
-        save: raw,
-        saveLevel: Math.max(1, Math.min(999, Math.floor(Number(save.level) || 1))),
-        saveBest: Math.max(0, Math.min(10000000, Math.floor(Number(st.best) || 0))),
-        saveFlights: Math.max(0, Math.min(100000000, Math.floor(Number(st.flights) || 0))),
-        saveAt: Date.now(),
-        updatedAt: M.fsMod.serverTimestamp(),
-        schema: ACCOUNT_SCHEMA
-      }, { merge: true });
+      await M.fsMod.setDoc(
+        M.fsMod.doc(db, 'accounts', state.uid),
+        {
+          uid: state.uid,
+          username: name,
+          nameKey: nameKey(name),
+          save: raw,
+          saveLevel: Math.max(1, Math.min(999, Math.floor(Number(save.level) || 1))),
+          saveBest: Math.max(0, Math.min(10000000, Math.floor(Number(st.best) || 0))),
+          saveFlights: Math.max(0, Math.min(100000000, Math.floor(Number(st.flights) || 0))),
+          saveAt: Date.now(),
+          updatedAt: M.fsMod.serverTimestamp(),
+          schema: ACCOUNT_SCHEMA,
+        },
+        { merge: true },
+      );
       state.hasAccount = true;
       state.lastSync = Date.now();
       return true;
@@ -337,6 +401,7 @@ window.CLOUD = (function () {
 
   async function uploadSave() {
     if (!state.account || state.pending || state.restoring) return false;
+    if (!featureEnabled('cloudSave')) return false;
     return writeAccount(state.username);
   }
 
@@ -346,9 +411,9 @@ window.CLOUD = (function () {
   function entitledMaps() {
     const save = localSave();
     const out = { day: true };
-    const owned = (save && Array.isArray(save.mapsOwned)) ? save.mapsOwned : [];
+    const owned = save && Array.isArray(save.mapsOwned) ? save.mapsOwned : [];
     owned.forEach(function (e) {
-      const id = (typeof e === 'string') ? e : (e && e.id);
+      const id = typeof e === 'string' ? e : e && e.id;
       if (id && /^[a-z0-9_-]{1,32}$/i.test(id)) out[id] = true;
     });
     return out;
@@ -357,9 +422,9 @@ window.CLOUD = (function () {
   function ownsLocalMap(id) {
     if (!id || id === 'day') return true;
     const save = localSave();
-    const owned = (save && Array.isArray(save.mapsOwned)) ? save.mapsOwned : [];
+    const owned = save && Array.isArray(save.mapsOwned) ? save.mapsOwned : [];
     return owned.some(function (e) {
-      const v = (typeof e === 'string') ? e : (e && e.id);
+      const v = typeof e === 'string' ? e : e && e.id;
       return v === id;
     });
   }
@@ -369,7 +434,7 @@ window.CLOUD = (function () {
     try {
       await M.rtdbMod.set(M.rtdbMod.ref(rtdb, 'entitlements/' + state.uid), {
         maps: entitledMaps(),
-        updatedAt: Date.now()
+        updatedAt: Date.now(),
       });
       return true;
     } catch (err) {
@@ -409,20 +474,24 @@ window.CLOUD = (function () {
       error: state.error,
       lastSync: state.lastSync,
       configured: configured(),
-      online: (typeof navigator === 'undefined' || navigator.onLine !== false),
-      board: OPT.board || 'global'
+      online: typeof navigator === 'undefined' || navigator.onLine !== false,
+      board: OPT.board || 'global',
     };
   }
 
   function signedOutFlag() {
-    try { return localStorage.getItem(SIGNED_OUT_KEY) === '1'; } catch (e) { return false; }
+    try {
+      return localStorage.getItem(SIGNED_OUT_KEY) === '1';
+    } catch (e) {
+      return false;
+    }
   }
 
   function setSignedOutFlag(on) {
     try {
       if (on) localStorage.setItem(SIGNED_OUT_KEY, '1');
       else localStorage.removeItem(SIGNED_OUT_KEY);
-    } catch (e) { }
+    } catch (e) {}
   }
 
   /* Limpia una fila antes de pintarla o guardarla en la caché local. */
@@ -431,22 +500,31 @@ window.CLOUD = (function () {
     const best = clampInt(v.best, 0, 10000000);
     if (best <= 0) return null;
     return {
-      uid: String((v.uid || id || '')).slice(0, 128),
-      name: String(v.name == null ? 'Jugador' : v.name).replace(/[<>]/g, '').trim().slice(0, 16) || 'Jugador',
+      uid: String(v.uid || id || '').slice(0, 128),
+      name:
+        String(v.name == null ? 'Jugador' : v.name)
+          .replace(/[<>]/g, '')
+          .trim()
+          .slice(0, 16) || 'Jugador',
       best: best,
       last: clampInt(v.last, 0, 10000000),
       games: clampInt(v.games, 0, 100000000),
       level: clampInt(v.level, 1, 999),
-      updatedAt: (typeof v.updatedAt === 'number' && isFinite(v.updatedAt)) ? v.updatedAt : 0,
-      me: !!v.me
+      updatedAt: typeof v.updatedAt === 'number' && isFinite(v.updatedAt) ? v.updatedAt : 0,
+      me: !!v.me,
     };
   }
 
   function cleanRows(rows) {
     if (!Array.isArray(rows)) return [];
-    return rows.map(function (r) { return cleanRow(r, r && r.uid); })
+    return rows
+      .map(function (r) {
+        return cleanRow(r, r && r.uid);
+      })
       .filter(Boolean)
-      .sort(function (a, b) { return b.best - a.best || b.last - a.last || a.name.localeCompare(b.name); })
+      .sort(function (a, b) {
+        return b.best - a.best || b.last - a.last || a.name.localeCompare(b.name);
+      })
       .slice(0, BOARD_CACHE_MAX);
   }
 
@@ -456,12 +534,17 @@ window.CLOUD = (function () {
 
   function cacheBoard(board, rows) {
     try {
-      localStorage.setItem(BOARD_CACHE_KEY, JSON.stringify({
-        board: String(board || OPT.board || 'global'),
-        at: Date.now(),
-        rows: cleanRows(rows)
-      }));
-    } catch (e) { /* espacio lleno o modo privado */ }
+      localStorage.setItem(
+        BOARD_CACHE_KEY,
+        JSON.stringify({
+          board: String(board || OPT.board || 'global'),
+          at: Date.now(),
+          rows: cleanRows(rows),
+        }),
+      );
+    } catch (e) {
+      /* espacio lleno o modo privado */
+    }
   }
 
   function cachedLeaderboard(boardId) {
@@ -470,17 +553,23 @@ window.CLOUD = (function () {
       const obj = JSON.parse(localStorage.getItem(BOARD_CACHE_KEY) || 'null');
       if (!obj || obj.board !== board || !Array.isArray(obj.rows)) return [];
       return cleanRows(obj.rows).map(function (r) {
-        return Object.assign({}, r, { me: !!(state.uid && r.uid === state.uid) });
+        return Object.assign({}, r, {
+          me: !!(state.uid && r.uid === state.uid),
+        });
       });
-    } catch (e) { return []; }
+    } catch (e) {
+      return [];
+    }
   }
 
   function cachedLeaderboardAt(boardId) {
     const board = boardId || OPT.board || 'global';
     try {
       const obj = JSON.parse(localStorage.getItem(BOARD_CACHE_KEY) || 'null');
-      return (obj && obj.board === board && typeof obj.at === 'number') ? obj.at : 0;
-    } catch (e) { return 0; }
+      return obj && obj.board === board && typeof obj.at === 'number' ? obj.at : 0;
+    } catch (e) {
+      return 0;
+    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -491,12 +580,16 @@ window.CLOUD = (function () {
     try {
       const raw = localStorage.getItem(QUEUE_KEY);
       const list = raw ? JSON.parse(raw) : [];
-      return Array.isArray(list) ? list.filter(r => r && typeof r.score === 'number') : [];
-    } catch (e) { return []; }
+      return Array.isArray(list) ? list.filter((r) => r && typeof r.score === 'number') : [];
+    } catch (e) {
+      return [];
+    }
   }
 
   function writeQueue(list) {
-    try { localStorage.setItem(QUEUE_KEY, JSON.stringify(list.slice(-QUEUE_MAX))); } catch (e) { }
+    try {
+      localStorage.setItem(QUEUE_KEY, JSON.stringify(list.slice(-QUEUE_MAX)));
+    } catch (e) {}
   }
 
   function enqueue(run) {
@@ -528,13 +621,17 @@ window.CLOUD = (function () {
         import(base + 'firebase-auth.js'),
         import(base + 'firebase-firestore.js'),
         import(base + 'firebase-database.js'),
-        import(base + 'firebase-functions.js')
+        import(base + 'firebase-functions.js'),
       ]);
 
       /* Reutiliza la app si un reintento ocurre tras un fallo parcial. */
       if (!app) {
         let existing = [];
-        try { existing = appMod.getApps ? appMod.getApps() : []; } catch (e) { existing = []; }
+        try {
+          existing = appMod.getApps ? appMod.getApps() : [];
+        } catch (e) {
+          existing = [];
+        }
         app = existing.length ? appMod.getApp() : appMod.initializeApp(CONF);
       }
       auth = authMod.getAuth(app);
@@ -543,25 +640,32 @@ window.CLOUD = (function () {
          el emulador aún no está conectado, la petición se iría a producción
          con la apiKey de demo y la sesión se perdería. */
       if (CFG.emulators && CFG.emulators.auth) {
-        try { authMod.connectAuthEmulator(auth, CFG.emulators.auth, { disableWarnings: true }); }
-        catch (e) { warn('emulador auth:', e); }
+        try {
+          authMod.connectAuthEmulator(auth, CFG.emulators.auth, {
+            disableWarnings: true,
+          });
+        } catch (e) {
+          warn('emulador auth:', e);
+        }
       }
       try {
         await authMod.setPersistence(auth, authMod.browserLocalPersistence);
-      } catch (e) { /* algunos navegadores privados lo bloquean */ }
+      } catch (e) {
+        /* algunos navegadores privados lo bloquean */
+      }
 
       /* Espera a que Firebase restaure la sesión guardada antes de decidir.
          Sin esto, una recarga puede crear un invitado nuevo o no encontrar la
          cuenta, y el progreso de la nube se sobrescribe con uno vacío. */
       try {
         if (typeof authMod.authStateReady === 'function') await authMod.authStateReady(auth);
-      } catch (e) { }
+      } catch (e) {}
 
       try {
         db = fsMod.initializeFirestore(app, {
           localCache: fsMod.persistentLocalCache({
-            tabManager: fsMod.persistentMultipleTabManager()
-          })
+            tabManager: fsMod.persistentMultipleTabManager(),
+          }),
         });
       } catch (e) {
         db = fsMod.getFirestore(app);
@@ -574,7 +678,7 @@ window.CLOUD = (function () {
         authMod: authMod,
         fsMod: fsMod,
         rtdbMod: rtdbMod,
-        functionsMod: functionsMod
+        functionsMod: functionsMod,
       };
 
       /* Solo para pruebas locales: permite apuntar a los emuladores sin
@@ -585,19 +689,25 @@ window.CLOUD = (function () {
             const hp = String(CFG.emulators.firestore).split(':');
             fsMod.connectFirestoreEmulator(db, hp[0], Number(hp[1] || 8080));
           }
-        } catch (e) { warn('emulador firestore:', e); }
+        } catch (e) {
+          warn('emulador firestore:', e);
+        }
         try {
           if (CFG.emulators.database) {
             const hp = String(CFG.emulators.database).split(':');
             rtdbMod.connectDatabaseEmulator(rtdb, hp[0], Number(hp[1] || 9000));
           }
-        } catch (e) { warn('emulador database:', e); }
+        } catch (e) {
+          warn('emulador database:', e);
+        }
         try {
           if (CFG.emulators.functions) {
             const hp = String(CFG.emulators.functions).split(':');
             functionsMod.connectFunctionsEmulator(functions, hp[0], Number(hp[1] || 5001));
           }
-        } catch (e) { warn('emulador functions:', e); }
+        } catch (e) {
+          warn('emulador functions:', e);
+        }
       }
 
       /* Con la sesión cerrada a propósito no se crea un invitado anónimo:
@@ -660,12 +770,11 @@ window.CLOUD = (function () {
       // una cuenta, y la sección para cambiarlo se retiró del perfil.
       if (OPT.presence) startPresence();
       return status();
-
     })().catch(function (err) {
       state.status = 'error';
       state.ready = false;
       state.error = String((err && err.message) || err);
-      initPromise = null;              // permite reintentar cuando vuelva la red
+      initPromise = null; // permite reintentar cuando vuelva la red
       warn('No se pudo inicializar Firebase:', err);
       emit('clouderror', status());
       return status();
@@ -714,10 +823,10 @@ window.CLOUD = (function () {
         skin: String(s.skin || ''),
         hat: String(s.hat || ''),
         fx: String(s.fx || ''),
-        map: String(s.map || '')
+        map: String(s.map || ''),
       },
       schema: 1,
-      app: '3.1'
+      app: '3.1',
     };
   }
 
@@ -736,7 +845,9 @@ window.CLOUD = (function () {
     const payload = profilePayload();
     if (!payload) return false;
     try {
-      await M.fsMod.setDoc(M.fsMod.doc(db, 'players', state.uid), payload, { merge: true });
+      await M.fsMod.setDoc(M.fsMod.doc(db, 'players', state.uid), payload, {
+        merge: true,
+      });
       state.lastSync = Date.now();
       return true;
     } catch (err) {
@@ -751,12 +862,22 @@ window.CLOUD = (function () {
 
   function nameKey(name) {
     if (window.SAVE && typeof window.SAVE.nameKey === 'function') return window.SAVE.nameKey(name);
-    const nm = String(name == null ? '' : name).replace(/\s+/g, ' ').trim();
+    const nm = String(name == null ? '' : name)
+      .replace(/\s+/g, ' ')
+      .trim();
     if (!nm) return '';
     let key = nm;
-    try { key = nm.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); } catch (e) { key = nm; }
+    try {
+      key = nm.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    } catch (e) {
+      key = nm;
+    }
     key = key.toLowerCase().replace(/\s+/g, ' ').trim();
-    try { return 'n_' + encodeURIComponent(key); } catch (e) { return ''; }
+    try {
+      return 'n_' + encodeURIComponent(key);
+    } catch (e) {
+      return '';
+    }
   }
 
   /* Consulta si un nombre está libre. No reserva nada. */
@@ -771,12 +892,24 @@ window.CLOUD = (function () {
       if (!snap.exists()) return { ok: true, available: true, key: key };
       const d = snap.data() || {};
       if (d.uid && d.uid !== state.uid) {
-        return { ok: false, available: false, taken: true, owner: String(d.name || ''), key: key };
+        return {
+          ok: false,
+          available: false,
+          taken: true,
+          owner: String(d.name || ''),
+          key: key,
+        };
       }
       return { ok: true, available: true, mine: true, key: key };
     } catch (err) {
       warn('checkName:', err);
-      return { ok: true, available: true, offline: true, error: String((err && err.message) || err), key: key };
+      return {
+        ok: true,
+        available: true,
+        offline: true,
+        error: String((err && err.message) || err),
+        key: key,
+      };
     }
   }
 
@@ -797,7 +930,7 @@ window.CLOUD = (function () {
 
       await M.fsMod.runTransaction(db, async function (tx) {
         const newRef = M.fsMod.doc(db, 'names', key);
-        const oldRef = (oldKey && oldKey !== key) ? M.fsMod.doc(db, 'names', oldKey) : null;
+        const oldRef = oldKey && oldKey !== key ? M.fsMod.doc(db, 'names', oldKey) : null;
         const newSnap = await tx.get(newRef);
         const oldSnap = oldRef ? await tx.get(oldRef) : null;
 
@@ -808,20 +941,30 @@ window.CLOUD = (function () {
             owner = String(d.name || '');
             return;
           }
-          if (oldSnap && oldSnap.exists() && (oldSnap.data() || {}).uid === state.uid) tx.delete(oldRef);
-          tx.set(newRef, {
-            key: key, name: name, uid: state.uid,
-            createdAt: d.createdAt || M.fsMod.serverTimestamp(),
-            updatedAt: M.fsMod.serverTimestamp()
-          }, { merge: true });
+          if (oldSnap && oldSnap.exists() && (oldSnap.data() || {}).uid === state.uid)
+            tx.delete(oldRef);
+          tx.set(
+            newRef,
+            {
+              key: key,
+              name: name,
+              uid: state.uid,
+              createdAt: d.createdAt || M.fsMod.serverTimestamp(),
+              updatedAt: M.fsMod.serverTimestamp(),
+            },
+            { merge: true },
+          );
           return;
         }
 
-        if (oldSnap && oldSnap.exists() && (oldSnap.data() || {}).uid === state.uid) tx.delete(oldRef);
+        if (oldSnap && oldSnap.exists() && (oldSnap.data() || {}).uid === state.uid)
+          tx.delete(oldRef);
         tx.set(newRef, {
-          key: key, name: name, uid: state.uid,
+          key: key,
+          name: name,
+          uid: state.uid,
           createdAt: M.fsMod.serverTimestamp(),
-          updatedAt: M.fsMod.serverTimestamp()
+          updatedAt: M.fsMod.serverTimestamp(),
         });
       });
 
@@ -831,7 +974,12 @@ window.CLOUD = (function () {
       // Sin red no se puede verificar: se permite el guardado local y la UI
       // avisa de que la unicidad global se comprobará al reconectar.
       warn('claimName:', err);
-      return { ok: true, offline: true, error: String((err && err.message) || err), key: key };
+      return {
+        ok: true,
+        offline: true,
+        error: String((err && err.message) || err),
+        key: key,
+      };
     }
   }
 
@@ -846,8 +994,11 @@ window.CLOUD = (function () {
   /* Decide qué hacer al arrancar con una cuenta ya recordada por el SDK. */
   async function bootAccount() {
     let acc = null;
-    try { acc = await readAccount(); }
-    catch (err) { warn('bootAccount:', err); }
+    try {
+      acc = await readAccount();
+    } catch (err) {
+      warn('bootAccount:', err);
+    }
 
     if (!acc) {
       // Cuenta autenticada sin copia en la nube (por ejemplo, creada antes de
@@ -858,8 +1009,8 @@ window.CLOUD = (function () {
     }
 
     state.hasAccount = true;
-    state.username = String(acc.username || (localProfile().name || 'Jugador')).slice(0, 16);
-    const cloudRaw = (typeof acc.save === 'string' && acc.save) ? acc.save : '';
+    state.username = String(acc.username || localProfile().name || 'Jugador').slice(0, 16);
+    const cloudRaw = typeof acc.save === 'string' && acc.save ? acc.save : '';
     const cloudSave = safeParse(cloudRaw);
     const local = localSave();
 
@@ -878,7 +1029,12 @@ window.CLOUD = (function () {
       return { stop: false };
     }
 
-    const sameDevice = !!(local.profile && cloudSave.profile && local.profile.id && local.profile.id === cloudSave.profile.id);
+    const sameDevice = !!(
+      local.profile &&
+      cloudSave.profile &&
+      local.profile.id &&
+      local.profile.id === cloudSave.profile.id
+    );
     if (sameDevice) {
       // Mismo jugador: el progreso más avanzado manda sin molestar.
       if (compareSaves(local, cloudSave) < 0) {
@@ -894,14 +1050,14 @@ window.CLOUD = (function () {
       cloudRaw: cloudRaw,
       local: summarizeSave(local),
       cloud: summarizeSave(cloudSave),
-      reason: 'boot'
+      reason: 'boot',
     };
     state.pending = true;
     emit('accountchoice', {
       reason: 'boot',
       username: state.username,
       local: pendingLogin.local,
-      cloud: pendingLogin.cloud
+      cloud: pendingLogin.cloud,
     });
     return { stop: true };
   }
@@ -936,14 +1092,29 @@ window.CLOUD = (function () {
     await init();
     const u = cleanUser(rawName);
     if (!u.ok) return u;
-    if (!passwordOk(password)) return { ok: false, msg: 'La contraseña debe tener entre 6 y 128 caracteres.' };
-    if (!M || !auth || !db) return { ok: false, msg: 'Sin conexión con la nube. Revisa tu red e inténtalo de nuevo.' };
-    if (state.account) return { ok: false, msg: 'Ya hay una sesión iniciada. Cierra sesión para crear otra cuenta.' };
+    if (!passwordOk(password))
+      return {
+        ok: false,
+        msg: 'La contraseña debe tener entre 6 y 128 caracteres.',
+      };
+    if (!M || !auth || !db)
+      return {
+        ok: false,
+        msg: 'Sin conexión con la nube. Revisa tu red e inténtalo de nuevo.',
+      };
+    if (state.account)
+      return {
+        ok: false,
+        msg: 'Ya hay una sesión iniciada. Cierra sesión para crear otra cuenta.',
+      };
 
     setSignedOutFlag(false);
     if (!auth.currentUser) {
-      try { await M.authMod.signInAnonymously(auth); }
-      catch (err) { return { ok: false, msg: authMessage(err) }; }
+      try {
+        await M.authMod.signInAnonymously(auth);
+      } catch (err) {
+        return { ok: false, msg: authMessage(err) };
+      }
     }
     state.uid = auth.currentUser.uid;
     state.ready = true;
@@ -952,8 +1123,16 @@ window.CLOUD = (function () {
     // Comprueba el nombre antes de crear la cuenta: si ya está ocupado no se
     // deja una cuenta huérfana con un correo interno ya gastado.
     const chk = await checkName(u.name);
-    if (chk && chk.taken) return { ok: false, msg: 'Ese nombre ya lo usa otro jugador. Elige otro.' };
-    if (chk && chk.offline) return { ok: false, msg: 'Sin conexión: no se pudo comprobar si el nombre está libre.' };
+    if (chk && chk.taken)
+      return {
+        ok: false,
+        msg: 'Ese nombre ya lo usa otro jugador. Elige otro.',
+      };
+    if (chk && chk.offline)
+      return {
+        ok: false,
+        msg: 'Sin conexión: no se pudo comprobar si el nombre está libre.',
+      };
 
     const email = emailFor(u.name);
     const cred = M.authMod.EmailAuthProvider.credential(email, password);
@@ -964,7 +1143,11 @@ window.CLOUD = (function () {
         await M.authMod.createUserWithEmailAndPassword(auth, email, password);
       }
     } catch (err) {
-      return { ok: false, msg: authMessage(err), code: String((err && err.code) || '') };
+      return {
+        ok: false,
+        msg: authMessage(err),
+        code: String((err && err.code) || ''),
+      };
     }
 
     state.uid = auth.currentUser.uid;
@@ -975,7 +1158,8 @@ window.CLOUD = (function () {
     state.username = u.name;
 
     const claim = await claimName(u.name);
-    if (window.SAVE && typeof window.SAVE.setProfileName === 'function') window.SAVE.setProfileName(u.name);
+    if (window.SAVE && typeof window.SAVE.setProfileName === 'function')
+      window.SAVE.setProfileName(u.name);
     state.name = u.name;
     await writeAccount(u.name);
     await syncProfile();
@@ -999,16 +1183,27 @@ window.CLOUD = (function () {
     await init();
     const u = cleanUser(rawName);
     if (!u.ok) return u;
-    if (!passwordOk(password)) return { ok: false, msg: 'Escribe tu contraseña (mínimo 6 caracteres).' };
-    if (!M || !auth || !db) return { ok: false, msg: 'Sin conexión con la nube. Revisa tu red e inténtalo de nuevo.' };
+    if (!passwordOk(password))
+      return { ok: false, msg: 'Escribe tu contraseña (mínimo 6 caracteres).' };
+    if (!M || !auth || !db)
+      return {
+        ok: false,
+        msg: 'Sin conexión con la nube. Revisa tu red e inténtalo de nuevo.',
+      };
 
     setSignedOutFlag(false);
-    if (auth.currentUser && !auth.currentUser.isAnonymous && auth.currentUser.email === emailFor(u.name)) {
+    if (
+      auth.currentUser &&
+      !auth.currentUser.isAnonymous &&
+      auth.currentUser.email === emailFor(u.name)
+    ) {
       return { ok: true, username: state.username || u.name, already: true };
     }
 
     if (auth.currentUser) {
-      try { await M.authMod.signOut(auth); } catch (e) { }
+      try {
+        await M.authMod.signOut(auth);
+      } catch (e) {}
     }
     state.ready = false;
     state.status = 'connecting';
@@ -1025,8 +1220,15 @@ window.CLOUD = (function () {
         state.account = false;
         state.ready = !!state.uid;
         state.status = state.uid ? 'online' : 'off';
-      } catch (e2) { state.ready = false; state.status = 'off'; }
-      return { ok: false, msg: authMessage(err), code: String((err && err.code) || '') };
+      } catch (e2) {
+        state.ready = false;
+        state.status = 'off';
+      }
+      return {
+        ok: false,
+        msg: authMessage(err),
+        code: String((err && err.code) || ''),
+      };
     }
 
     state.uid = auth.currentUser.uid;
@@ -1036,22 +1238,35 @@ window.CLOUD = (function () {
     state.error = null;
 
     let acc = null;
-    try { acc = await readAccount(); } catch (err) { warn('login/readAccount:', err); }
+    try {
+      acc = await readAccount();
+    } catch (err) {
+      warn('login/readAccount:', err);
+    }
     const username = String((acc && acc.username) || u.name).slice(0, 16);
     state.username = username;
     state.hasAccount = !!acc;
 
-    const cloudRaw = (acc && typeof acc.save === 'string' && acc.save) ? acc.save : '';
+    const cloudRaw = acc && typeof acc.save === 'string' && acc.save ? acc.save : '';
     const cloudSave = safeParse(cloudRaw);
     const local = localSave();
 
     if (!cloudSave) {
       const done = await finishLogin(username);
-      return { ok: true, username: username, needsChoice: false, warning: done.warning };
+      return {
+        ok: true,
+        username: username,
+        needsChoice: false,
+        warning: done.warning,
+      };
     }
 
     const localJson = (function () {
-      try { return localStorage.getItem('piovuelo_v1') || ''; } catch (e) { return ''; }
+      try {
+        return localStorage.getItem('piovuelo_v1') || '';
+      } catch (e) {
+        return '';
+      }
     })();
 
     if (isFreshSave(local) && localJson !== cloudRaw) {
@@ -1059,7 +1274,12 @@ window.CLOUD = (function () {
     }
     if (localJson === cloudRaw) {
       const done = await finishLogin(username);
-      return { ok: true, username: username, needsChoice: false, warning: done.warning };
+      return {
+        ok: true,
+        username: username,
+        needsChoice: false,
+        warning: done.warning,
+      };
     }
 
     pendingLogin = {
@@ -1067,7 +1287,7 @@ window.CLOUD = (function () {
       cloudRaw: cloudRaw,
       local: summarizeSave(local),
       cloud: summarizeSave(cloudSave),
-      reason: 'login'
+      reason: 'login',
     };
     state.pending = true;
     emit('accountchanged', status());
@@ -1076,7 +1296,7 @@ window.CLOUD = (function () {
       username: username,
       needsChoice: true,
       local: pendingLogin.local,
-      cloud: pendingLogin.cloud
+      cloud: pendingLogin.cloud,
     };
   }
 
@@ -1097,18 +1317,25 @@ window.CLOUD = (function () {
     }
     const done = await finishLogin(p.username);
     setTimeout(function () {
-      try { if (typeof location !== 'undefined' && typeof location.reload === 'function') location.reload(); }
-      catch (e) { }
+      try {
+        if (typeof location !== 'undefined' && typeof location.reload === 'function')
+          location.reload();
+      } catch (e) {}
     }, 80);
     return { ok: true, warning: done.warning };
   }
 
   async function logout() {
     if (!state.account) return { ok: false, msg: 'No hay ninguna sesión iniciada.' };
-    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
-    await writeAccount(state.username);      // última copia antes de salir
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    await writeAccount(state.username); // última copia antes de salir
     stopPresence();
-    try { if (M && auth) await M.authMod.signOut(auth); } catch (e) { }
+    try {
+      if (M && auth) await M.authMod.signOut(auth);
+    } catch (e) {}
     setSignedOutFlag(true);
     pendingLogin = null;
     state.pending = false;
@@ -1135,7 +1362,7 @@ window.CLOUD = (function () {
       hasAccount: !!state.hasAccount,
       pending: !!state.pending,
       configured: configured(),
-      status: state.status
+      status: state.status,
     };
   }
 
@@ -1154,12 +1381,13 @@ window.CLOUD = (function () {
       last: clampInt(lastScore, 0, 10000000),
       games: clampInt(st.flights, 0, 100000000),
       level: clampInt(s.level, 1, 999),
-      updatedAt: M.fsMod.serverTimestamp()
+      updatedAt: M.fsMod.serverTimestamp(),
     };
   }
 
   async function syncLeaderboard(lastScore) {
     if (!state.ready || !db || !state.uid) return false;
+    if (!featureEnabled('leaderboard')) return false;
     const board = OPT.board || 'global';
     const ref = M.fsMod.doc(db, 'leaderboards', board, 'entries', state.uid);
     const payload = leaderboardPayload(lastScore);
@@ -1176,7 +1404,7 @@ window.CLOUD = (function () {
           best: Math.max(clampInt(prev.best, 0, 10000000), payload.best),
           last: hasLast ? payload.last : clampInt(prev.last, 0, 10000000),
           games: Math.max(clampInt(prev.games, 0, 100000000), payload.games),
-          updatedAt: M.fsMod.serverTimestamp()
+          updatedAt: M.fsMod.serverTimestamp(),
         });
         tx.set(ref, merged, { merge: true });
       });
@@ -1189,12 +1417,15 @@ window.CLOUD = (function () {
   }
 
   function rowFromDoc(d, source) {
-    const v = d.data ? (d.data() || {}) : (d || {});
+    const v = d.data ? d.data() || {} : d || {};
     const id = (d && d.id) || source || v.uid || '';
-    return cleanRow(Object.assign({}, v, {
-      uid: v.uid || id,
-      me: !!(state.uid && (v.uid === state.uid || id === state.uid))
-    }), id);
+    return cleanRow(
+      Object.assign({}, v, {
+        uid: v.uid || id,
+        me: !!(state.uid && (v.uid === state.uid || id === state.uid)),
+      }),
+      id,
+    );
   }
 
   function topQuery(board, max) {
@@ -1202,21 +1433,31 @@ window.CLOUD = (function () {
       M.fsMod.collection(db, 'leaderboards', board, 'entries'),
       M.fsMod.where('best', '>', 0),
       M.fsMod.orderBy('best', 'desc'),
-      M.fsMod.limit(clampInt(max || BOARD_CACHE_MAX, 1, 100))
+      M.fsMod.limit(clampInt(max || BOARD_CACHE_MAX, 1, 100)),
     );
   }
 
   async function leaderboard(boardId, max, onError) {
     await init();
     const board = boardId || OPT.board || 'global';
+    if (!featureEnabled('leaderboard')) return cachedLeaderboard(board);
     if (!state.ready) {
-      const err = new Error(state.error || ((typeof navigator !== 'undefined' && navigator.onLine === false) ? 'Sin conexión' : 'Firebase no disponible'));
+      const err = new Error(
+        state.error ||
+          (typeof navigator !== 'undefined' && navigator.onLine === false
+            ? 'Sin conexión'
+            : 'Firebase no disponible'),
+      );
       if (typeof onError === 'function') onError(err);
       return cachedLeaderboard(board);
     }
     try {
       const snap = await M.fsMod.getDocs(topQuery(board, max));
-      const rows = snap.docs.map(function (d) { return rowFromDoc(d); }).filter(Boolean);
+      const rows = snap.docs
+        .map(function (d) {
+          return rowFromDoc(d);
+        })
+        .filter(Boolean);
       cacheBoard(board, rows);
       state.lastSync = Date.now();
       return rows;
@@ -1228,36 +1469,60 @@ window.CLOUD = (function () {
   }
 
   function watchLeaderboard(boardId, cb, max, onError) {
-    if (typeof cb !== 'function') return function () { };
+    if (typeof cb !== 'function') return function () {};
     const board = boardId || OPT.board || 'global';
-    init().then(function () {
-      if (!state.ready) {
-        const err = new Error(state.error || ((typeof navigator !== 'undefined' && navigator.onLine === false) ? 'Sin conexión' : 'Firebase no disponible'));
-        if (typeof onError === 'function') onError(err, cachedLeaderboard(board));
-        else cb(cachedLeaderboard(board));
-        return;
-      }
-      stopWatchLeaderboard();
-      boardUnsub = M.fsMod.onSnapshot(topQuery(board, max), function (snap) {
-        const rows = snap.docs.map(function (d) { return rowFromDoc(d); }).filter(Boolean);
-        cacheBoard(board, rows);
-        state.lastSync = Date.now();
-        cb(rows);
-      }, function (err) {
-        warn('watchLeaderboard:', err);
+    if (!featureEnabled('leaderboard')) {
+      cb(cachedLeaderboard(board));
+      return function () {};
+    }
+    init()
+      .then(function () {
+        if (!state.ready) {
+          const err = new Error(
+            state.error ||
+              (typeof navigator !== 'undefined' && navigator.onLine === false
+                ? 'Sin conexión'
+                : 'Firebase no disponible'),
+          );
+          if (typeof onError === 'function') onError(err, cachedLeaderboard(board));
+          else cb(cachedLeaderboard(board));
+          return;
+        }
+        stopWatchLeaderboard();
+        boardUnsub = M.fsMod.onSnapshot(
+          topQuery(board, max),
+          function (snap) {
+            const rows = snap.docs
+              .map(function (d) {
+                return rowFromDoc(d);
+              })
+              .filter(Boolean);
+            cacheBoard(board, rows);
+            state.lastSync = Date.now();
+            cb(rows);
+          },
+          function (err) {
+            warn('watchLeaderboard:', err);
+            if (typeof onError === 'function') onError(err, cachedLeaderboard(board));
+            else cb(cachedLeaderboard(board));
+          },
+        );
+      })
+      .catch(function (err) {
+        warn('watchLeaderboard init:', err);
         if (typeof onError === 'function') onError(err, cachedLeaderboard(board));
         else cb(cachedLeaderboard(board));
       });
-    }).catch(function (err) {
-      warn('watchLeaderboard init:', err);
-      if (typeof onError === 'function') onError(err, cachedLeaderboard(board));
-      else cb(cachedLeaderboard(board));
-    });
     return stopWatchLeaderboard;
   }
 
   function stopWatchLeaderboard() {
-    if (boardUnsub) { try { boardUnsub(); } catch (e) { } boardUnsub = null; }
+    if (boardUnsub) {
+      try {
+        boardUnsub();
+      } catch (e) {}
+      boardUnsub = null;
+    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -1273,7 +1538,7 @@ window.CLOUD = (function () {
       mode: cleanMode(mode),
       seed: clampInt(seed, 0, 2147483647),
       createdAt: M.fsMod.serverTimestamp(),
-      verified: false
+      verified: false,
     };
   }
 
@@ -1298,7 +1563,7 @@ window.CLOUD = (function () {
       dist: clampInt(dist, 0, 100000000),
       mode: cleanMode(mode),
       seed: clampInt(seed, 0, 2147483647),
-      date: Date.now()
+      date: Date.now(),
     };
 
     if (!state.ready) {
@@ -1350,12 +1615,13 @@ window.CLOUD = (function () {
       online: true,
       lastSeen: Date.now(),
       board: String(OPT.board || 'global').slice(0, 32),
-      best: clampInt(st.best, 0, 10000000)
+      best: clampInt(st.best, 0, 10000000),
     };
   }
 
   function startPresence() {
     if (!state.ready || !rtdb || !M) return;
+    if (!featureEnabled('presence')) return;
     if (presenceTimer) clearInterval(presenceTimer);
     presenceRef = M.rtdbMod.ref(rtdb, 'presence/' + state.uid);
     try {
@@ -1366,14 +1632,21 @@ window.CLOUD = (function () {
         online: false,
         lastSeen: Date.now(),
         board: presenceData().board,
-        best: presenceData().best
+        best: presenceData().best,
       });
-    } catch (err) { warn('presence:', err); }
+    } catch (err) {
+      warn('presence:', err);
+    }
 
-    presenceTimer = setInterval(function () {
-      if (document.visibilityState === 'hidden') return;
-      try { M.rtdbMod.set(presenceRef, presenceData()); } catch (e) { }
-    }, clampInt(OPT.heartbeatMs, 15000, 300000));
+    presenceTimer = setInterval(
+      function () {
+        if (document.visibilityState === 'hidden') return;
+        try {
+          M.rtdbMod.set(presenceRef, presenceData());
+        } catch (e) {}
+      },
+      clampInt(OPT.heartbeatMs, 15000, 300000),
+    );
 
     if (!presenceHooked) {
       presenceHooked = true;
@@ -1382,7 +1655,7 @@ window.CLOUD = (function () {
           const d = presenceData();
           d.online = false;
           M.rtdbMod.set(presenceRef, d);
-        } catch (e) { }
+        } catch (e) {}
       });
     }
 
@@ -1390,14 +1663,17 @@ window.CLOUD = (function () {
   }
 
   function stopPresence() {
-    if (presenceTimer) { clearInterval(presenceTimer); presenceTimer = null; }
+    if (presenceTimer) {
+      clearInterval(presenceTimer);
+      presenceTimer = null;
+    }
     if (presenceRef && M && M.rtdbMod) {
       try {
         const d = presenceData();
         d.online = false;
         M.rtdbMod.set(presenceRef, d);
         M.rtdbMod.onDisconnect(presenceRef).cancel();
-      } catch (e) { }
+      } catch (e) {}
     }
     presenceRef = null;
   }
@@ -1407,12 +1683,15 @@ window.CLOUD = (function () {
     const d = presenceData();
     if (d.best <= 0) return;
     try {
-      M.rtdbMod.set(M.rtdbMod.ref(rtdb, 'leaderboard_live/' + (OPT.board || 'global') + '/' + state.uid), {
-        name: d.name,
-        best: d.best,
-        updatedAt: Date.now()
-      });
-    } catch (e) { }
+      M.rtdbMod.set(
+        M.rtdbMod.ref(rtdb, 'leaderboard_live/' + (OPT.board || 'global') + '/' + state.uid),
+        {
+          name: d.name,
+          best: d.best,
+          updatedAt: Date.now(),
+        },
+      );
+    } catch (e) {}
   }
 
   async function liveLeaderboard(boardId, max) {
@@ -1420,11 +1699,13 @@ window.CLOUD = (function () {
     if (!state.ready || !rtdb) return [];
     const board = boardId || OPT.board || 'global';
     try {
-      const snap = await M.rtdbMod.get(M.rtdbMod.query(
-        M.rtdbMod.ref(rtdb, 'leaderboard_live/' + board),
-        M.rtdbMod.orderByChild('best'),
-        M.rtdbMod.limitToLast(clampInt(max || 25, 1, 100))
-      ));
+      const snap = await M.rtdbMod.get(
+        M.rtdbMod.query(
+          M.rtdbMod.ref(rtdb, 'leaderboard_live/' + board),
+          M.rtdbMod.orderByChild('best'),
+          M.rtdbMod.limitToLast(clampInt(max || 25, 1, 100)),
+        ),
+      );
       const out = [];
       snap.forEach(function (child) {
         const v = child.val() || {};
@@ -1433,7 +1714,7 @@ window.CLOUD = (function () {
           name: v.name || 'Jugador',
           best: clampInt(v.best, 0, 10000000),
           updatedAt: v.updatedAt || 0,
-          me: child.key === state.uid
+          me: child.key === state.uid,
         });
       });
       return out.reverse();
@@ -1451,15 +1732,21 @@ window.CLOUD = (function () {
 
   function duelMaps() {
     try {
-      if (window.DAT && Array.isArray(DAT.MAPS) && DAT.MAPS.length) return DAT.MAPS.map(function (m) { return m.id; });
-    } catch (e) { }
+      if (window.DAT && Array.isArray(DAT.MAPS) && DAT.MAPS.length)
+        return DAT.MAPS.map(function (m) {
+          return m.id;
+        });
+    } catch (e) {}
     return null;
   }
 
   function duelDiffs() {
     try {
-      if (window.DAT && Array.isArray(DAT.DIFFS) && DAT.DIFFS.length) return DAT.DIFFS.map(function (d) { return d.id; });
-    } catch (e) { }
+      if (window.DAT && Array.isArray(DAT.DIFFS) && DAT.DIFFS.length)
+        return DAT.DIFFS.map(function (d) {
+          return d.id;
+        });
+    } catch (e) {}
     return null;
   }
 
@@ -1481,33 +1768,49 @@ window.CLOUD = (function () {
       enemies: src.enemies !== false,
       powers: src.powers !== false,
       seedMode: src.seedMode === 'manual' ? 'manual' : 'daily',
-      seed: clampInt(src.seed || (Date.now() % 2147483646), 1, 2147483646)
+      seed: clampInt(src.seed || Date.now() % 2147483646, 1, 2147483646),
     };
   }
 
   function duelSide(uid, name) {
     if (window.MP && typeof MP.emptySide === 'function') return MP.emptySide(uid, name);
     return {
-      uid: uid, name: name, score: 0, pipes: 0, kills: 0, dist: 0, alt: 0,
-      alive: true, finished: false, disconnected: false, deathAt: 0, deathCause: '',
-      goalAt: 0, finishedBy: '', time: 0
+      uid: uid,
+      name: name,
+      score: 0,
+      pipes: 0,
+      kills: 0,
+      dist: 0,
+      alt: 0,
+      alive: true,
+      finished: false,
+      disconnected: false,
+      deathAt: 0,
+      deathCause: '',
+      goalAt: 0,
+      finishedBy: '',
+      time: 0,
     };
   }
 
   function cleanDuelCode(code) {
     if (window.MP && typeof MP.cleanCode === 'function') return MP.cleanCode(code);
-    return String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    return String(code || '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 6);
   }
 
   async function createDuel(config) {
     await init();
     if (!state.ready || !rtdb) throw new Error('Firebase no está conectado');
+    if (!featureEnabled('duels')) throw new Error('Los duelos están desactivados temporalmente');
     const cfg = duelConfig(config);
     if (!ownsLocalMap(cfg.map)) throw new Error('Ese mapa no está desbloqueado en tu cuenta');
     await syncEntitlements();
     const name = localProfile().name || 'Jugador';
     for (let attempt = 0; attempt < 8; attempt++) {
-      const code = (window.MP && MP.randomCode) ? MP.randomCode() : 'ABC234';
+      const code = window.MP && MP.randomCode ? MP.randomCode() : 'ABC234';
       const now = Date.now();
       const ref = M.rtdbMod.ref(rtdb, 'duels/' + code);
       const result = await M.rtdbMod.runTransaction(ref, function (cur) {
@@ -1522,7 +1825,7 @@ window.CLOUD = (function () {
           winner: '',
           config: cfg,
           host: duelSide(state.uid, name),
-          guest: null
+          guest: null,
         };
       });
       if (result && result.committed && result.snapshot && result.snapshot.exists()) {
@@ -1554,7 +1857,7 @@ window.CLOUD = (function () {
     const cur = snap.val();
     // El invitado juega en el mapa que eligió el anfitrión aunque no lo tenga
     // desbloqueado: la sala manda y no se le corta la partida por coleccionismo.
-    if (cur.host && cur.host.uid === state.uid) return cur;   // reconexión del anfitrión
+    if (cur.host && cur.host.uid === state.uid) return cur; // reconexión del anfitrión
     if (cur.guest && cur.guest.uid === state.uid) return cur; // reconexión del invitado
     if (cur.guest && cur.guest.uid) throw new Error('La sala ya está completa');
     if (cur.state === 'finished') throw new Error('La carrera ya terminó');
@@ -1574,13 +1877,13 @@ window.CLOUD = (function () {
       if (!snap.exists()) return false;
       const cur = snap.val();
       if (!cur.host || cur.host.uid !== state.uid) return false; // solo el anfitrión
-      if (!cur.guest || !cur.guest.uid) return false;            // falta rival
+      if (!cur.guest || !cur.guest.uid) return false; // falta rival
       if (cur.state === 'playing' || cur.state === 'finished') return true;
       const now = Date.now();
       await M.rtdbMod.update(ref, {
         state: 'playing',
         startAt: now + DUEL_START_DELAY,
-        updatedAt: now
+        updatedAt: now,
       });
       return true;
     } catch (err) {
@@ -1599,7 +1902,8 @@ window.CLOUD = (function () {
       const r = MP.resolve(room.host, room.guest, cfg);
       return r.decided ? r.winner : '';
     }
-    if (window.MP && typeof MP.judgeSides === 'function') return MP.judgeSides(room.host, room.guest);
+    if (window.MP && typeof MP.judgeSides === 'function')
+      return MP.judgeSides(room.host, room.guest);
     return '';
   }
 
@@ -1611,7 +1915,10 @@ window.CLOUD = (function () {
   // Fusiona el progreso recibido sin permitir retrocesos ni resurrecciones.
   function mergeDuelSide(prev, p) {
     const out = Object.assign({}, prev);
-    const n = v => { const x = Number(v); return isFinite(x) ? x : 0; };
+    const n = (v) => {
+      const x = Number(v);
+      return isFinite(x) ? x : 0;
+    };
     out.uid = prev.uid;
     out.name = prev.name;
     out.score = Math.max(clampInt(prev.score, 0, 10000000), clampInt(p.score, 0, 10000000));
@@ -1661,14 +1968,18 @@ window.CLOUD = (function () {
     const key = cleanDuelCode(code);
     if (key.length !== 6) return false;
     const ref = M.rtdbMod.ref(rtdb, 'duels/' + key);
-    const p = (window.MP && MP.sanitizeProgress) ? MP.sanitizeProgress(progress) : progress;
+    const p = window.MP && MP.sanitizeProgress ? MP.sanitizeProgress(progress) : progress;
     try {
       // Transacción: dos clientes pueden reportar a la vez (o reconectar) sin
       // duplicar el resultado ni pisar el ganador ya decidido.
       const res = await M.rtdbMod.runTransaction(ref, function (cur) {
         if (!cur) return;
-        const side = (cur.host && cur.host.uid === state.uid) ? 'host'
-          : (cur.guest && cur.guest.uid === state.uid) ? 'guest' : '';
+        const side =
+          cur.host && cur.host.uid === state.uid
+            ? 'host'
+            : cur.guest && cur.guest.uid === state.uid
+              ? 'guest'
+              : '';
         if (!side) return;
         const prev = cur[side] || {};
         if (prev.finished && !p.finished) return; // no retroceder un resultado ya enviado
@@ -1697,7 +2008,12 @@ window.CLOUD = (function () {
     const key = cleanDuelCode(code);
     const snap = await getDuel(key);
     if (!snap) return false;
-    const side = (snap.host && snap.host.uid === state.uid) ? snap.host : (snap.guest && snap.guest.uid === state.uid ? snap.guest : null);
+    const side =
+      snap.host && snap.host.uid === state.uid
+        ? snap.host
+        : snap.guest && snap.guest.uid === state.uid
+          ? snap.guest
+          : null;
     if (!side) return false;
     return updateDuelProgress(key, {
       score: clampInt(score, 0, 10000000),
@@ -1706,7 +2022,7 @@ window.CLOUD = (function () {
       alt: side.alt || 0,
       alive: side.alive !== false,
       finished: !!side.finished,
-      time: side.time || 0
+      time: side.time || 0,
     });
   }
 
@@ -1717,23 +2033,37 @@ window.CLOUD = (function () {
   }
 
   function watchDuel(code, cb) {
-    if (typeof cb !== 'function') return function () { };
-    const key = String(code || '').toUpperCase().slice(0, 6);
+    if (typeof cb !== 'function') return function () {};
+    const key = String(code || '')
+      .toUpperCase()
+      .slice(0, 6);
     init().then(function () {
-      if (!state.ready || !rtdb) { cb(null); return; }
-      stopWatchDuel();
-      duelUnsub = M.rtdbMod.onValue(M.rtdbMod.ref(rtdb, 'duels/' + key), function (snap) {
-        cb(snap.exists() ? snap.val() : null);
-      }, function (err) {
-        warn('watchDuel:', err);
+      if (!state.ready || !rtdb) {
         cb(null);
-      });
+        return;
+      }
+      stopWatchDuel();
+      duelUnsub = M.rtdbMod.onValue(
+        M.rtdbMod.ref(rtdb, 'duels/' + key),
+        function (snap) {
+          cb(snap.exists() ? snap.val() : null);
+        },
+        function (err) {
+          warn('watchDuel:', err);
+          cb(null);
+        },
+      );
     });
     return stopWatchDuel;
   }
 
   function stopWatchDuel() {
-    if (duelUnsub) { try { duelUnsub(); } catch (e) { } duelUnsub = null; }
+    if (duelUnsub) {
+      try {
+        duelUnsub();
+      } catch (e) {}
+      duelUnsub = null;
+    }
   }
 
   // Si el dispositivo pierde la conexión a mitad de carrera, RTDB marca la
@@ -1746,8 +2076,12 @@ window.CLOUD = (function () {
       const snap = await M.rtdbMod.get(M.rtdbMod.ref(rtdb, 'duels/' + key));
       if (!snap.exists()) return false;
       const cur = snap.val();
-      const side = (cur.host && cur.host.uid === state.uid) ? 'host'
-        : (cur.guest && cur.guest.uid === state.uid) ? 'guest' : '';
+      const side =
+        cur.host && cur.host.uid === state.uid
+          ? 'host'
+          : cur.guest && cur.guest.uid === state.uid
+            ? 'guest'
+            : '';
       if (!side || cur.state !== 'playing') return false;
       disarmDuelDisconnect();
       const sideRef = M.rtdbMod.ref(rtdb, 'duels/' + key + '/' + side);
@@ -1757,7 +2091,7 @@ window.CLOUD = (function () {
         alive: false,
         finished: true,
         deathCause: 'desconexión',
-        finishedBy: 'disconnect'
+        finishedBy: 'disconnect',
       });
       return true;
     } catch (err) {
@@ -1767,7 +2101,12 @@ window.CLOUD = (function () {
   }
 
   function disarmDuelDisconnect() {
-    if (duelDisc) { try { duelDisc.cancel(); } catch (e) { } duelDisc = null; }
+    if (duelDisc) {
+      try {
+        duelDisc.cancel();
+      } catch (e) {}
+      duelDisc = null;
+    }
   }
 
   async function leaveDuel(code) {
@@ -1780,8 +2119,12 @@ window.CLOUD = (function () {
       if (!snap.exists()) return true; // la sala ya no está: nada que liberar
       const cur = snap.val();
       const now = Date.now();
-      const side = (cur.host && cur.host.uid === state.uid) ? 'host'
-        : (cur.guest && cur.guest.uid === state.uid) ? 'guest' : '';
+      const side =
+        cur.host && cur.host.uid === state.uid
+          ? 'host'
+          : cur.guest && cur.guest.uid === state.uid
+            ? 'guest'
+            : '';
       if (!side) return false;
       const otherKey = side === 'host' ? 'guest' : 'host';
 
@@ -1798,12 +2141,12 @@ window.CLOUD = (function () {
         const next = Object.assign({}, cur);
         next[side] = me;
         let winner = duelWinner(next);
-        if (!winner) winner = (next[otherKey] && next[otherKey].uid) ? otherKey : 'draw';
+        if (!winner) winner = next[otherKey] && next[otherKey].uid ? otherKey : 'draw';
         const patch = {
           state: 'finished',
           winner: winner || 'draw',
           finishedAt: now,
-          updatedAt: now
+          updatedAt: now,
         };
         patch[side + '/alive'] = false;
         patch[side + '/finished'] = true;
@@ -1845,7 +2188,7 @@ window.CLOUD = (function () {
         fromName: String(data.fromName || '').slice(0, 16),
         record: clampInt(data.record, 0, 10000),
         at: now,
-        read: false
+        read: false,
       });
       return true;
     } catch (err) {
@@ -1865,14 +2208,21 @@ window.CLOUD = (function () {
     const now = Date.now();
     try {
       let previous = null;
-      const res = await M.rtdbMod.runTransaction(M.rtdbMod.ref(rtdb, 'records/kills'), function (cur) {
-        const curK = cur ? clampInt(cur.kills, 0, 10000) : 0;
-        if (k <= curK) return; // no es récord global: se aborta
-        if (cur && cur.uid && cur.uid !== uid) {
-          previous = { uid: cur.uid, name: cur.name || 'Jugador', kills: curK };
-        }
-        return { kills: k, uid: uid, name: name, at: now };
-      });
+      const res = await M.rtdbMod.runTransaction(
+        M.rtdbMod.ref(rtdb, 'records/kills'),
+        function (cur) {
+          const curK = cur ? clampInt(cur.kills, 0, 10000) : 0;
+          if (k <= curK) return; // no es récord global: se aborta
+          if (cur && cur.uid && cur.uid !== uid) {
+            previous = {
+              uid: cur.uid,
+              name: cur.name || 'Jugador',
+              kills: curK,
+            };
+          }
+          return { kills: k, uid: uid, name: name, at: now };
+        },
+      );
       const isGlobal = !!(res && res.committed);
       if (isGlobal) {
         // Tabla personal + historial + aviso al jugador superado.
@@ -1884,16 +2234,20 @@ window.CLOUD = (function () {
         const histRef = M.rtdbMod.ref(rtdb, 'recordHistory');
         const hid = M.rtdbMod.push(histRef).key;
         await M.rtdbMod.set(M.rtdbMod.ref(rtdb, 'recordHistory/' + hid), {
-          uid: uid, name: name, kills: k, at: now
+          uid: uid,
+          name: name,
+          kills: k,
+          at: now,
         });
         if (previous) {
           await sendNotification(previous.uid, {
             type: 'record',
             title: '¡Te han superado el récord!',
-            body: name + ' ha logrado ' + k + ' eliminaciones (tu récord era ' + previous.kills + ').',
+            body:
+              name + ' ha logrado ' + k + ' eliminaciones (tu récord era ' + previous.kills + ').',
             from: uid,
             fromName: name,
-            record: k
+            record: k,
           });
         }
       }
@@ -1925,16 +2279,22 @@ window.CLOUD = (function () {
       if (!snap.exists()) return [];
       const val = snap.val() || {};
       const max = clampInt(limit, 1, 50);
-      return Object.keys(val).map(function (uid) {
-        const b = val[uid] || {};
-        return {
-          uid: uid,
-          name: String(b.name || 'Jugador').slice(0, 16),
-          kills: clampInt(b.kills, 0, 10000),
-          at: Math.max(0, Number(b.at) || 0)
-        };
-      }).filter(function (p) { return p.kills > 0; })
-        .sort(function (a, b) { return b.kills - a.kills || a.name.localeCompare(b.name); })
+      return Object.keys(val)
+        .map(function (uid) {
+          const b = val[uid] || {};
+          return {
+            uid: uid,
+            name: String(b.name || 'Jugador').slice(0, 16),
+            kills: clampInt(b.kills, 0, 10000),
+            at: Math.max(0, Number(b.at) || 0),
+          };
+        })
+        .filter(function (p) {
+          return p.kills > 0;
+        })
+        .sort(function (a, b) {
+          return b.kills - a.kills || a.name.localeCompare(b.name);
+        })
         .slice(0, max);
     } catch (err) {
       warn('getKillBoard:', err);
@@ -1967,15 +2327,15 @@ window.CLOUD = (function () {
         presence: f.presence !== false,
         cloudSave: f.cloudSave !== false,
         catalog: f.catalog !== false,
-        duels: f.duels !== false
+        duels: f.duels !== false,
       },
-      updatedAt: Math.max(0, Number(c.updatedAt) || 0)
+      updatedAt: Math.max(0, Number(c.updatedAt) || 0),
     };
   }
 
   async function fetchAppConfig(force) {
     const now = Date.now();
-    if (!force && appConfigCache && (now - appConfigAt) < 60000) return appConfigCache;
+    if (!force && appConfigCache && now - appConfigAt < 60000) return appConfigCache;
     if (!configured()) return appConfigCache || normalizeAppConfig({});
     try {
       await init();
@@ -1995,6 +2355,16 @@ window.CLOUD = (function () {
     return appConfigCache || normalizeAppConfig({});
   }
 
+  /* Interruptores remotos del panel de administración (config.app.features).
+     Antes se guardaban y normalizaban pero ninguna parte del juego los
+     consultaba: activarlos o desactivarlos en el panel no tenía efecto
+     real. "Activado" por defecto si aún no se cargó la configuración. */
+  function featureEnabled(name) {
+    const c = appConfigCache;
+    if (!c || !c.features) return true;
+    return c.features[name] !== false;
+  }
+
   async function fetchActiveEvents(max) {
     if (!configured()) return [];
     try {
@@ -2003,22 +2373,30 @@ window.CLOUD = (function () {
       const snap = await M.fsMod.getDocs(M.fsMod.collection(db, 'adminEvents'));
       const now = Date.now();
       const lim = clampInt(max, 1, 20);
-      return snap.docs.map(function (d) {
-        const e = d.data() || {};
-        return {
-          id: d.id,
-          name: String(e.name || 'Evento').slice(0, 48),
-          desc: String(e.desc || '').slice(0, 160),
-          kind: String(e.kind || 'reto').slice(0, 16),
-          coins: clampInt(e.coins, 0, 999999),
-          xp: clampInt(e.xp, 0, 999999),
-          active: e.active !== false,
-          start: Math.max(0, Number(e.start) || 0),
-          end: Math.max(0, Number(e.end) || 0)
-        };
-      }).filter(function (e) {
-        return e.active && (!e.start || e.start <= now) && (!e.end || e.end >= now);
-      }).sort(function (a, b) { return (a.start || 0) - (b.start || 0); }).slice(0, lim);
+      return snap.docs
+        .map(function (d) {
+          const e = d.data() || {};
+          return {
+            id: d.id,
+            name: String(e.name || 'Evento').slice(0, 48),
+            icon: String(e.icon || '🎉').slice(0, 4),
+            desc: String(e.desc || '').slice(0, 160),
+            kind: String(e.kind || 'reto').slice(0, 16),
+            coins: clampInt(e.coins, 0, 999999),
+            xp: clampInt(e.xp, 0, 999999),
+            mult: Math.max(1, Math.min(5, Number(e.mult) || 1)),
+            active: e.active !== false,
+            start: Math.max(0, Number(e.start) || 0),
+            end: Math.max(0, Number(e.end) || 0),
+          };
+        })
+        .filter(function (e) {
+          return e.active && (!e.start || e.start <= now) && (!e.end || e.end >= now);
+        })
+        .sort(function (a, b) {
+          return (a.start || 0) - (b.start || 0);
+        })
+        .slice(0, lim);
     } catch (err) {
       warn('fetchActiveEvents:', err);
       return [];
@@ -2044,7 +2422,7 @@ window.CLOUD = (function () {
           out[type][id] = {
             id: id,
             price: Math.max(0, Math.floor(Number(v.price) || 0)),
-            enabled: v.enabled !== false
+            enabled: v.enabled !== false,
           };
         });
       }
@@ -2071,7 +2449,7 @@ window.CLOUD = (function () {
         mode: cleanMode(c.mode || 'challenge'),
         target: clampInt(c.target, 1, 1000),
         coins: clampInt(c.coins, 0, 999999),
-        active: c.active !== false
+        active: c.active !== false,
       };
     } catch (err) {
       warn('fetchDailyChallenge:', err);
@@ -2089,7 +2467,7 @@ window.CLOUD = (function () {
       return {
         active: b.active === true,
         reason: String(b.reason || '').slice(0, 160),
-        at: Math.max(0, Number(b.at) || 0)
+        at: Math.max(0, Number(b.at) || 0),
       };
     } catch (err) {
       warn('getMyBan:', err);
@@ -2105,13 +2483,29 @@ window.CLOUD = (function () {
       if (!state.ready || !rtdb || !state.uid) return;
       const ref = M.rtdbMod.ref(rtdb, 'bans/' + state.uid);
       const handler = function (snap) {
-        const b = snap.exists() ? (snap.val() || {}) : {};
-        cb({ active: b.active === true, reason: String(b.reason || '').slice(0, 160), at: Math.max(0, Number(b.at) || 0) });
+        const b = snap.exists() ? snap.val() || {} : {};
+        cb({
+          active: b.active === true,
+          reason: String(b.reason || '').slice(0, 160),
+          at: Math.max(0, Number(b.at) || 0),
+        });
       };
-      M.rtdbMod.onValue(ref, handler, function (err) { warn('watchMyBan:', err); });
-      stop = function () { try { M.rtdbMod.off(ref, 'value', handler); } catch (e) {} };
-    })().catch(function (err) { warn('watchMyBan init:', err); });
-    return function () { try { stop(); } catch (e) {} };
+      M.rtdbMod.onValue(ref, handler, function (err) {
+        warn('watchMyBan:', err);
+      });
+      stop = function () {
+        try {
+          M.rtdbMod.off(ref, 'value', handler);
+        } catch (e) {}
+      };
+    })().catch(function (err) {
+      warn('watchMyBan init:', err);
+    });
+    return function () {
+      try {
+        stop();
+      } catch (e) {}
+    };
   }
 
   /* ------------------------------------------------------------------ */
@@ -2147,7 +2541,11 @@ window.CLOUD = (function () {
     const d = data || {};
     await init();
     if (!state.ready || !functions || !auth || !auth.currentUser) {
-      return { ok: false, reason: 'offline', message: 'Sin conexión con el backend.' };
+      return {
+        ok: false,
+        reason: 'offline',
+        message: 'Sin conexión con el backend.',
+      };
     }
     try {
       const call = M.functionsMod.httpsCallable(functions, 'sendAdminNotification');
@@ -2155,7 +2553,7 @@ window.CLOUD = (function () {
         uid: String(uid || '').slice(0, 128),
         title: String(d.title || '').slice(0, 64),
         body: String(d.body || '').slice(0, 160),
-        type: String(d.type || 'admin').slice(0, 16)
+        type: String(d.type || 'admin').slice(0, 16),
       });
       return Object.assign({ ok: true }, res.data || {});
     } catch (err) {
@@ -2163,7 +2561,7 @@ window.CLOUD = (function () {
       return {
         ok: false,
         reason: backendReason(err),
-        message: (err && err.message) || 'No se pudo enviar el aviso.'
+        message: (err && err.message) || 'No se pudo enviar el aviso.',
       };
     }
   }
@@ -2171,10 +2569,9 @@ window.CLOUD = (function () {
   async function markNotificationRead(id) {
     if (!state.ready || !rtdb || !state.uid || !id) return false;
     try {
-      await M.rtdbMod.update(
-        M.rtdbMod.ref(rtdb, 'notifications/' + state.uid + '/' + id),
-        { read: true }
-      );
+      await M.rtdbMod.update(M.rtdbMod.ref(rtdb, 'notifications/' + state.uid + '/' + id), {
+        read: true,
+      });
       return true;
     } catch (err) {
       warn('markNotificationRead:', err);
@@ -2184,27 +2581,41 @@ window.CLOUD = (function () {
 
   let notifUnsub = null;
   function stopNotifications() {
-    if (notifUnsub) { try { notifUnsub(); } catch (e) { } notifUnsub = null; }
+    if (notifUnsub) {
+      try {
+        notifUnsub();
+      } catch (e) {}
+      notifUnsub = null;
+    }
   }
   function watchNotifications(cb) {
-    if (typeof cb !== 'function') return function () { };
+    if (typeof cb !== 'function') return function () {};
     init().then(function () {
-      if (!state.ready || !rtdb || !state.uid) { cb([]); return; }
-      stopNotifications();
-      notifUnsub = M.rtdbMod.onValue(M.rtdbMod.ref(rtdb, 'notifications/' + state.uid), function (snap) {
-        const v = snap.exists() ? snap.val() : null;
-        const list = [];
-        if (v && typeof v === 'object') {
-          Object.keys(v).forEach(function (id) {
-            if (v[id] && typeof v[id] === 'object') list.push(Object.assign({ id: id }, v[id]));
-          });
-        }
-        list.sort(function (a, b) { return (Number(b.at) || 0) - (Number(a.at) || 0); });
-        cb(list.slice(0, 30));
-      }, function (err) {
-        warn('watchNotifications:', err);
+      if (!state.ready || !rtdb || !state.uid) {
         cb([]);
-      });
+        return;
+      }
+      stopNotifications();
+      notifUnsub = M.rtdbMod.onValue(
+        M.rtdbMod.ref(rtdb, 'notifications/' + state.uid),
+        function (snap) {
+          const v = snap.exists() ? snap.val() : null;
+          const list = [];
+          if (v && typeof v === 'object') {
+            Object.keys(v).forEach(function (id) {
+              if (v[id] && typeof v[id] === 'object') list.push(Object.assign({ id: id }, v[id]));
+            });
+          }
+          list.sort(function (a, b) {
+            return (Number(b.at) || 0) - (Number(a.at) || 0);
+          });
+          cb(list.slice(0, 30));
+        },
+        function (err) {
+          warn('watchNotifications:', err);
+          cb([]);
+        },
+      );
     });
     return stopNotifications;
   }
@@ -2223,7 +2634,9 @@ window.CLOUD = (function () {
         const out = originalEndRun.apply(this, arguments);
         try {
           submitRun(score, pipes, coins, dist, mode, Date.now() % 2147483647);
-        } catch (e) { warn('hook endRun:', e); }
+        } catch (e) {
+          warn('hook endRun:', e);
+        }
         return out;
       };
     }
@@ -2234,7 +2647,11 @@ window.CLOUD = (function () {
         const out = originalRename.apply(this, arguments);
         if (out && out.ok) {
           state.name = out.name || state.name;
-          try { syncProfile(); syncLeaderboard(); updateLiveBoard(); } catch (e) { }
+          try {
+            syncProfile();
+            syncLeaderboard();
+            updateLiveBoard();
+          } catch (e) {}
         }
         return out;
       };
@@ -2244,7 +2661,11 @@ window.CLOUD = (function () {
     if (typeof originalReset === 'function') {
       S.reset = function () {
         const out = originalReset.apply(this, arguments);
-        try { syncProfile(); syncLeaderboard(0); updateLiveBoard(); } catch (e) { }
+        try {
+          syncProfile();
+          syncLeaderboard(0);
+          updateLiveBoard();
+        } catch (e) {}
         return out;
       };
     }
@@ -2261,15 +2682,27 @@ window.CLOUD = (function () {
     window.addEventListener('online', function () {
       emit('cloudstatus', status());
       if (state.ready) flushQueue();
-      else retry().then(function () { return flushQueue(); });
+      else
+        retry().then(function () {
+          return flushQueue();
+        });
     });
-    window.addEventListener('offline', function () { emit('cloudstatus', status()); });
-    window.addEventListener('piovuelo:saveerror', function () { if (state.ready) syncProfile(); });
-    window.addEventListener('piovuelo:saved', function () { scheduleSaveSync(); });
+    window.addEventListener('offline', function () {
+      emit('cloudstatus', status());
+    });
+    window.addEventListener('piovuelo:saveerror', function () {
+      if (state.ready) syncProfile();
+    });
+    window.addEventListener('piovuelo:saved', function () {
+      scheduleSaveSync();
+    });
     if (typeof document !== 'undefined' && document.addEventListener) {
       document.addEventListener('visibilitychange', function () {
         if (document.visibilityState === 'hidden' && state.account && !state.pending) {
-          if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+          if (saveTimer) {
+            clearTimeout(saveTimer);
+            saveTimer = null;
+          }
           uploadSave();
         }
       });
@@ -2279,7 +2712,9 @@ window.CLOUD = (function () {
   if (configured()) {
     const boot = function () {
       hookSave();
-      setTimeout(function () { init(); }, 1200);
+      setTimeout(function () {
+        init();
+      }, 1200);
     };
     if (document.readyState === 'complete') boot();
     else window.addEventListener('load', boot, { once: true });
@@ -2333,10 +2768,11 @@ window.CLOUD = (function () {
     stopNotifications: stopNotifications,
     fetchAppConfig: fetchAppConfig,
     getAppConfig: getAppConfig,
+    featureEnabled: featureEnabled,
     fetchActiveEvents: fetchActiveEvents,
     fetchDailyChallenge: fetchDailyChallenge,
     fetchAdminCatalog: fetchAdminCatalog,
     getMyBan: getMyBan,
-    watchMyBan: watchMyBan
+    watchMyBan: watchMyBan,
   };
 })();

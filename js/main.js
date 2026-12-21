@@ -2,7 +2,7 @@
 window.APP = (function () {
   'use strict';
 
-  const $ = id => document.getElementById(id);
+  const $ = (id) => document.getElementById(id);
 
   /* --- Carga con barra de progreso --- */
   const TIPS = [
@@ -15,7 +15,7 @@ window.APP = (function () {
     'Atrapa poder: ✨ doble puntos, 💰 doble monedas, 🧲 imán y ⏳ cámara lenta.',
     'Modo JEFE 👹: vence al jefe antes de que se acabe el tiempo.',
     'Desbloquea mapas alcanzando nuevos récords.',
-    'El desafío del día 🌙 cambia cada día: ¡vuelve mañana!'
+    'El desafío del día 🌙 cambia cada día: ¡vuelve mañana!',
   ];
 
   function runLoading() {
@@ -48,7 +48,15 @@ window.APP = (function () {
     c.clearRect(0, 0, 120, 100);
     const skin = DAT.getSkin('classic');
     const flap = 0.5 + 0.4 * Math.sin(Date.now() / 90);
-    ENTS.drawBird(c, 60, 50, { skin, hat: null, t: Date.now() / 700, wingPhase: flap, squash: 1, rot: Math.sin(Date.now() / 200) * 0.08, r: 20 });
+    ENTS.drawBird(c, 60, 50, {
+      skin,
+      hat: null,
+      t: Date.now() / 700,
+      wingPhase: flap,
+      squash: 1,
+      rot: Math.sin(Date.now() / 200) * 0.08,
+      r: 20,
+    });
   }
 
   /* --- Avisos reales de la nube (récords superados y panel admin) --- */
@@ -58,69 +66,118 @@ window.APP = (function () {
   function startNotifications() {
     if (!window.CLOUD || typeof CLOUD.watchNotifications !== 'function') return;
     if (notificationStop) {
-      try { notificationStop(); } catch (e) { }
+      try {
+        notificationStop();
+      } catch (e) {}
       notificationStop = null;
     }
     notificationStop = CLOUD.watchNotifications(function (list) {
       let shown = 0;
-      (list || []).slice().reverse().forEach(function (n) {
-        if (!n || !n.id || n.read === true || seenNotifications.has(n.id) || shown >= 3) return;
-        shown++;
-        seenNotifications.add(n.id);
-        const title = String(n.title || 'Pío Vuelo').slice(0, 64);
-        const body = String(n.body || '').slice(0, 160);
-        const icon = n.type === 'record' ? '🏆 ' : (n.type === 'event' ? '🎪 ' : '🔔 ');
-        UI.toast(icon + title + (body ? ' · ' + body : ''), n.type === 'record' ? 'good' : 'info');
-        if (typeof CLOUD.markNotificationRead === 'function') {
-          CLOUD.markNotificationRead(n.id);
-        }
-      });
+      (list || [])
+        .slice()
+        .reverse()
+        .forEach(function (n) {
+          if (!n || !n.id || n.read === true || seenNotifications.has(n.id) || shown >= 3) return;
+          shown++;
+          seenNotifications.add(n.id);
+          const title = String(n.title || 'Pío Vuelo').slice(0, 64);
+          const body = String(n.body || '').slice(0, 160);
+          const icon = n.type === 'record' ? '🏆 ' : n.type === 'event' ? '🎪 ' : '🔔 ';
+          UI.toast(
+            icon + title + (body ? ' · ' + body : ''),
+            n.type === 'record' ? 'good' : 'info',
+          );
+          if (typeof CLOUD.markNotificationRead === 'function') {
+            CLOUD.markNotificationRead(n.id);
+          }
+        });
     });
   }
 
   // El panel puede bloquear una cuenta en tiempo real. Si el jugador está
   // volando, lo devolvemos al menú y mostramos el motivo.
   function applyBanState(ban) {
-    const b = ban && ban.active ? { active: true, reason: String(ban.reason || '') } : { active: false, reason: '' };
+    const b =
+      ban && ban.active
+        ? { active: true, reason: String(ban.reason || '') }
+        : { active: false, reason: '' };
     if (UI.setRemoteState) UI.setRemoteState({ ban: b });
     if (b.active) {
       UI.toast('⛔ Tu cuenta está bloqueada' + (b.reason ? ': ' + b.reason : ''), 'warning');
-      if (G.isPlay && G.isPlay()) { try { G.goMenu(); } catch (e) { } }
+      if (G.isPlay && G.isPlay()) {
+        try {
+          G.goMenu();
+        } catch (e) {}
+      }
     }
     if (UI.refreshHome) UI.refreshHome();
   }
 
   function startBanWatch() {
     if (!window.CLOUD || typeof CLOUD.watchMyBan !== 'function') return;
-    if (banStop) { try { banStop(); } catch (e) { } banStop = null; }
+    if (banStop) {
+      try {
+        banStop();
+      } catch (e) {}
+      banStop = null;
+    }
     banStop = CLOUD.watchMyBan(applyBanState);
   }
 
   function localDateStr() {
     const d = new Date();
-    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    return (
+      d.getFullYear() +
+      '-' +
+      String(d.getMonth() + 1).padStart(2, '0') +
+      '-' +
+      String(d.getDate()).padStart(2, '0')
+    );
   }
 
   // Configuración global, eventos activos y bloqueo publicados por el panel.
   async function refreshRemoteState() {
     if (!window.CLOUD || typeof CLOUD.configured !== 'function' || !CLOUD.configured()) return;
     try {
-      const cfg = (typeof CLOUD.fetchAppConfig === 'function') ? await CLOUD.fetchAppConfig(true) : null;
-      const events = (typeof CLOUD.fetchActiveEvents === 'function') ? await CLOUD.fetchActiveEvents(8) : [];
-      const ban = (typeof CLOUD.getMyBan === 'function') ? await CLOUD.getMyBan() : { active: false };
-      const daily = (typeof CLOUD.fetchDailyChallenge === 'function') ? await CLOUD.fetchDailyChallenge(localDateStr()) : null;
+      const cfg =
+        typeof CLOUD.fetchAppConfig === 'function' ? await CLOUD.fetchAppConfig(true) : null;
+      const events =
+        typeof CLOUD.fetchActiveEvents === 'function' ? await CLOUD.fetchActiveEvents(8) : [];
+      const ban = typeof CLOUD.getMyBan === 'function' ? await CLOUD.getMyBan() : { active: false };
+      const daily =
+        typeof CLOUD.fetchDailyChallenge === 'function'
+          ? await CLOUD.fetchDailyChallenge(localDateStr())
+          : null;
       if (typeof SAVE.setRemoteDailyChallenge === 'function') SAVE.setRemoteDailyChallenge(daily);
       if (cfg && typeof SAVE.applyRemoteConfig === 'function') SAVE.applyRemoteConfig(cfg);
-      if (typeof CLOUD.fetchAdminCatalog === 'function' && window.DAT && typeof DAT.applyAdminCatalog === 'function') {
+      if (typeof SAVE.setEventBoost === 'function') {
+        const maxMult = (events || []).reduce((m, e) => Math.max(m, Number(e.mult) || 1), 1);
+        SAVE.setEventBoost(maxMult);
+      }
+      const catalogOn = !cfg || !cfg.features || cfg.features.catalog !== false;
+      if (
+        catalogOn &&
+        typeof CLOUD.fetchAdminCatalog === 'function' &&
+        window.DAT &&
+        typeof DAT.applyAdminCatalog === 'function'
+      ) {
         const catalog = await CLOUD.fetchAdminCatalog();
         DAT.applyAdminCatalog(catalog);
       }
-      if (UI.setRemoteState) UI.setRemoteState({ config: cfg || {}, events: events || [], ban: ban || { active: false } });
-      if (cfg && cfg.maintenance) UI.toast('🛠️ Mantenimiento en curso. Algunas funciones pueden fallar.', 'warning');
+      if (UI.setRemoteState)
+        UI.setRemoteState({
+          config: cfg || {},
+          events: events || [],
+          ban: ban || { active: false },
+        });
+      if (cfg && cfg.maintenance)
+        UI.toast('🛠️ Mantenimiento en curso. Algunas funciones pueden fallar.', 'warning');
       if (cfg && cfg.notice) UI.toast('📢 ' + String(cfg.notice).slice(0, 120), 'info');
       if (ban && ban.active) applyBanState(ban);
       if (UI.refreshHome) UI.refreshHome();
-    } catch (e) { /* sin red: se juega igual */ }
+    } catch (e) {
+      /* sin red: se juega igual */
+    }
   }
 
   function finishLoading() {
@@ -136,16 +193,24 @@ window.APP = (function () {
       UI.toast('⚠️ No se pudo guardar el progreso (almacenamiento lleno o bloqueado).', 'warning');
     });
     if (SAVE.lastLoadError && SAVE.lastLoadError()) {
-      setTimeout(() => UI.toast('⚠️ No se pudo leer el progreso guardado; se empieza de cero.', 'warning'), 1200);
+      setTimeout(
+        () => UI.toast('⚠️ No se pudo leer el progreso guardado; se empieza de cero.', 'warning'),
+        1200,
+      );
     } else if (SAVE.lastSaveError && SAVE.lastSaveError()) {
-      setTimeout(() => UI.toast('⚠️ El progreso no se está guardando en este dispositivo.', 'warning'), 1200);
+      setTimeout(
+        () => UI.toast('⚠️ El progreso no se está guardando en este dispositivo.', 'warning'),
+        1200,
+      );
     }
     // La nube avisa si el nombre de la cuenta ya estaba reservado.
     window.addEventListener('piovuelo:nameconflict', (ev) => {
       const d = (ev && ev.detail) || {};
       setTimeout(() => {
-        UI.toast('⚠️ El nombre «' + (d.name || SAVE.getProfile().name) +
-          '» ya lo usa otro jugador.', 'warning');
+        UI.toast(
+          '⚠️ El nombre «' + (d.name || SAVE.getProfile().name) + '» ya lo usa otro jugador.',
+          'warning',
+        );
       }, 1400);
     });
     // Hay dos progresos distintos (dispositivo y cuenta): se pregunta cuál usar.
@@ -181,60 +246,80 @@ window.APP = (function () {
       }, 500);
     }
     requestAnimationFrame(G.loop);
-    setTimeout(() => { $('screen-loading').classList.add('hidden'); }, 260);
+    setTimeout(() => {
+      $('screen-loading').classList.add('hidden');
+    }, 260);
   }
 
   /* --- Entrada --- */
   function bindInput() {
     const canvas = G.canvas;
-    const down = e => {
+    const down = (e) => {
       e.preventDefault();
       SND.unlock();
       if (!G.isPlay() || G.isPaused()) return;
       // Ratón: clic derecho dispara igual que F/J y el botón de disparo.
-      if (e.pointerType === 'mouse' && e.button === 2) { G.shoot(); return; }
+      if (e.pointerType === 'mouse' && e.button === 2) {
+        G.shoot();
+        return;
+      }
       if (SAVE.get().set.lift !== true) G.flap();
     };
-    const up = e => {
+    const up = (e) => {
       SND.unlock();
       if (!G.isPlay() || G.isPaused()) return;
       if (SAVE.get().set.lift === true) G.flap();
     };
     canvas.addEventListener('pointerdown', down);
     canvas.addEventListener('pointerup', up);
-    window.addEventListener('keydown', e => {
+    window.addEventListener('keydown', (e) => {
       if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'ArrowDown') {
         e.preventDefault();
       }
       if (e.code === 'Space' || e.code === 'ArrowUp') {
         SND.unlock();
         if (G.isPlay() && !G.isPaused()) G.flap();
-        if (e.code === 'Space' && UI.current() === null && G.getState() === 'menu') UI.showModePick();
+        if (e.code === 'Space' && UI.current() === null && G.getState() === 'menu')
+          UI.showModePick();
       }
       if (e.code === 'KeyF' || e.code === 'KeyJ') {
-        if (G.isPlay() && !G.isPaused()) { e.preventDefault(); SND.unlock(); G.shoot(); }
+        if (G.isPlay() && !G.isPaused()) {
+          e.preventDefault();
+          SND.unlock();
+          G.shoot();
+        }
       }
       if (e.code === 'KeyP' || e.code === 'Escape') {
-        if (G.isPlay()) { SND.sfx.click(); G.togglePause(); }
+        if (G.isPlay()) {
+          SND.sfx.click();
+          G.togglePause();
+        }
       }
     });
     const shootBtn = document.getElementById('btnShoot');
     if (shootBtn) {
-      shootBtn.addEventListener('pointerdown', e => {
+      shootBtn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         e.stopPropagation();
         SND.unlock();
         if (G.isPlay() && !G.isPaused()) G.shoot();
       });
     }
-    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     // Solo bloquear el scroll del navegador sobre el canvas (durante el juego).
     // Las pantallas (tienda, mapas, progreso, ajustes) quedan libres para desplazarse.
-    canvas.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+    canvas.addEventListener('touchmove', (e) => e.preventDefault(), {
+      passive: false,
+    });
 
     // primer gesto desbloquea audio
-    window.addEventListener('pointerdown', () => { SND.unlock(); }, { once: false });
-
+    window.addEventListener(
+      'pointerdown',
+      () => {
+        SND.unlock();
+      },
+      { once: false },
+    );
   }
 
   /* --- Aviso de registro en el primer vuelo --- */
@@ -258,7 +343,10 @@ window.APP = (function () {
   }
 
   function canPlay() {
-    if (isBanned()) { warnBan(); return false; }
+    if (isBanned()) {
+      warnBan();
+      return false;
+    }
     if (isMaintenance()) {
       UI.toast('🛠️ El juego está en mantenimiento. Inténtalo de nuevo en unos minutos.', 'warning');
       return false;
@@ -288,7 +376,10 @@ window.APP = (function () {
   // Si es su primer vuelo, muestra el aviso y guarda la acción pendiente.
   function guardFirstRun(next) {
     if (!canPlay()) return true;
-    if (!firstRunNeedsAccount()) { next(); return false; }
+    if (!firstRunNeedsAccount()) {
+      next();
+      return false;
+    }
     pendingFirstRun = next;
     $('registerPrompt').classList.remove('hidden');
     SND.sfx.click();
@@ -321,13 +412,16 @@ window.APP = (function () {
   }
 
   function bindButtons() {
-    const startMode = m => {
+    const startMode = (m) => {
       SND.sfx.click();
       if (!canPlay()) return;
       G.setMode(m);
       startPlaySafe();
     };
-    $('btnPlay').onclick = () => { SND.sfx.click(); guardFirstRun(() => UI.showModePick()); };
+    $('btnPlay').onclick = () => {
+      SND.sfx.click();
+      guardFirstRun(() => UI.showModePick());
+    };
     $('mpFree').onclick = () => startMode('free');
     // Con metas, Rompe récords, Duelo y Multijugador quedan ocultos y sin acceso.
     $('mpDaily').onclick = () => {
@@ -340,56 +434,89 @@ window.APP = (function () {
     $('mpZen').onclick = () => startMode('zen');
     $('mpBoss').onclick = () => startMode('boss');
     $('mpWind').onclick = () => startMode('wind');
-    $('btnModeBack').onclick = () => { SND.sfx.click(); UI.closeModePick(); };
+    $('btnModeBack').onclick = () => {
+      SND.sfx.click();
+      UI.closeModePick();
+    };
     const btnReplay = document.getElementById('btnReplay');
-    if (btnReplay) btnReplay.onclick = () => { SND.sfx.click(); startPlaySafe('replay'); };
+    if (btnReplay)
+      btnReplay.onclick = () => {
+        SND.sfx.click();
+        startPlaySafe('replay');
+      };
     const btnContinue = document.getElementById('btnContinue');
-    if (btnContinue) btnContinue.onclick = () => {
-      SND.sfx.click();
-      const m = SAVE.get().set.mode || 'free';
-      const safeMode = ['free', 'challenge', 'zen', 'boss', 'wind'].indexOf(m) !== -1 ? m : 'free';
-      if (safeMode === 'challenge' && SAVE.challengePlayedToday()) {
-        UI.toast('Ya jugaste el desafío de hoy 🌙 Elige otro modo', 'info');
-        UI.showModePick();
-        return;
-      }
-      guardFirstRun(() => {
-        G.setMode(safeMode);
-        startPlaySafe();
-      });
-    };
+    if (btnContinue)
+      btnContinue.onclick = () => {
+        SND.sfx.click();
+        const m = SAVE.get().set.mode || 'free';
+        const safeMode =
+          ['free', 'challenge', 'zen', 'boss', 'wind'].indexOf(m) !== -1 ? m : 'free';
+        if (safeMode === 'challenge' && SAVE.challengePlayedToday()) {
+          UI.toast('Ya jugaste el desafío de hoy 🌙 Elige otro modo', 'info');
+          UI.showModePick();
+          return;
+        }
+        guardFirstRun(() => {
+          G.setMode(safeMode);
+          startPlaySafe();
+        });
+      };
     const tutGuide = document.getElementById('btnTutorialGuide');
-    if (tutGuide) tutGuide.onclick = () => { SND.sfx.click(); UI.openGeneric('help'); };
+    if (tutGuide)
+      tutGuide.onclick = () => {
+        SND.sfx.click();
+        UI.openGeneric('help');
+      };
     const tutDone = document.getElementById('btnTutorialDone');
-    if (tutDone) tutDone.onclick = () => {
-      SND.sfx.click();
-      SAVE.finishTutorial();
-      UI.refreshHome();
-      UI.toast('¡Listo! Pulsa JUGAR para empezar 🐤', 'good');
-    };
+    if (tutDone)
+      tutDone.onclick = () => {
+        SND.sfx.click();
+        SAVE.finishTutorial();
+        UI.refreshHome();
+        UI.toast('¡Listo! Pulsa JUGAR para empezar 🐤', 'good');
+      };
     $('btnNextLevel').onclick = () => {
       SND.sfx.click();
       startPlaySafe();
     };
-    $('btnClearHome').onclick = () => { SND.sfx.click(); G.goMenu(); };
-    $('btnPause').onclick = () => { SND.sfx.click(); G.togglePause(); };
-    $('btnResume').onclick = () => { SND.sfx.click(); G.togglePause(); };
+    $('btnClearHome').onclick = () => {
+      SND.sfx.click();
+      G.goMenu();
+    };
+    $('btnPause').onclick = () => {
+      SND.sfx.click();
+      G.togglePause();
+    };
+    $('btnResume').onclick = () => {
+      SND.sfx.click();
+      G.togglePause();
+    };
     $('btnRestart').onclick = () => {
       G.setPaused(false);
       SND.sfx.click();
       startPlaySafe();
     };
-    $('btnExit').onclick = () => { G.setPaused(false); SND.sfx.click(); G.goMenu(); };
+    $('btnExit').onclick = () => {
+      G.setPaused(false);
+      SND.sfx.click();
+      G.goMenu();
+    };
     $('btnRetry').onclick = () => {
       SND.sfx.click();
       startPlaySafe();
     };
-    $('btnOverHome').onclick = () => { SND.sfx.click(); G.goMenu(); };
+    $('btnOverHome').onclick = () => {
+      SND.sfx.click();
+      G.goMenu();
+    };
     $('btnShare').onclick = () => {
       SND.sfx.click();
       shareScore();
     };
-    $('btnGenBack').onclick = () => { SND.sfx.click(); UI.closeGeneric(); };
+    $('btnGenBack').onclick = () => {
+      SND.sfx.click();
+      UI.closeGeneric();
+    };
     $('btnHomeSound').onclick = () => {
       SND.sfx.click();
       const cur = SAVE.get().set.sfx;
@@ -400,11 +527,14 @@ window.APP = (function () {
     };
     $('dailyPill').onclick = () => {
       const r = SAVE.claimDaily();
-      if (!r) { UI.toast('Ya reclamaste tu recompensa de hoy 🎁', 'info'); return; }
+      if (!r) {
+        UI.toast('Ya reclamaste tu recompensa de hoy 🎁', 'info');
+        return;
+      }
       SND.sfx.level();
       UI.toast('🎁 Recompensa diaria: +' + r.reward + ' 🪙 (racha 🔥' + r.streak + ')', 'good');
       UI.refreshHome();
-      SAVE.checkAch().forEach(a => UI.popAch(a));
+      SAVE.checkAch().forEach((a) => UI.popAch(a));
     };
     $('dailyRunPill').onclick = () => {
       if (SAVE.challengePlayedToday()) {
@@ -414,33 +544,51 @@ window.APP = (function () {
       SND.sfx.click();
       guardFirstRun(() => startPlaySafe('challenge'));
     };
-    document.querySelectorAll('[data-nav]').forEach(b => {
-      b.onclick = () => { SND.sfx.click(); UI.openGeneric(b.getAttribute('data-nav'), b.getAttribute('data-tab')); };
+    document.querySelectorAll('[data-nav]').forEach((b) => {
+      b.onclick = () => {
+        SND.sfx.click();
+        UI.openGeneric(b.getAttribute('data-nav'), b.getAttribute('data-tab'));
+      };
     });
 
     // cerrar modal con click fuera
-    $('modal').addEventListener('click', e => { if (e.target === $('modal')) $('modal').classList.add('hidden'); });
+    $('modal').addEventListener('click', (e) => {
+      if (e.target === $('modal')) $('modal').classList.add('hidden');
+    });
 
     // PWA
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
-      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => { });
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
     }
   }
 
   function shareScore() {
     const s = SAVE.get();
-    const msg = '🐤 Pío Vuelo: marqué ' + G.getScore() + ' pts 🏆 y volé ' + Math.floor(G.getDist()) + ' m. ¡Rétame!';
+    const msg =
+      '🐤 Pío Vuelo: marqué ' +
+      G.getScore() +
+      ' pts 🏆 y volé ' +
+      Math.floor(G.getDist()) +
+      ' m. ¡Rétame!';
     const done = () => {
-      if (!s.stats.shared) { s.stats.shared = 1; SAVE.save(); }
-      SAVE.checkAch().forEach(a => UI.popAch(a));
+      if (!s.stats.shared) {
+        s.stats.shared = 1;
+        SAVE.save();
+      }
+      SAVE.checkAch().forEach((a) => UI.popAch(a));
     };
     if (navigator.share) {
-      navigator.share({ title: 'Pío Vuelo', text: msg })
+      navigator
+        .share({ title: 'Pío Vuelo', text: msg })
         .then(done)
         .catch(() => UI.toast('Compartir cancelado', 'info'));
     } else if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(msg)
-        .then(() => { done(); UI.toast('📋 Marcador copiado al portapapeles', 'good'); })
+      navigator.clipboard
+        .writeText(msg)
+        .then(() => {
+          done();
+          UI.toast('📋 Marcador copiado al portapapeles', 'good');
+        })
         .catch(() => UI.toast('No se pudo compartir', ''));
     } else {
       UI.toast('Compartir no disponible en este dispositivo', '');
@@ -450,18 +598,36 @@ window.APP = (function () {
   /* --- Puente Android --- */
   window.__appBack = function () {
     const mp = document.getElementById('screen-modepick');
-    if (mp && !mp.classList.contains('hidden')) { UI.closeModePick(); return 'handled'; }
-    if (!$('registerPrompt').classList.contains('hidden')) { closeRegisterPrompt(); return 'handled'; }
-    if (!$('modal').classList.contains('hidden')) { $('modal').classList.add('hidden'); return 'handled'; }
-    if (G.getState() === 'cleared') { G.goMenu(); return 'handled'; }
+    if (mp && !mp.classList.contains('hidden')) {
+      UI.closeModePick();
+      return 'handled';
+    }
+    if (!$('registerPrompt').classList.contains('hidden')) {
+      closeRegisterPrompt();
+      return 'handled';
+    }
+    if (!$('modal').classList.contains('hidden')) {
+      $('modal').classList.add('hidden');
+      return 'handled';
+    }
+    if (G.getState() === 'cleared') {
+      G.goMenu();
+      return 'handled';
+    }
     if (G.isPlay()) {
       G.togglePause();
       return 'handled';
     }
-    if (UI.current()) { UI.closeGeneric(); return 'handled'; }
+    if (UI.current()) {
+      UI.closeGeneric();
+      return 'handled';
+    }
     const st = G.getState();
     if (st === 'menu') return 'exit';
-    if (st === 'over') { G.goMenu(); return 'handled'; }
+    if (st === 'over') {
+      G.goMenu();
+      return 'handled';
+    }
     return 'handled';
   };
   window.__appShouldExit = function () {
@@ -484,8 +650,12 @@ window.APP = (function () {
       if (document.hidden) G.suspend();
       else G.resumeLoop();
     });
-    window.addEventListener('pagehide', () => { G.suspend(); });
-    window.addEventListener('pageshow', () => { G.resumeLoop(); });
+    window.addEventListener('pagehide', () => {
+      G.suspend();
+    });
+    window.addEventListener('pageshow', () => {
+      G.resumeLoop();
+    });
   }
 
   return { boot };

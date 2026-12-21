@@ -2,12 +2,20 @@
 window.UI = (function () {
   'use strict';
 
-  const $ = id => document.getElementById(id);
+  const $ = (id) => document.getElementById(id);
 
   let currentGeneric = null;
 
   function hideAllScreens() {
-    ['screen-loading', 'screen-home', 'screen-pause', 'screen-over', 'screen-cleared', 'screen-generic', 'screen-modepick'].forEach(id => {
+    [
+      'screen-loading',
+      'screen-home',
+      'screen-pause',
+      'screen-over',
+      'screen-cleared',
+      'screen-generic',
+      'screen-modepick',
+    ].forEach((id) => {
       $(id).classList.add('hidden');
     });
   }
@@ -18,9 +26,12 @@ window.UI = (function () {
     const cv = document.getElementById('homeBird');
     if (!cv || homeRaF) return;
     const c = cv.getContext('2d');
-    const frame = ms => {
+    const frame = (ms) => {
       const home = document.getElementById('screen-home');
-      if (!home || home.classList.contains('hidden') || !document.getElementById('homeBird')) { homeRaF = null; return; }
+      if (!home || home.classList.contains('hidden') || !document.getElementById('homeBird')) {
+        homeRaF = null;
+        return;
+      }
       drawNestScene(c, cv.width, cv.height, ms);
       homeRaF = requestAnimationFrame(frame);
     };
@@ -41,11 +52,13 @@ window.UI = (function () {
   }
   function renderStaticLayer(w, h, bg, fl, po, rg, ni) {
     const off = document.createElement('canvas');
-    off.width = w; off.height = h;
+    off.width = w;
+    off.height = h;
     const c = off.getContext('2d');
     // fondo (decoración)
     const bgG = c.createLinearGradient(0, 0, 0, h);
-    bgG.addColorStop(0, bg.bg1); bgG.addColorStop(1, bg.bg2);
+    bgG.addColorStop(0, bg.bg1);
+    bgG.addColorStop(1, bg.bg2);
     c.fillStyle = bgG;
     c.fillRect(0, 0, w, h);
     c.globalAlpha = 0.28;
@@ -56,17 +69,20 @@ window.UI = (function () {
     // póster enmarcado
     if (po.art) {
       c.fillStyle = 'rgba(255,255,255,.16)';
-      roundRectP(c, 13, 13, 48, 42, 9); c.fill();
+      roundRectP(c, 13, 13, 48, 42, 9);
+      c.fill();
       c.strokeStyle = 'rgba(255,255,255,.4)';
       c.lineWidth = 2;
-      roundRectP(c, 13, 13, 48, 42, 9); c.stroke();
+      roundRectP(c, 13, 13, 48, 42, 9);
+      c.stroke();
       c.font = '24px sans-serif';
       c.fillText(po.art, 37, 44);
     }
     // suelo (decoración)
     const fy = h - 48;
     const fG = c.createLinearGradient(0, fy, 0, h);
-    fG.addColorStop(0, fl.bg1); fG.addColorStop(1, fl.bg2);
+    fG.addColorStop(0, fl.bg1);
+    fG.addColorStop(1, fl.bg2);
     c.fillStyle = fG;
     c.fillRect(0, fy, w, h - fy);
     c.fillStyle = 'rgba(255,255,255,.4)';
@@ -76,11 +92,17 @@ window.UI = (function () {
       c.save();
       c.translate(w / 2, h - 14);
       c.fillStyle = rg.bg1;
-      c.beginPath(); c.ellipse(0, 0, 64, 13, 0, 0, Math.PI * 2); c.fill();
+      c.beginPath();
+      c.ellipse(0, 0, 64, 13, 0, 0, Math.PI * 2);
+      c.fill();
       c.fillStyle = 'rgba(255,255,255,.35)';
-      c.beginPath(); c.ellipse(0, -2, 54, 9, 0, 0, Math.PI * 2); c.fill();
+      c.beginPath();
+      c.ellipse(0, -2, 54, 9, 0, 0, Math.PI * 2);
+      c.fill();
       c.fillStyle = rg.bg2;
-      c.beginPath(); c.ellipse(0, -4, 42, 7, 0, 0, Math.PI * 2); c.fill();
+      c.beginPath();
+      c.ellipse(0, -4, 42, 7, 0, 0, Math.PI * 2);
+      c.fill();
       c.font = '13px sans-serif';
       c.textAlign = 'center';
       c.fillText(rg.art, -32, 4);
@@ -96,19 +118,29 @@ window.UI = (function () {
     const ry = base * 0.42;
     // sombra
     c.fillStyle = 'rgba(0,0,0,.22)';
-    c.beginPath(); c.ellipse(0, 8, base + 6, 7, 0, 0, Math.PI * 2); c.fill();
+    c.beginPath();
+    c.ellipse(0, 8, base + 6, 7, 0, 0, Math.PI * 2);
+    c.fill();
     // ramas exteriores
     c.strokeStyle = '#7a4a22';
     c.lineWidth = 4;
-    c.beginPath(); c.arc(0, 0, base, Math.PI * 1.05, Math.PI * 1.95); c.stroke();
+    c.beginPath();
+    c.arc(0, 0, base, Math.PI * 1.05, Math.PI * 1.95);
+    c.stroke();
     c.strokeStyle = '#8d5a2a';
     c.lineWidth = 3;
-    c.beginPath(); c.arc(0, 0, base - 2, Math.PI * 1.1, Math.PI * 1.9); c.stroke();
+    c.beginPath();
+    c.arc(0, 0, base - 2, Math.PI * 1.1, Math.PI * 1.9);
+    c.stroke();
     // interior
     c.fillStyle = '#a06a30';
-    c.beginPath(); c.ellipse(0, 0, base - 4, ry, 0, 0, Math.PI * 2); c.fill();
+    c.beginPath();
+    c.ellipse(0, 0, base - 4, ry, 0, 0, Math.PI * 2);
+    c.fill();
     c.fillStyle = '#b57939';
-    c.beginPath(); c.ellipse(0, 0, base - 7, ry - 2, 0, 0, Math.PI * 2); c.fill();
+    c.beginPath();
+    c.ellipse(0, 0, base - 7, ry - 2, 0, 0, Math.PI * 2);
+    c.fill();
     // objetos decorativos: 1 por moneda ganada en vuelo (máx. NEST_MAX_OBJ)
     c.font = '11px sans-serif';
     c.textAlign = 'center';
@@ -131,7 +163,22 @@ window.UI = (function () {
     const rg = DAT.getDecor(s.nest.decor.rug);
     const ni = DAT.nestInfo(s.stats.coinsGot || 0);
     // solo se re-pinta la capa estática cuando cambia decoración/nivel/objetos
-    const k = bg.id + '|' + fl.id + '|' + po.id + '|' + rg.id + '|' + ni.level + '|' + ni.objCount + '|' + w + 'x' + h;
+    const k =
+      bg.id +
+      '|' +
+      fl.id +
+      '|' +
+      po.id +
+      '|' +
+      rg.id +
+      '|' +
+      ni.level +
+      '|' +
+      ni.objCount +
+      '|' +
+      w +
+      'x' +
+      h;
     if (!nestStatic || nestStatic.k !== k) {
       nestStatic = { k: k, off: renderStaticLayer(w, h, bg, fl, po, rg, ni) };
     }
@@ -176,10 +223,16 @@ window.UI = (function () {
     }
     const flap = 0.62 + 0.38 * Math.sin(ms / 95);
     ENTS.drawBird(c, nx, ny - 6 + bob, {
-      skin: skin, hat: hat, t: ms / 600,
-      wingPhase: flap, squash: 1, rot: Math.sin(ms / 420) * 0.05, r: 20,
+      skin: skin,
+      hat: hat,
+      t: ms / 600,
+      wingPhase: flap,
+      squash: 1,
+      rot: Math.sin(ms / 420) * 0.05,
+      r: 20,
       stage: SAVE.skinStage(s.skin),
-      golden: !!skin.golden, ghost: false
+      golden: !!skin.golden,
+      ghost: false,
     });
   }
 
@@ -200,16 +253,23 @@ window.UI = (function () {
     const s = SAVE.get();
     const best = (s.stats && s.stats.best) || 0;
     const flights = (s.stats && s.stats.flights) || 0;
-    const streak = (SAVE.dailyInfo ? (SAVE.dailyInfo().streak || 0) : (s.dailyStreak || 0));
+    const streak = SAVE.dailyInfo ? SAVE.dailyInfo().streak || 0 : s.dailyStreak || 0;
     $('homeCoins').textContent = s.coins;
     $('homeBest').textContent = best;
-    const hb = document.getElementById('homeBestHero'); if (hb) hb.textContent = best;
-    const hf = document.getElementById('homeFlightsHero'); if (hf) hf.textContent = flights;
-    const hs = document.getElementById('homeStreakHero'); if (hs) hs.textContent = streak;
-    const ps = document.getElementById('btnPlaySub'); if (ps) ps.textContent = best ? ('Récord: ' + best + ' pts · Nivel ' + s.level) : 'Elige un modo y supera tu récord.';
+    const hb = document.getElementById('homeBestHero');
+    if (hb) hb.textContent = best;
+    const hf = document.getElementById('homeFlightsHero');
+    if (hf) hf.textContent = flights;
+    const hs = document.getElementById('homeStreakHero');
+    if (hs) hs.textContent = streak;
+    const ps = document.getElementById('btnPlaySub');
+    if (ps)
+      ps.textContent = best
+        ? 'Récord: ' + best + ' pts · Nivel ' + s.level
+        : 'Elige un modo y supera tu récord.';
     $('homeLevel').textContent = 'Nv. ' + s.level;
     const cur = SAVE.xpFor(s.level);
-    $('homeXp').style.width = Math.min(100, Math.round(s.xp / cur * 100)) + '%';
+    $('homeXp').style.width = Math.min(100, Math.round((s.xp / cur) * 100)) + '%';
     const partsEl = document.getElementById('homeParts');
     if (partsEl) partsEl.textContent = SAVE.partsCount();
     const nmEl = document.getElementById('homeName');
@@ -218,7 +278,9 @@ window.UI = (function () {
     if (shEl) {
       const stock = SAVE.shieldCount();
       shEl.textContent = '🛡️ ' + stock;
-      shEl.title = 'Escudos guardados: ' + stock +
+      shEl.title =
+        'Escudos guardados: ' +
+        stock +
         '. Se acumulan entre compras, pero cada partida solo puede gastar 1 al bloquear un choque. Los 🛡️ que recoges en vuelo son aparte y solo duran esa partida.';
     }
     const stop = document.getElementById('homeSoundIco');
@@ -236,9 +298,13 @@ window.UI = (function () {
     // Continuar: retoma el último modo guardado (el progreso meta ya está a salvo)
     const cont = document.getElementById('btnContinue');
     if (cont) {
-      const label = { free: 'Vuelo libre', zen: 'Zen', boss: 'Jefe', wind: 'Viento' }[s.set.mode] || 'Vuelo libre';
+      const label =
+        { free: 'Vuelo libre', zen: 'Zen', boss: 'Jefe', wind: 'Viento' }[s.set.mode] ||
+        'Vuelo libre';
       cont.querySelector('.bc-title').textContent = 'Continuar · ' + label;
-      cont.querySelector('.bc-sub').textContent = s.stats.flights ? 'Récord ' + s.stats.best + ' pts · Nv. ' + s.level : 'Tu primer vuelo te espera';
+      cont.querySelector('.bc-sub').textContent = s.stats.flights
+        ? 'Récord ' + s.stats.best + ' pts · Nv. ' + s.level
+        : 'Tu primer vuelo te espera';
     }
     // Avisos importantes (recompensas, misiones, herramientas rotas)
     const notice = document.getElementById('homeNotice');
@@ -246,9 +312,26 @@ window.UI = (function () {
       const alerts = homeAlerts(s);
       if (alerts.length) {
         notice.classList.remove('hidden');
-        notice.innerHTML = alerts.slice(0, 2).map(a => '<button class="home-alert ' + a.kind + '" data-alert="' + a.action + '"><span>' + a.icon + '</span><b>' + a.text + '</b></button>').join('');
-        notice.querySelectorAll('[data-alert]').forEach(b => {
-          b.onclick = () => { SND.sfx.click(); handleAlert(b.getAttribute('data-alert')); };
+        notice.innerHTML = alerts
+          .slice(0, 2)
+          .map(
+            (a) =>
+              '<button class="home-alert ' +
+              a.kind +
+              '" data-alert="' +
+              a.action +
+              '"><span>' +
+              a.icon +
+              '</span><b>' +
+              a.text +
+              '</b></button>',
+          )
+          .join('');
+        notice.querySelectorAll('[data-alert]').forEach((b) => {
+          b.onclick = () => {
+            SND.sfx.click();
+            handleAlert(b.getAttribute('data-alert'));
+          };
         });
       } else {
         notice.classList.add('hidden');
@@ -273,13 +356,21 @@ window.UI = (function () {
 
   function setRemoteState(next) {
     if (next && Array.isArray(next.events)) remoteEvents = next.events.slice();
-    if (next && next.config && typeof next.config === 'object') remoteConfig = Object.assign({}, next.config);
-    if (next && next.ban && typeof next.ban === 'object') remoteBan = Object.assign({ active: false, reason: '' }, next.ban);
+    if (next && next.config && typeof next.config === 'object')
+      remoteConfig = Object.assign({}, next.config);
+    if (next && next.ban && typeof next.ban === 'object')
+      remoteBan = Object.assign({ active: false, reason: '' }, next.ban);
     updateEventBadge();
   }
-  function getRemoteConfig() { return remoteConfig || {}; }
-  function getRemoteBan() { return remoteBan || { active: false, reason: '' }; }
-  function eventsEnabled() { return !remoteConfig || remoteConfig.events !== false; }
+  function getRemoteConfig() {
+    return remoteConfig || {};
+  }
+  function getRemoteBan() {
+    return remoteBan || { active: false, reason: '' };
+  }
+  function eventsEnabled() {
+    return !remoteConfig || remoteConfig.events !== false;
+  }
   function activeRemoteEvents() {
     return eventsEnabled() && Array.isArray(remoteEvents) ? remoteEvents : [];
   }
@@ -296,21 +387,75 @@ window.UI = (function () {
   // Avisos de la portada, ordenados por importancia.
   function homeAlerts(s) {
     const out = [];
-    if (remoteBan && remoteBan.active) out.push({ icon: '⛔', text: 'Cuenta bloqueada: ' + (remoteBan.reason || 'contacta al equipo'), kind: 'warn', action: 'events' });
-    if (remoteConfig && remoteConfig.maintenance) out.push({ icon: '🛠️', text: 'Mantenimiento activo: algunas funciones pueden fallar', kind: 'warn', action: 'events' });
-    if (remoteConfig && remoteConfig.notice) out.push({ icon: '📢', text: String(remoteConfig.notice).slice(0, 120), kind: 'info', action: 'events' });
+    if (remoteBan && remoteBan.active)
+      out.push({
+        icon: '⛔',
+        text: 'Cuenta bloqueada: ' + (remoteBan.reason || 'contacta al equipo'),
+        kind: 'warn',
+        action: 'events',
+      });
+    if (remoteConfig && remoteConfig.maintenance)
+      out.push({
+        icon: '🛠️',
+        text: 'Mantenimiento activo: algunas funciones pueden fallar',
+        kind: 'warn',
+        action: 'events',
+      });
+    if (remoteConfig && remoteConfig.notice)
+      out.push({
+        icon: '📢',
+        text: String(remoteConfig.notice).slice(0, 120),
+        kind: 'info',
+        action: 'events',
+      });
     const events = activeRemoteEvents();
-    if (events.length) { var extra = events.length > 1 ? (' +' + (events.length - 1) + ')') : ''; out.push({ icon: '🎪', text: events[0].name + extra, kind: 'good', action: 'events' }); }
+    if (events.length) {
+      var extra = events.length > 1 ? ' +' + (events.length - 1) + ')' : '';
+      out.push({
+        icon: '🎪',
+        text: events[0].name + extra,
+        kind: 'good',
+        action: 'events',
+      });
+    }
     const daily = SAVE.dailyInfo();
-    if (daily.ready) out.push({ icon: '🎁', text: 'Recompensa diaria disponible', kind: 'good', action: 'daily' });
-    const claim = DAT.MISSIONS.filter(m => SAVE.missionProgress(m) >= m.target && !SAVE.missionDoneToday(m)).length;
-    if (claim) out.push({ icon: '📋', text: claim + ' misión' + (claim === 1 ? '' : 'es') + ' por reclamar', kind: 'info', action: 'missions' });
-    const broken = DAT.TOOLS.filter(t => SAVE.itemCount(t.key) > 0 && !SAVE.toolUsable(t.key));
-    if (broken.length) out.push({ icon: '🔧', text: broken.length + ' herramienta' + (broken.length === 1 ? '' : 's') + ' sin durabilidad', kind: 'warn', action: 'tools' });
+    if (daily.ready)
+      out.push({
+        icon: '🎁',
+        text: 'Recompensa diaria disponible',
+        kind: 'good',
+        action: 'daily',
+      });
+    const claim = DAT.MISSIONS.filter(
+      (m) => SAVE.missionProgress(m) >= m.target && !SAVE.missionDoneToday(m),
+    ).length;
+    if (claim)
+      out.push({
+        icon: '📋',
+        text: claim + ' misión' + (claim === 1 ? '' : 'es') + ' por reclamar',
+        kind: 'info',
+        action: 'missions',
+      });
+    const broken = DAT.TOOLS.filter((t) => SAVE.itemCount(t.key) > 0 && !SAVE.toolUsable(t.key));
+    if (broken.length)
+      out.push({
+        icon: '🔧',
+        text:
+          broken.length + ' herramienta' + (broken.length === 1 ? '' : 's') + ' sin durabilidad',
+        kind: 'warn',
+        action: 'tools',
+      });
     if (!SAVE.challengePlayedToday()) {
-      const rc = (typeof SAVE.getRemoteDailyChallenge === 'function' && SAVE.getRemoteDailyChallenge()) || null;
+      const rc =
+        (typeof SAVE.getRemoteDailyChallenge === 'function' && SAVE.getRemoteDailyChallenge()) ||
+        null;
       const maxCoins = rc && rc.coins > 0 ? rc.coins : 150;
-      out.push({ icon: '🌙', text: 'Desafío diario sin jugar · hasta ' + maxCoins + ' monedas', kind: 'info', action: 'dailyrun' });
+      out.push({
+        icon: '🌙',
+        text: 'Desafío diario sin jugar · hasta ' + maxCoins + ' monedas',
+        kind: 'info',
+        action: 'dailyrun',
+      });
     }
     return out;
   }
@@ -318,22 +463,35 @@ window.UI = (function () {
   function handleAlert(action) {
     if (action === 'daily') {
       const r = SAVE.claimDaily();
-      if (r) { SND.sfx.achieve(); FX.confetti(400, 150); toast('🎁 +' + r.reward + ' monedas · racha ' + r.streak, 'good'); }
+      if (r) {
+        SND.sfx.achieve();
+        FX.confetti(400, 150);
+        toast('🎁 +' + r.reward + ' monedas · racha ' + r.streak, 'good');
+      }
       refreshHome();
     } else if (action === 'missions') openGeneric('missions');
     else if (action === 'tools') openGeneric('shop', 'tools');
     else if (action === 'events') openGeneric('events');
     else if (action === 'dailyrun') {
-      if (SAVE.challengePlayedToday()) { toast('Ya jugaste el desafío de hoy', 'info'); return; }
+      if (SAVE.challengePlayedToday()) {
+        toast('Ya jugaste el desafío de hoy', 'info');
+        return;
+      }
       const start = () => {
-        if (getRemoteBan && getRemoteBan().active) { toast('Tu cuenta está bloqueada', 'warning'); return; }
-        if (getRemoteConfig && getRemoteConfig().maintenance) { toast('Juego en mantenimiento', 'warning'); return; }
-        G.setMode('challenge'); G.startPlay();
+        if (getRemoteBan && getRemoteBan().active) {
+          toast('Tu cuenta está bloqueada', 'warning');
+          return;
+        }
+        if (getRemoteConfig && getRemoteConfig().maintenance) {
+          toast('Juego en mantenimiento', 'warning');
+          return;
+        }
+        G.setMode('challenge');
+        G.startPlay();
       };
       if (typeof window.__pioFirstRunGuard === 'function') window.__pioFirstRunGuard(start);
       else start();
-    }
-    else if (action === 'inventory') openGeneric('inventory');
+    } else if (action === 'inventory') openGeneric('inventory');
   }
 
   // Pequeños contadores de novedad en los accesos rápidos.
@@ -344,16 +502,20 @@ window.UI = (function () {
       el.textContent = n > 99 ? '99+' : String(n);
       el.classList.toggle('hidden', !n);
     };
-    const claim = DAT.MISSIONS.filter(m => SAVE.missionProgress(m) >= m.target && !SAVE.missionDoneToday(m)).length;
+    const claim = DAT.MISSIONS.filter(
+      (m) => SAVE.missionProgress(m) >= m.target && !SAVE.missionDoneToday(m),
+    ).length;
     set('badgeMissions', claim);
     let passN = (SAVE.passReached ? SAVE.passReached() - SAVE.passClaimedCount() : 0) || 0;
     if (SAVE.passPremiumActive && SAVE.passPremiumActive()) {
       passN += Math.max(0, SAVE.passPremiumReached() - SAVE.passPremiumClaimedCount());
     }
     set('badgePass', Math.max(0, passN));
-    const readyEggs = SAVE.eggIncubating().filter(e => e.done).length;
+    const readyEggs = SAVE.eggIncubating().filter((e) => e.done).length;
     set('badgeHome', readyEggs);
-    const lowTools = DAT.TOOLS.filter(t => SAVE.itemCount(t.key) > 0 && SAVE.toolDurInfo(t.key).pct <= 25).length;
+    const lowTools = DAT.TOOLS.filter(
+      (t) => SAVE.itemCount(t.key) > 0 && SAVE.toolDurInfo(t.key).pct <= 25,
+    ).length;
     set('badgeTools', lowTools);
     updateEventBadge();
   }
@@ -385,7 +547,10 @@ window.UI = (function () {
             btn.className = 'eggpill-btn';
             btn.setAttribute('data-hatch', String(i));
             btn.textContent = 'Eclosionar';
-            btn.onclick = () => { SND.sfx.click(); hatchEggAction(i); };
+            btn.onclick = () => {
+              SND.sfx.click();
+              hatchEggAction(i);
+            };
             pill.appendChild(btn);
           }
         }
@@ -398,29 +563,62 @@ window.UI = (function () {
     const s = SAVE.get();
     const ni = DAT.nestInfo(s.stats.coinsGot || 0);
     const html = [];
-    html.push('<div class="nest-line"><span class="nest-ico">🪺</span><span class="nest-lvl">' + ni.name + '</span><span class="nest-pct">' + ni.objCount + ' objetos</span></div>');
+    html.push(
+      '<div class="nest-line"><span class="nest-ico">🪺</span><span class="nest-lvl">' +
+        ni.name +
+        '</span><span class="nest-pct">' +
+        ni.objCount +
+        ' objetos</span></div>',
+    );
     html.push('<div class="eggbar"><i style="width:' + ni.pct + '%"></i></div>');
-    if (ni.next) html.push('<div class="nest-sub">Nivel ' + (ni.level + 2) + ': ' + ni.next.name + ' con ' + ni.next.coins + ' monedas en vuelo</div>');
+    if (ni.next)
+      html.push(
+        '<div class="nest-sub">Nivel ' +
+          (ni.level + 2) +
+          ': ' +
+          ni.next.name +
+          ' con ' +
+          ni.next.coins +
+          ' monedas en vuelo</div>',
+      );
     else html.push('<div class="nest-sub">¡Nido legendario! 🎉</div>');
     const eggs = SAVE.eggIncubating();
     if (eggs.length) {
       eggs.forEach((e, i) => {
         const d = DAT.getEgg(e.id);
-        html.push('<div class="eggpill' + (e.done ? ' ready' : '') + '">' +
-          '<span class="eggpill-ico">' + (e.done ? '🐣' : '🥚') + '</span>' +
-          '<span class="eggpill-name">' + (d ? d.name : 'Huevo') + '</span>' +
-          '<span class="eggbar sm"><i style="width:' + e.pct + '%"></i></span>' +
-          (e.done
-            ? '<button class="eggpill-btn" data-hatch="' + i + '">Eclosionar</button>'
-            : '<span class="eggpill-time">' + fmtLeft(e.leftMs) + '</span>') +
-          '</div>');
+        html.push(
+          '<div class="eggpill' +
+            (e.done ? ' ready' : '') +
+            '">' +
+            '<span class="eggpill-ico">' +
+            (e.done ? '🐣' : '🥚') +
+            '</span>' +
+            '<span class="eggpill-name">' +
+            (d ? d.name : 'Huevo') +
+            '</span>' +
+            '<span class="eggbar sm"><i style="width:' +
+            e.pct +
+            '%"></i></span>' +
+            (e.done
+              ? '<button class="eggpill-btn" data-hatch="' + i + '">Eclosionar</button>'
+              : '<span class="eggpill-time">' + fmtLeft(e.leftMs) + '</span>') +
+            '</div>',
+        );
       });
     } else {
       const slots = SAVE.eggSlotsFree();
-      html.push('<div class="nest-sub">Sin huevos incubando · ' + slots + ' hueco' + (slots === 1 ? '' : 's') + ' libre' + (slots === 1 ? '' : 's') + ' en la incubadora</div>');
+      html.push(
+        '<div class="nest-sub">Sin huevos incubando · ' +
+          slots +
+          ' hueco' +
+          (slots === 1 ? '' : 's') +
+          ' libre' +
+          (slots === 1 ? '' : 's') +
+          ' en la incubadora</div>',
+      );
     }
     el.innerHTML = html.join('');
-    el.querySelectorAll('[data-hatch]').forEach(b => {
+    el.querySelectorAll('[data-hatch]').forEach((b) => {
       b.onclick = () => {
         SND.sfx.click();
         hatchEggAction(parseInt(b.getAttribute('data-hatch'), 10));
@@ -450,7 +648,7 @@ window.UI = (function () {
     }
     SND.sfx.achieve();
     refreshHome();
-    SAVE.checkAch().forEach(a => popAch(a));
+    SAVE.checkAch().forEach((a) => popAch(a));
   }
 
   /* Popup de elección de modo: JUGAR en la pantalla principal */
@@ -466,7 +664,9 @@ window.UI = (function () {
     $('screen-modepick').classList.add('hidden');
     showHome();
   }
-  function isModePickOpen() { return modePickOpen; }
+  function isModePickOpen() {
+    return modePickOpen;
+  }
   function refreshModePick() {
     const setTag = (id, txt) => {
       const el = document.getElementById(id);
@@ -476,15 +676,37 @@ window.UI = (function () {
     setTag('mpFreeSub', s.stats.best ? '· Récord ' + s.stats.best + ' pts' : '');
     setTag('mpGoalSub', '· Meta ' + SAVE.getGoalPipes() + ' tubos');
     const rec = SAVE.killRecord ? SAVE.killRecord() : { best: 0 };
-    setTag('mpRecordSub', rec.best > 0 ? ('· 🎯 ' + rec.best + ' eliminados') : '· Dispara y rompe el récord');
-    setTag('mpDuelSub', (s.stats.duelWins || 0) ? '· 🏆 ' + s.stats.duelWins : '');
-    setTag('mpPvpSub', (s.stats.mpWins || 0) ? '· 🌐 ' + s.stats.mpWins + ' victorias' : (s.stats.mpMatches ? '· ' + s.stats.mpMatches + ' carreras' : '· Online 1v1'));
+    setTag(
+      'mpRecordSub',
+      rec.best > 0 ? '· 🎯 ' + rec.best + ' eliminados' : '· Dispara y rompe el récord',
+    );
+    setTag('mpDuelSub', s.stats.duelWins || 0 ? '· 🏆 ' + s.stats.duelWins : '');
+    setTag(
+      'mpPvpSub',
+      s.stats.mpWins || 0
+        ? '· 🌐 ' + s.stats.mpWins + ' victorias'
+        : s.stats.mpMatches
+          ? '· ' + s.stats.mpMatches + ' carreras'
+          : '· Online 1v1',
+    );
     setTag('mpDailySub', SAVE.challengePlayedToday() ? '🌙 Ya jugaste hoy' : '');
-    setTag('mpZenSub', (s.stats.zenBest || 0) ? '· Mejor ' + s.stats.zenBest + ' m' : '');
-    setTag('mpBossSub', (s.stats.bossDefeated || 0) ? '· 👹 ' + s.stats.bossDefeated + ' derrotados' : '');
-    setTag('mpWindSub', (s.stats.windZones || 0) ? '· 💨 ' + s.stats.windZones + ' tramos' : '');
+    setTag('mpZenSub', s.stats.zenBest || 0 ? '· Mejor ' + s.stats.zenBest + ' m' : '');
+    setTag(
+      'mpBossSub',
+      s.stats.bossDefeated || 0 ? '· 👹 ' + s.stats.bossDefeated + ' derrotados' : '',
+    );
+    setTag('mpWindSub', s.stats.windZones || 0 ? '· 💨 ' + s.stats.windZones + ' tramos' : '');
     const m = G.getMode();
-    [['mpFree', 'free'], ['mpGoal', 'goal'], ['mpRecord', 'record'], ['mpDuel', 'duel'], ['mpDaily', 'challenge'], ['mpZen', 'zen'], ['mpBoss', 'boss'], ['mpWind', 'wind']].forEach(pair => {
+    [
+      ['mpFree', 'free'],
+      ['mpGoal', 'goal'],
+      ['mpRecord', 'record'],
+      ['mpDuel', 'duel'],
+      ['mpDaily', 'challenge'],
+      ['mpZen', 'zen'],
+      ['mpBoss', 'boss'],
+      ['mpWind', 'wind'],
+    ].forEach((pair) => {
       const el = document.getElementById(pair[0]);
       if (el) el.classList.toggle('active', m === pair[1]);
     });
@@ -506,8 +728,8 @@ window.UI = (function () {
 
   function mpOpts() {
     return {
-      maps: (window.DAT && DAT.MAPS) ? DAT.MAPS.map(m => m.id) : [],
-      diffs: (window.DAT && DAT.DIFFS) ? DAT.DIFFS.map(d => d.id) : []
+      maps: window.DAT && DAT.MAPS ? DAT.MAPS.map((m) => m.id) : [],
+      diffs: window.DAT && DAT.DIFFS ? DAT.DIFFS.map((d) => d.id) : [],
     };
   }
 
@@ -519,7 +741,7 @@ window.UI = (function () {
     const sel = document.createElement('select');
     sel.id = id;
     sel.className = 'mp-input';
-    options.forEach(o => {
+    options.forEach((o) => {
       const opt = document.createElement('option');
       opt.value = o[0];
       opt.textContent = o[1];
@@ -541,7 +763,7 @@ window.UI = (function () {
     if (btn && btn.disabled) return;
     SND.sfx.click();
     const winBy = mpVal('mpWinBy') || 'survival';
-    const checked = id => !!(document.getElementById(id) && document.getElementById(id).checked);
+    const checked = (id) => !!(document.getElementById(id) && document.getElementById(id).checked);
     const raw = {
       mode: winBy === 'goal' ? 'goal' : 'free',
       winBy: winBy,
@@ -553,46 +775,80 @@ window.UI = (function () {
       enemies: checked('mpEnemies'),
       powers: checked('mpPowers'),
       seedMode: mpVal('mpSeedMode') || 'daily',
-      seed: mpVal('mpSeed')
+      seed: mpVal('mpSeed'),
     };
     const cfg = MP.normalizeConfig(raw, mpOpts());
-    if (btn) { btn.disabled = true; btn.textContent = 'CREANDO…'; }
-    CLOUD.createDuel(cfg).then(room => {
-      if (btn) { btn.disabled = false; btn.textContent = 'CREAR SALA'; }
-      if (!room) { toast('No se pudo crear la sala', 'warning'); return; }
-      SND.sfx.level();
-      mpRoom = room;
-      mpWatch();
-      renderMultiplayer();
-    }).catch(err => {
-      if (btn) { btn.disabled = false; btn.textContent = 'CREAR SALA'; }
-      toast('⚠️ ' + ((err && err.message) || 'No se pudo crear la sala'), 'warning');
-    });
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'CREANDO…';
+    }
+    CLOUD.createDuel(cfg)
+      .then((room) => {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = 'CREAR SALA';
+        }
+        if (!room) {
+          toast('No se pudo crear la sala', 'warning');
+          return;
+        }
+        SND.sfx.level();
+        mpRoom = room;
+        mpWatch();
+        renderMultiplayer();
+      })
+      .catch((err) => {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = 'CREAR SALA';
+        }
+        toast('⚠️ ' + ((err && err.message) || 'No se pudo crear la sala'), 'warning');
+      });
   }
 
   function mpJoin(btn) {
     if (btn && btn.disabled) return;
     SND.sfx.click();
     const code = MP.cleanCode(mpVal('mpJoinCode'));
-    if (!MP.isValidCode(code)) { SND.sfx.deny(); toast('Escribe un código de 6 caracteres', 'warning'); return; }
-    if (btn) { btn.disabled = true; btn.textContent = 'ENTRANDO…'; }
-    CLOUD.joinDuel(code).then(room => {
-      if (btn) { btn.disabled = false; btn.textContent = 'UNIRSE'; }
-      SND.sfx.level();
-      mpRoom = room;
-      mpWatch();
-      renderMultiplayer();
-    }).catch(err => {
-      if (btn) { btn.disabled = false; btn.textContent = 'UNIRSE'; }
-      toast('⚠️ ' + ((err && err.message) || 'No se pudo entrar en la sala'), 'warning');
-    });
+    if (!MP.isValidCode(code)) {
+      SND.sfx.deny();
+      toast('Escribe un código de 6 caracteres', 'warning');
+      return;
+    }
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'ENTRANDO…';
+    }
+    CLOUD.joinDuel(code)
+      .then((room) => {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = 'UNIRSE';
+        }
+        SND.sfx.level();
+        mpRoom = room;
+        mpWatch();
+        renderMultiplayer();
+      })
+      .catch((err) => {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = 'UNIRSE';
+        }
+        toast('⚠️ ' + ((err && err.message) || 'No se pudo entrar en la sala'), 'warning');
+      });
   }
 
   function mpWatch() {
     if (!mpRoom || !CLOUD.watchDuel) return;
-    if (mpStopWatch) { try { mpStopWatch(); } catch (e) { } mpStopWatch = null; }
+    if (mpStopWatch) {
+      try {
+        mpStopWatch();
+      } catch (e) {}
+      mpStopWatch = null;
+    }
     const code = mpRoom.code;
-    mpStopWatch = CLOUD.watchDuel(code, room => {
+    mpStopWatch = CLOUD.watchDuel(code, (room) => {
       if (!mpRoom || mpRoom.code !== code) return;
       mpRoom = room;
       if (!room) {
@@ -618,7 +874,10 @@ window.UI = (function () {
       mpLaunch(room);
       return;
     }
-    if (mpCountdownTimer) { clearInterval(mpCountdownTimer); mpCountdownTimer = null; }
+    if (mpCountdownTimer) {
+      clearInterval(mpCountdownTimer);
+      mpCountdownTimer = null;
+    }
     if (room.state === 'finished') mpAutoStartStop();
     else mpAutoStartWatch(room);
     if (currentGeneric === 'pvp') renderMultiplayer();
@@ -628,7 +887,10 @@ window.UI = (function () {
      10 s. El anfitrión puede adelantarla; el invitado solo espera. La hora se
      deduce de updatedAt (la unión del rival), así ambos ven casi lo mismo. */
   function mpAutoStartStop() {
-    if (mpAutoTimer) { clearInterval(mpAutoTimer); mpAutoTimer = null; }
+    if (mpAutoTimer) {
+      clearInterval(mpAutoTimer);
+      mpAutoTimer = null;
+    }
     mpAutoCode = '';
     mpAutoStarting = false;
     mpAutoRetryAt = 0;
@@ -636,17 +898,29 @@ window.UI = (function () {
 
   function mpAutoStartText(left, isHost) {
     if (left > 0) {
-      return '🕒 Rival listo · empieza en ' + Math.max(1, Math.ceil(left / 1000)) + ' s' +
-        (isHost ? ' (puedes empezar ya)' : '…');
+      return (
+        '🕒 Rival listo · empieza en ' +
+        Math.max(1, Math.ceil(left / 1000)) +
+        ' s' +
+        (isHost ? ' (puedes empezar ya)' : '…')
+      );
     }
-    return isHost ? '🕒 Rival listo · ¡ya! Preparando la salida…' : '🕒 Rival listo · esperando al anfitrión…';
+    return isHost
+      ? '🕒 Rival listo · ¡ya! Preparando la salida…'
+      : '🕒 Rival listo · esperando al anfitrión…';
   }
 
   function mpAutoStartTick() {
     const room = mpRoom;
-    if (!room || mpAutoCode !== room.code) { mpAutoStartStop(); return; }
-    if (!window.MP || !MP.isReady(room) || room.state !== 'waiting') { mpAutoStartStop(); return; }
-    const me = (window.CLOUD && CLOUD.session) ? (CLOUD.session().uid || '') : '';
+    if (!room || mpAutoCode !== room.code) {
+      mpAutoStartStop();
+      return;
+    }
+    if (!window.MP || !MP.isReady(room) || room.state !== 'waiting') {
+      mpAutoStartStop();
+      return;
+    }
+    const me = window.CLOUD && CLOUD.session ? CLOUD.session().uid || '' : '';
     const isHost = !!(room.host && room.host.uid === me);
     const left = MP.autoStartLeft(room, Date.now());
     const el = document.getElementById('mpCount');
@@ -656,14 +930,16 @@ window.UI = (function () {
     if (!isHost || left > 0 || currentGeneric !== 'pvp') return;
     if (mpAutoStarting || Date.now() < mpAutoRetryAt) return;
     mpAutoStarting = true;
-    CLOUD.startDuel(room.code).then(ok => {
-      if (ok) return;
-      mpAutoStarting = false;
-      mpAutoRetryAt = Date.now() + 3000;
-    }).catch(() => {
-      mpAutoStarting = false;
-      mpAutoRetryAt = Date.now() + 3000;
-    });
+    CLOUD.startDuel(room.code)
+      .then((ok) => {
+        if (ok) return;
+        mpAutoStarting = false;
+        mpAutoRetryAt = Date.now() + 3000;
+      })
+      .catch(() => {
+        mpAutoStarting = false;
+        mpAutoRetryAt = Date.now() + 3000;
+      });
   }
 
   function mpAutoStartWatch(room) {
@@ -671,7 +947,10 @@ window.UI = (function () {
       mpAutoStartStop();
       return;
     }
-    if (mpAutoTimer && mpAutoCode === room.code) { mpAutoStartTick(); return; }
+    if (mpAutoTimer && mpAutoCode === room.code) {
+      mpAutoStartTick();
+      return;
+    }
     mpAutoStartStop();
     mpAutoCode = room.code;
     mpAutoStartTick();
@@ -679,16 +958,23 @@ window.UI = (function () {
   }
 
   function mpShowCountdown(room) {
-    if (mpCountdownTimer) { clearInterval(mpCountdownTimer); mpCountdownTimer = null; }
+    if (mpCountdownTimer) {
+      clearInterval(mpCountdownTimer);
+      mpCountdownTimer = null;
+    }
     const paint = () => {
       const el = document.getElementById('mpCount');
       if (!el) return;
       const left = Math.max(0, Math.ceil((room.startAt - Date.now()) / 1000));
-      el.textContent = left > 0 ? ('🕒 Empieza en ' + left + '…') : '🕒 ¡Ya!';
+      el.textContent = left > 0 ? '🕒 Empieza en ' + left + '…' : '🕒 ¡Ya!';
     };
     paint();
     mpCountdownTimer = setInterval(() => {
-      if (!mpRoom || mpRoom.code !== room.code) { clearInterval(mpCountdownTimer); mpCountdownTimer = null; return; }
+      if (!mpRoom || mpRoom.code !== room.code) {
+        clearInterval(mpCountdownTimer);
+        mpCountdownTimer = null;
+        return;
+      }
       paint();
       if (Date.now() >= room.startAt - 40) {
         clearInterval(mpCountdownTimer);
@@ -701,31 +987,53 @@ window.UI = (function () {
   function mpLaunch(room) {
     if (mpLaunching || !room) return;
     mpLaunching = true;
-    if (mpCountdownTimer) { clearInterval(mpCountdownTimer); mpCountdownTimer = null; }
+    if (mpCountdownTimer) {
+      clearInterval(mpCountdownTimer);
+      mpCountdownTimer = null;
+    }
     mpAutoStartStop();
-    if (mpStopWatch) { try { mpStopWatch(); } catch (e) { } mpStopWatch = null; }
+    if (mpStopWatch) {
+      try {
+        mpStopWatch();
+      } catch (e) {}
+      mpStopWatch = null;
+    }
     mpRoom = null;
     currentGeneric = null; // el juego toma el control de la pantalla
     // Si se cae la conexión durante la carrera, RTDB marcará la caída y el
     // rival podrá terminar sin esperar eternamente.
     if (window.CLOUD && CLOUD.armDuelDisconnect) {
-      try { CLOUD.armDuelDisconnect(room.code); } catch (e) { }
+      try {
+        CLOUD.armDuelDisconnect(room.code);
+      } catch (e) {}
     }
     G.startPvp(room);
     mpLaunching = false;
   }
 
   function mpLeaveRoom() {
-    if (mpCountdownTimer) { clearInterval(mpCountdownTimer); mpCountdownTimer = null; }
+    if (mpCountdownTimer) {
+      clearInterval(mpCountdownTimer);
+      mpCountdownTimer = null;
+    }
     mpAutoStartStop();
-    if (mpStopWatch) { try { mpStopWatch(); } catch (e) { } mpStopWatch = null; }
+    if (mpStopWatch) {
+      try {
+        mpStopWatch();
+      } catch (e) {}
+      mpStopWatch = null;
+    }
     const code = mpRoom && mpRoom.code;
     mpRoom = null;
     if (window.CLOUD && CLOUD.disarmDuelDisconnect) {
-      try { CLOUD.disarmDuelDisconnect(); } catch (e) { }
+      try {
+        CLOUD.disarmDuelDisconnect();
+      } catch (e) {}
     }
     if (code && window.CLOUD && CLOUD.leaveDuel) {
-      try { CLOUD.leaveDuel(code); } catch (e) { }
+      try {
+        CLOUD.leaveDuel(code);
+      } catch (e) {}
     }
   }
 
@@ -755,16 +1063,18 @@ window.UI = (function () {
     const cur = SAVE.getGoalPipes();
     const card = document.createElement('div');
     card.className = 'prog-card';
-    card.innerHTML = '<h3>🎯 CARRERA CON METAS</h3>' +
+    card.innerHTML =
+      '<h3>🎯 CARRERA CON METAS</h3>' +
       '<div class="set-note">Elige cuántos tubos hay que cruzar. La carrera termina al alcanzar la meta y queda un récord propio separado del modo Libre.</div>';
     const grid = document.createElement('div');
     grid.className = 'goal-grid';
     const info = document.createElement('div');
     info.className = 'set-note goal-info';
-    const paintInfo = n => {
-      info.textContent = 'Meta actual: ' + n + ' tubos · el progreso se ve en el HUD y en el mapa táctico.';
+    const paintInfo = (n) => {
+      info.textContent =
+        'Meta actual: ' + n + ' tubos · el progreso se ve en el HUD y en el mapa táctico.';
     };
-    SAVE.GOAL_PIPES.forEach(n => {
+    SAVE.GOAL_PIPES.forEach((n) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'goal-pick' + (n === cur ? ' active' : '');
@@ -772,7 +1082,7 @@ window.UI = (function () {
       b.onclick = () => {
         SND.sfx.click();
         const v = SAVE.setGoalPipes(n);
-        grid.querySelectorAll('.goal-pick').forEach(x => x.classList.remove('active'));
+        grid.querySelectorAll('.goal-pick').forEach((x) => x.classList.remove('active'));
         b.classList.add('active');
         paintInfo(v);
       };
@@ -785,7 +1095,8 @@ window.UI = (function () {
 
     const tips = document.createElement('div');
     tips.className = 'prog-card';
-    tips.innerHTML = '<h3>📋 CÓMO FUNCIONA</h3>' +
+    tips.innerHTML =
+      '<h3>📋 CÓMO FUNCIONA</h3>' +
       '<div class="stat-row"><span>Fin de carrera</span><b>Al cruzar la meta</b></div>' +
       '<div class="stat-row"><span>Récord</span><b>Solo modo Con metas</b></div>' +
       '<div class="stat-row"><span>Radar</span><b>Activo durante el vuelo</b></div>' +
@@ -797,7 +1108,10 @@ window.UI = (function () {
     go.textContent = '🎯 EMPEZAR META';
     go.onclick = () => {
       SND.sfx.click();
-      const start = () => { G.setMode('goal'); G.startPlay('goal'); };
+      const start = () => {
+        G.setMode('goal');
+        G.startPlay('goal');
+      };
       if (typeof window.__pioFirstRunGuard === 'function') window.__pioFirstRunGuard(start);
       else start();
     };
@@ -806,7 +1120,10 @@ window.UI = (function () {
     const back = document.createElement('button');
     back.className = 'btn btn-small';
     back.textContent = '↩ ELEGIR OTRO MODO';
-    back.onclick = () => { SND.sfx.click(); showModePick(); };
+    back.onclick = () => {
+      SND.sfx.click();
+      showModePick();
+    };
     body.appendChild(back);
   }
 
@@ -814,48 +1131,104 @@ window.UI = (function () {
     // CÓDIGO DORMIDO — modo retirado. Conservado solo por compatibilidad.
     const body = $('genBody');
     body.innerHTML = '';
-    if (mpRoom) { mpRoomView(); return; }
+    if (mpRoom) {
+      mpRoomView();
+      return;
+    }
 
     const intro = document.createElement('div');
     intro.className = 'prog-card';
-    intro.innerHTML = '<h3>🌐 CARRERA ONLINE 1v1</h3>' +
+    intro.innerHTML =
+      '<h3>🌐 CARRERA ONLINE 1v1</h3>' +
       '<div class="set-note">Crea una sala privada y comparte su código de 6 caracteres, o únete con el código de un amigo. Los dos volaréis con la misma semilla, mapa, dificultad y reglas. Elige <b>Libre</b> (sin meta) o <b>Con metas</b> (selector exacto de tubos).</div>';
     body.appendChild(intro);
 
     if (!mpServerReady()) {
       const warn = document.createElement('div');
       warn.className = 'prog-card';
-      warn.innerHTML = '<h3>⚠️ SIN CONEXIÓN</h3><div class="set-note">El multijugador necesita Firebase. Comprueba tu conexión y vuelve a intentarlo. La web y el APK se conectan solos al abrirse.</div>';
+      warn.innerHTML =
+        '<h3>⚠️ SIN CONEXIÓN</h3><div class="set-note">El multijugador necesita Firebase. Comprueba tu conexión y vuelve a intentarlo. La web y el APK se conectan solos al abrirse.</div>';
       body.appendChild(warn);
       return;
     }
 
     const s = SAVE.get();
-    const ownedMaps = DAT.MAPS.filter(m => SAVE.owns(s.mapsOwned, m.id));
-    const mapOpts = (ownedMaps.length ? ownedMaps : [DAT.getMap('day')]).map(m => [m.id, m.icon + ' ' + m.name]);
-    const defMap = mapOpts.some(o => o[0] === s.map) ? s.map : mapOpts[0][0];
-    const def = MP.normalizeConfig({
-      mode: 'free', winBy: 'survival', pipes: SAVE.getGoalPipes(), time: 0, map: defMap,
-      diff: s.set.diff, tools: true, enemies: true, powers: true, seedMode: 'daily'
-    }, mpOpts());
+    const ownedMaps = DAT.MAPS.filter((m) => SAVE.owns(s.mapsOwned, m.id));
+    const mapOpts = (ownedMaps.length ? ownedMaps : [DAT.getMap('day')]).map((m) => [
+      m.id,
+      m.icon + ' ' + m.name,
+    ]);
+    const defMap = mapOpts.some((o) => o[0] === s.map) ? s.map : mapOpts[0][0];
+    const def = MP.normalizeConfig(
+      {
+        mode: 'free',
+        winBy: 'survival',
+        pipes: SAVE.getGoalPipes(),
+        time: 0,
+        map: defMap,
+        diff: s.set.diff,
+        tools: true,
+        enemies: true,
+        powers: true,
+        seedMode: 'daily',
+      },
+      mpOpts(),
+    );
 
     const create = document.createElement('div');
     create.className = 'prog-card';
-    create.innerHTML = '<h3>➕ CREAR SALA</h3>' +
+    create.innerHTML =
+      '<h3>➕ CREAR SALA</h3>' +
       '<div class="set-note">Solo aparecen los mapas que tienes desbloqueados. El invitado puede entrar aunque no tenga ese mapa: jugará en el escenario del anfitrión.</div>';
-    const ruleSel = mpSelect(create, 'Regla de victoria', 'mpWinBy',
-      [['survival', 'Supervivencia · gana el último vivo'],
-       ['goal', 'Meta · cruza primero'],
-       ['score', 'Puntuación · mejor marca al terminar']], def.winBy || 'survival');
-    const pipesSel = mpSelect(create, 'Meta de tubos', 'mpPipes', MP.PIPE_GOALS.map(n => [n, n + ' tubos']), def.pipes);
+    const ruleSel = mpSelect(
+      create,
+      'Regla de victoria',
+      'mpWinBy',
+      [
+        ['survival', 'Supervivencia · gana el último vivo'],
+        ['goal', 'Meta · cruza primero'],
+        ['score', 'Puntuación · mejor marca al terminar'],
+      ],
+      def.winBy || 'survival',
+    );
+    const pipesSel = mpSelect(
+      create,
+      'Meta de tubos',
+      'mpPipes',
+      MP.PIPE_GOALS.map((n) => [n, n + ' tubos']),
+      def.pipes,
+    );
     const pipesRow = pipesSel.parentElement;
-    const syncMode = () => { pipesRow.style.display = ruleSel.value === 'goal' ? '' : 'none'; };
+    const syncMode = () => {
+      pipesRow.style.display = ruleSel.value === 'goal' ? '' : 'none';
+    };
     ruleSel.onchange = syncMode;
     syncMode();
-    mpSelect(create, 'Duración / límite', 'mpTime', MP.TIME_LIMITS.map(n => [n, n ? n + ' s' : 'Sin límite']), def.time);
+    mpSelect(
+      create,
+      'Duración / límite',
+      'mpTime',
+      MP.TIME_LIMITS.map((n) => [n, n ? n + ' s' : 'Sin límite']),
+      def.time,
+    );
     mpSelect(create, 'Mapa', 'mpMap', mapOpts, def.map);
-    mpSelect(create, 'Dificultad', 'mpDiff', DAT.DIFFS.map(d => [d.id, d.name]), def.diff);
-    mpSelect(create, 'Semilla', 'mpSeedMode', [['daily', 'Del día (igual para ambos)'], ['manual', 'Manual (texto o número)']], 'daily');
+    mpSelect(
+      create,
+      'Dificultad',
+      'mpDiff',
+      DAT.DIFFS.map((d) => [d.id, d.name]),
+      def.diff,
+    );
+    mpSelect(
+      create,
+      'Semilla',
+      'mpSeedMode',
+      [
+        ['daily', 'Del día (igual para ambos)'],
+        ['manual', 'Manual (texto o número)'],
+      ],
+      'daily',
+    );
 
     const seedRow = document.createElement('label');
     seedRow.className = 'set-row mp-row';
@@ -890,7 +1263,9 @@ window.UI = (function () {
     mpCheck('mpPowers', 'Power-ups ⚡', def.powers);
 
     const seedSel = create.querySelector('#mpSeedMode');
-    const syncSeed = () => { seedRow.style.display = seedSel.value === 'manual' ? '' : 'none'; };
+    const syncSeed = () => {
+      seedRow.style.display = seedSel.value === 'manual' ? '' : 'none';
+    };
     seedSel.onchange = syncSeed;
     syncSeed();
 
@@ -903,14 +1278,17 @@ window.UI = (function () {
 
     const join = document.createElement('div');
     join.className = 'prog-card';
-    join.innerHTML = '<h3>🔑 UNIRSE A UNA SALA</h3><div class="set-note">Escribe el código que te ha pasado el anfitrión.</div>';
+    join.innerHTML =
+      '<h3>🔑 UNIRSE A UNA SALA</h3><div class="set-note">Escribe el código que te ha pasado el anfitrión.</div>';
     const codeInput = document.createElement('input');
     codeInput.id = 'mpJoinCode';
     codeInput.className = 'mp-code-input';
     codeInput.maxLength = 6;
     codeInput.placeholder = 'ABC234';
     codeInput.autocapitalize = 'characters';
-    codeInput.oninput = () => { codeInput.value = MP.cleanCode(codeInput.value); };
+    codeInput.oninput = () => {
+      codeInput.value = MP.cleanCode(codeInput.value);
+    };
     join.appendChild(codeInput);
     const btnJoin = document.createElement('button');
     btnJoin.className = 'btn';
@@ -924,8 +1302,11 @@ window.UI = (function () {
     const room = mpRoom;
     const body = $('genBody');
     body.innerHTML = '';
-    if (!room) { renderMultiplayer(); return; }
-    const me = (window.CLOUD && CLOUD.session) ? (CLOUD.session().uid || '') : '';
+    if (!room) {
+      renderMultiplayer();
+      return;
+    }
+    const me = window.CLOUD && CLOUD.session ? CLOUD.session().uid || '' : '';
     const isHost = !!(room.host && room.host.uid === me);
     const cfg = MP.normalizeConfig(room.config, mpOpts());
     const full = !!(room.guest && room.guest.uid);
@@ -933,7 +1314,10 @@ window.UI = (function () {
 
     const card = document.createElement('div');
     card.className = 'prog-card mp-room';
-    card.innerHTML = '<h3>🌐 SALA PRIVADA</h3><div class="mp-code" id="mpRoomCode">' + esc(room.code) + '</div>' +
+    card.innerHTML =
+      '<h3>🌐 SALA PRIVADA</h3><div class="mp-code" id="mpRoomCode">' +
+      esc(room.code) +
+      '</div>' +
       '<div class="set-note">Comparte este código. Ambos jugaréis exactamente la misma carrera.</div>';
     const copy = document.createElement('button');
     copy.className = 'btn btn-small';
@@ -942,10 +1326,14 @@ window.UI = (function () {
       SND.sfx.click();
       try {
         if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(room.code).then(() => toast('Código copiado: ' + room.code, 'good'))
+          navigator.clipboard
+            .writeText(room.code)
+            .then(() => toast('Código copiado: ' + room.code, 'good'))
             .catch(() => toast('Código de sala: ' + room.code, 'info'));
         } else toast('Código de sala: ' + room.code, 'info');
-      } catch (e) { toast('Código de sala: ' + room.code, 'info'); }
+      } catch (e) {
+        toast('Código de sala: ' + room.code, 'info');
+      }
     };
     card.appendChild(copy);
     body.appendChild(card);
@@ -954,39 +1342,74 @@ window.UI = (function () {
     rules.className = 'prog-card';
     const mapName = DAT.getMap(cfg.map).name;
     const diffName = DAT.getDiff(cfg.diff).name;
-    const winTxt = cfg.winBy === 'goal' ? 'Meta · cruza primero 🏁'
-      : cfg.winBy === 'score' ? 'Puntuación · mejor marca 🏆'
-      : 'Supervivencia · último vivo 🛡️';
-    rules.innerHTML = '<h3>⚙️ REGLAS DE LA CARRERA</h3>' +
-      '<div class="stat-row"><span>Victoria</span><b>' + winTxt + '</b></div>' +
-      '<div class="stat-row"><span>Meta</span><b>' + (cfg.mode === 'goal' && cfg.pipes > 0 ? cfg.pipes + ' tubos' : 'Sin meta') + '</b></div>' +
-      '<div class="stat-row"><span>Tiempo</span><b>' + (cfg.time > 0 ? cfg.time + ' s' : 'Sin límite') + '</b></div>' +
-      '<div class="stat-row"><span>Mapa</span><b>' + esc(mapName) + (SAVE.owns(SAVE.get().mapsOwned, cfg.map) ? '' : ' · mapa del anfitrión') + '</b></div>' +
-      '<div class="stat-row"><span>Dificultad</span><b>' + esc(diffName) + '</b></div>' +
-      '<div class="stat-row"><span>Herramientas</span><b>' + (cfg.tools ? 'Sí' : 'No') + '</b></div>' +
-      '<div class="stat-row"><span>Enemigos</span><b>' + (cfg.enemies ? 'Sí' : 'No') + '</b></div>' +
-      '<div class="stat-row"><span>Power-ups</span><b>' + (cfg.powers ? 'Sí' : 'No') + '</b></div>' +
-      '<div class="stat-row"><span>Semilla</span><b>' + cfg.seed + '</b></div>';
+    const winTxt =
+      cfg.winBy === 'goal'
+        ? 'Meta · cruza primero 🏁'
+        : cfg.winBy === 'score'
+          ? 'Puntuación · mejor marca 🏆'
+          : 'Supervivencia · último vivo 🛡️';
+    rules.innerHTML =
+      '<h3>⚙️ REGLAS DE LA CARRERA</h3>' +
+      '<div class="stat-row"><span>Victoria</span><b>' +
+      winTxt +
+      '</b></div>' +
+      '<div class="stat-row"><span>Meta</span><b>' +
+      (cfg.mode === 'goal' && cfg.pipes > 0 ? cfg.pipes + ' tubos' : 'Sin meta') +
+      '</b></div>' +
+      '<div class="stat-row"><span>Tiempo</span><b>' +
+      (cfg.time > 0 ? cfg.time + ' s' : 'Sin límite') +
+      '</b></div>' +
+      '<div class="stat-row"><span>Mapa</span><b>' +
+      esc(mapName) +
+      (SAVE.owns(SAVE.get().mapsOwned, cfg.map) ? '' : ' · mapa del anfitrión') +
+      '</b></div>' +
+      '<div class="stat-row"><span>Dificultad</span><b>' +
+      esc(diffName) +
+      '</b></div>' +
+      '<div class="stat-row"><span>Herramientas</span><b>' +
+      (cfg.tools ? 'Sí' : 'No') +
+      '</b></div>' +
+      '<div class="stat-row"><span>Enemigos</span><b>' +
+      (cfg.enemies ? 'Sí' : 'No') +
+      '</b></div>' +
+      '<div class="stat-row"><span>Power-ups</span><b>' +
+      (cfg.powers ? 'Sí' : 'No') +
+      '</b></div>' +
+      '<div class="stat-row"><span>Semilla</span><b>' +
+      cfg.seed +
+      '</b></div>';
     body.appendChild(rules);
 
     const players = document.createElement('div');
     players.className = 'prog-card';
     const hostName = room.host ? room.host.name : '—';
     const guestName = full ? room.guest.name : 'Esperando…';
-    players.innerHTML = '<h3>👥 JUGADORES</h3>' +
-      '<div class="stat-row"><span>🟦 ' + esc(hostName) + ((room.host && room.host.uid === me) ? ' (tú)' : '') + '</span><b>Anfitrión</b></div>' +
-      '<div class="stat-row"><span>🟥 ' + esc(guestName) + ((full && room.guest.uid === me) ? ' (tú)' : '') + '</span><b>Invitado</b></div>';
+    players.innerHTML =
+      '<h3>👥 JUGADORES</h3>' +
+      '<div class="stat-row"><span>🟦 ' +
+      esc(hostName) +
+      (room.host && room.host.uid === me ? ' (tú)' : '') +
+      '</span><b>Anfitrión</b></div>' +
+      '<div class="stat-row"><span>🟥 ' +
+      esc(guestName) +
+      (full && room.guest.uid === me ? ' (tú)' : '') +
+      '</span><b>Invitado</b></div>';
     body.appendChild(players);
 
     const status = document.createElement('div');
     status.className = 'prog-card';
-    const statusText = room.state === 'finished' ? 'La carrera ya terminó.'
-      : room.state === 'playing' ? 'Preparando la salida…'
-      : full ? (isHost
-        ? 'Rival listo. La carrera empieza sola en unos segundos; también puedes empezar ya.'
-        : 'Rival listo. La carrera empezará automáticamente en unos segundos.')
-      : 'Esperando a que entre un rival…';
-    status.innerHTML = '<h3>⏳ ESTADO</h3><div id="mpCount" class="set-note">' + statusText + '</div>';
+    const statusText =
+      room.state === 'finished'
+        ? 'La carrera ya terminó.'
+        : room.state === 'playing'
+          ? 'Preparando la salida…'
+          : full
+            ? isHost
+              ? 'Rival listo. La carrera empieza sola en unos segundos; también puedes empezar ya.'
+              : 'Rival listo. La carrera empezará automáticamente en unos segundos.'
+            : 'Esperando a que entre un rival…';
+    status.innerHTML =
+      '<h3>⏳ ESTADO</h3><div id="mpCount" class="set-note">' + statusText + '</div>';
     body.appendChild(status);
 
     if (isHost && full && room.state === 'waiting') {
@@ -998,7 +1421,7 @@ window.UI = (function () {
         start.disabled = true;
         start.textContent = 'PREPARANDO…';
         mpAutoStarting = true;
-        CLOUD.startDuel(room.code).then(ok => {
+        CLOUD.startDuel(room.code).then((ok) => {
           if (!ok) {
             mpAutoStarting = false;
             mpAutoRetryAt = 0;
@@ -1023,7 +1446,9 @@ window.UI = (function () {
 
     if (room.state === 'playing') {
       if (!room.startAt || Date.now() >= room.startAt) {
-        setTimeout(() => { if (mpRoom && mpRoom.code === room.code) mpLaunch(room); }, 200);
+        setTimeout(() => {
+          if (mpRoom && mpRoom.code === room.code) mpLaunch(room);
+        }, 200);
       } else if (currentGeneric === 'pvp') {
         mpShowCountdown(room);
       }
@@ -1036,7 +1461,8 @@ window.UI = (function () {
     const el = document.getElementById('dailyRunPill');
     if (!el) return;
     if (SAVE.challengePlayedToday()) {
-      el.textContent = '🌱 Semilla ' + SAVE.seedToday() + ' · Récord: ' + SAVE.get().dailyC.best + ' pts';
+      el.textContent =
+        '🌱 Semilla ' + SAVE.seedToday() + ' · Récord: ' + SAVE.get().dailyC.best + ' pts';
       el.classList.add('done');
     } else {
       el.textContent = '🌱 Semilla del día · +hasta 150 🪙';
@@ -1050,20 +1476,31 @@ window.UI = (function () {
     const it = SAVE.get().items || {};
     const parts = [];
     let warn = 0;
-    DAT.TOOLS.forEach(t => {
+    DAT.TOOLS.forEach((t) => {
       if ((it[t.key] || 0) > 0) {
         const d = SAVE.toolDurInfo(t.key);
         const icon = d.broken ? '🔧' : t.icon;
         if (!d.broken && d.pct <= 25) warn++;
-        parts.push(icon + ' x' + it[t.key] + (d.broken ? '(rota)' : d.pct <= 25 ? '(' + d.pct + '%)' : ''));
+        parts.push(
+          icon + ' x' + it[t.key] + (d.broken ? '(rota)' : d.pct <= 25 ? '(' + d.pct + '%)' : ''),
+        );
       }
     });
     if (parts.length) {
-      el.innerHTML = '<span class="ht-label">🎒 Bolsa</span><span class="ht-list">' + parts.join(' · ') + '</span>' +
-        (warn ? '<button class="ht-warn" id="htWarn">⚠️ ' + warn + ' al desgaste · revisar</button>' : '');
+      el.innerHTML =
+        '<span class="ht-label">🎒 Bolsa</span><span class="ht-list">' +
+        parts.join(' · ') +
+        '</span>' +
+        (warn
+          ? '<button class="ht-warn" id="htWarn">⚠️ ' + warn + ' al desgaste · revisar</button>'
+          : '');
       el.classList.remove('hidden');
       const w = document.getElementById('htWarn');
-      if (w) w.onclick = () => { SND.sfx.click(); openGeneric('inventory'); };
+      if (w)
+        w.onclick = () => {
+          SND.sfx.click();
+          openGeneric('inventory');
+        };
     } else {
       el.innerHTML = '';
       el.classList.add('hidden');
@@ -1077,15 +1514,27 @@ window.UI = (function () {
     if (info.ready) {
       const bonus = info.streak % 7 === 0 ? 50 : 0;
       el.classList.remove('hidden');
-      el.textContent = '🎁 Recompensa diaria: +' + (20 + info.streak * 10 + bonus) + ' 🪙' + (bonus ? ' (+' + bonus + ' bono)' : '') + ' · 🔥 ' + info.streak + ' día' + (info.streak === 1 ? '' : 's');
+      el.textContent =
+        '🎁 Recompensa diaria: +' +
+        (20 + info.streak * 10 + bonus) +
+        ' 🪙' +
+        (bonus ? ' (+' + bonus + ' bono)' : '') +
+        ' · 🔥 ' +
+        info.streak +
+        ' día' +
+        (info.streak === 1 ? '' : 's');
     } else {
       el.classList.add('hidden');
     }
   }
 
   /* ---------- HUD ---------- */
-  function setHudVisible(v) { $('hud').classList.toggle('hidden', !v); }
-  function showStartHint(v) { $('start-hint').classList.toggle('hidden', !v); }
+  function setHudVisible(v) {
+    $('hud').classList.toggle('hidden', !v);
+  }
+  function showStartHint(v) {
+    $('start-hint').classList.toggle('hidden', !v);
+  }
 
   /* Barra de herramientas manuales en vuelo (un botón por herramienta armada).
    Solo se reconstruye cuando cambia la lista o su cantidad (no en cada frame). */
@@ -1094,21 +1543,30 @@ window.UI = (function () {
     if (!bar) return;
     const list = G && G.manualToolList ? G.manualToolList() : [];
     if (G && G.isPlay() && list.length) {
-      const sig = list.map(t => {
-        const d = SAVE.toolDurInfo(t.key);
-        return t.key + ':' + SAVE.itemCount(t.key) + ':' + d.pct + ':' + (d.broken ? 1 : 0);
-      }).join('|');
+      const sig = list
+        .map((t) => {
+          const d = SAVE.toolDurInfo(t.key);
+          return t.key + ':' + SAVE.itemCount(t.key) + ':' + d.pct + ':' + (d.broken ? 1 : 0);
+        })
+        .join('|');
       bar.classList.remove('hidden');
       if (bar._sig === sig) return;
       bar._sig = sig;
       bar.innerHTML = '';
-      list.forEach(t => {
+      list.forEach((t) => {
         const d = SAVE.toolDurInfo(t.key);
         const b = document.createElement('button');
-        b.className = 'hud-btn hud-tb' + (d.broken ? ' broken' : '') + (d.pct <= 25 && !d.broken ? ' low' : '');
+        b.className =
+          'hud-btn hud-tb' + (d.broken ? ' broken' : '') + (d.pct <= 25 && !d.broken ? ' low' : '');
         b.setAttribute('aria-label', t.name + ' · durabilidad ' + d.pct + '%');
-        b.innerHTML = t.icon + '<span class="t-cnt">' + SAVE.itemCount(t.key) + '</span>' +
-          '<span class="t-dur"><i style="width:' + d.pct + '%"></i></span>';
+        b.innerHTML =
+          t.icon +
+          '<span class="t-cnt">' +
+          SAVE.itemCount(t.key) +
+          '</span>' +
+          '<span class="t-dur"><i style="width:' +
+          d.pct +
+          '%"></i></span>';
         b.onclick = () => {
           SND.sfx.click();
           G.useBagTool(t.key);
@@ -1130,7 +1588,11 @@ window.UI = (function () {
     if (!bar) return;
     const list = Array.isArray(timers) ? timers : [];
     if (!list.length) {
-      if (effSig !== '') { bar.innerHTML = ''; bar.classList.add('hidden'); effSig = ''; }
+      if (effSig !== '') {
+        bar.innerHTML = '';
+        bar.classList.add('hidden');
+        effSig = '';
+      }
       return;
     }
     bar.classList.remove('hidden');
@@ -1142,18 +1604,26 @@ window.UI = (function () {
       const r = topRow.getBoundingClientRect();
       if (r.height > 0) {
         const top = Math.round(r.bottom + 6);
-        if (bar._top !== top) { bar.style.top = top + 'px'; bar._top = top; }
+        if (bar._top !== top) {
+          bar.style.top = top + 'px';
+          bar._top = top;
+        }
       }
     }
-    const sig = list.map(e => e.key).join('|');
+    const sig = list.map((e) => e.key).join('|');
     if (sig !== effSig) {
       bar.innerHTML = '';
-      list.forEach(e => {
+      list.forEach((e) => {
         const chip = document.createElement('div');
         chip.className = 'eff-chip';
         chip.dataset.key = e.key;
-        chip.innerHTML = '<span class="eff-ico">' + e.icon + '</span>' +
-          '<span class="eff-lbl">' + e.label + '</span>' +
+        chip.innerHTML =
+          '<span class="eff-ico">' +
+          e.icon +
+          '</span>' +
+          '<span class="eff-lbl">' +
+          e.label +
+          '</span>' +
           '<span class="eff-time">0.0s</span>' +
           '<span class="eff-bar"><i></i></span>';
         bar.appendChild(chip);
@@ -1193,7 +1663,10 @@ window.UI = (function () {
     if (!el) return;
     const num = Math.max(0, Math.floor(n) || 0);
     if (num <= 0) {
-      if (el._n !== 0) { el.classList.add('hidden'); el._n = 0; }
+      if (el._n !== 0) {
+        el.classList.add('hidden');
+        el._n = 0;
+      }
       return;
     }
     if (el._n === num && !el.classList.contains('hidden')) return;
@@ -1232,19 +1705,23 @@ window.UI = (function () {
     else if (score >= 5) msgEl.textContent = '¡Buen comienzo! 🌱';
     else msgEl.textContent = '¡Sigue practicando! 💪';
     const medal = document.getElementById('overMedal');
-    if (isRecord) { medal.textContent = '👑'; SND.sfx.medal(); }
-    else if (score >= 50) medal.textContent = '🥇';
+    if (isRecord) {
+      medal.textContent = '👑';
+      SND.sfx.medal();
+    } else if (score >= 50) medal.textContent = '🥇';
     else if (score >= 30) medal.textContent = '🥈';
     else if (score >= 15) medal.textContent = '🥉';
     else medal.textContent = '';
     const lu = document.getElementById('overLevelup');
     lu.classList.toggle('hidden', !(levelUps > 0));
     $('screen-over').classList.remove('hidden');
-    ach.forEach(a => popAch(a));
+    ach.forEach((a) => popAch(a));
   }
 
   /* Pantalla de victoria genérica (Duelo) */
-  function showModeClear(o) { buildClear(o); }
+  function showModeClear(o) {
+    buildClear(o);
+  }
 
   function buildClear(o) {
     $('clearTitle').textContent = o.title;
@@ -1264,7 +1741,7 @@ window.UI = (function () {
     SND.sfx.achieve();
     hideAllScreens();
     $('screen-cleared').classList.remove('hidden');
-    (o.ach || []).forEach(a => popAch(a));
+    (o.ach || []).forEach((a) => popAch(a));
   }
 
   /* ---------- Popup de logros: encima de todo, uno a uno ---------- */
@@ -1277,7 +1754,10 @@ window.UI = (function () {
   }
 
   function nextAch() {
-    if (!achQueue.length) { achBusy = false; return; }
+    if (!achQueue.length) {
+      achBusy = false;
+      return;
+    }
     achBusy = true;
     const a = achQueue.shift();
     const el = $('achPopup');
@@ -1302,8 +1782,9 @@ window.UI = (function () {
     // Notificaciones desactivadas: se silencian los avisos informativos,
     // pero nunca los errores/avisos críticos (good/warning/'').
     try {
-      if (window.SAVE && SAVE.get && SAVE.get().set.notif === false && (!type || type === 'info')) return;
-    } catch (e) { }
+      if (window.SAVE && SAVE.get && SAVE.get().set.notif === false && (!type || type === 'info'))
+        return;
+    } catch (e) {}
     const wrap = $('toastWrap');
     // quitar los más antiguos sobrantes de golpe (sin acumular cosas viejas)
     while (wrap.childElementCount >= MAX_TOASTS) {
@@ -1316,7 +1797,8 @@ window.UI = (function () {
     wrap.appendChild(el);
     setTimeout(() => {
       el.style.transition = 'opacity .4s, transform .4s';
-      el.style.opacity = '0'; el.style.transform = 'translateY(-14px)';
+      el.style.opacity = '0';
+      el.style.transform = 'translateY(-14px)';
       setTimeout(() => el.remove(), 400);
     }, 2400);
   }
@@ -1324,8 +1806,8 @@ window.UI = (function () {
   /* ---------- Modal ---------- */
   function confirmAction(title, text, cb) {
     confirm(title, text, [
-      { label: 'Cancelar', cb: () => { } },
-      { label: 'Confirmar', style: 'btn-play', cb: cb }
+      { label: 'Cancelar', cb: () => {} },
+      { label: 'Confirmar', style: 'btn-play', cb: cb },
     ]);
   }
   function confirmIfNeeded(title, text, cb) {
@@ -1338,11 +1820,14 @@ window.UI = (function () {
     $('modalText').textContent = text;
     const box = $('modalActions');
     box.innerHTML = '';
-    actions.forEach(a => {
+    actions.forEach((a) => {
       const b = document.createElement('button');
       b.className = 'btn ' + (a.style || '');
       b.textContent = a.label;
-      b.onclick = () => { $('modal').classList.add('hidden'); if (a.cb) a.cb(); };
+      b.onclick = () => {
+        $('modal').classList.add('hidden');
+        if (a.cb) a.cb();
+      };
       box.appendChild(b);
     });
     $('modal').classList.remove('hidden');
@@ -1353,29 +1838,49 @@ window.UI = (function () {
     const d = detail || {};
     const fmt = (s) => {
       const x = s || {};
-      return 'Nivel ' + (x.level || 1) + ' · ' + (x.flights || 0) + ' vuelos · récord ' +
-        (x.best || 0) + ' · ' + (x.coins || 0) + ' 🪙';
+      return (
+        'Nivel ' +
+        (x.level || 1) +
+        ' · ' +
+        (x.flights || 0) +
+        ' vuelos · récord ' +
+        (x.best || 0) +
+        ' · ' +
+        (x.coins || 0) +
+        ' 🪙'
+      );
     };
-    confirm('☁️ Elige tu progreso',
-      'En este dispositivo:\n' + fmt(d.local) +
-      '\n\nEn tu cuenta:\n' + fmt(d.cloud) +
-      '\n\nEl progreso que no elijas se perderá. Esta decisión no se puede deshacer.',
+    confirm(
+      '☁️ Elige tu progreso',
+      'En este dispositivo:\n' +
+        fmt(d.local) +
+        '\n\nEn tu cuenta:\n' +
+        fmt(d.cloud) +
+        '\n\nEl progreso que no elijas se perderá. Esta decisión no se puede deshacer.',
       [
         {
-          label: '☁️ El de mi cuenta', style: 'btn-play', cb: () => {
-            CLOUD.resolveLogin('cloud').then(r => {
-              if (r && !r.ok) toast('❌ ' + r.msg, 'warning');
-            }).catch(() => toast('❌ No se pudo cargar el progreso de la cuenta.', 'warning'));
-          }
+          label: '☁️ El de mi cuenta',
+          style: 'btn-play',
+          cb: () => {
+            CLOUD.resolveLogin('cloud')
+              .then((r) => {
+                if (r && !r.ok) toast('❌ ' + r.msg, 'warning');
+              })
+              .catch(() => toast('❌ No se pudo cargar el progreso de la cuenta.', 'warning'));
+          },
         },
         {
-          label: '📱 El de este dispositivo', cb: () => {
-            CLOUD.resolveLogin('local').then(r => {
-              if (r && !r.ok) toast('❌ ' + r.msg, 'warning');
-            }).catch(() => toast('❌ No se pudo subir el progreso.', 'warning'));
-          }
-        }
-      ]);
+          label: '📱 El de este dispositivo',
+          cb: () => {
+            CLOUD.resolveLogin('local')
+              .then((r) => {
+                if (r && !r.ok) toast('❌ ' + r.msg, 'warning');
+              })
+              .catch(() => toast('❌ No se pudo subir el progreso.', 'warning'));
+          },
+        },
+      ],
+    );
   }
 
   /* ---------- Navegación genérica ---------- */
@@ -1392,22 +1897,58 @@ window.UI = (function () {
     currentGeneric = kind;
     $('screen-generic').classList.remove('hidden');
     $('genBody').innerHTML = '';
-    const titles = { shop: 'TIENDA', maps: 'MAPAS', settings: 'AJUSTES', ach: 'LOGROS', missions: 'MISIONES', pass: 'PASE DE VUELO', home: 'HOGAR', records: 'RÉCORDS', profile: 'PERFIL', inventory: 'INVENTARIO', help: 'AYUDA', events: 'EVENTOS' };
+    const titles = {
+      shop: 'TIENDA',
+      maps: 'MAPAS',
+      settings: 'AJUSTES',
+      ach: 'LOGROS',
+      missions: 'MISIONES',
+      pass: 'PASE DE VUELO',
+      home: 'HOGAR',
+      records: 'RÉCORDS',
+      profile: 'PERFIL',
+      inventory: 'INVENTARIO',
+      help: 'AYUDA',
+      events: 'EVENTOS',
+    };
     $('genTitle').textContent = titles[kind] || '';
     $('genCoins').textContent = SAVE.get().coins;
     switch (kind) {
-      case 'shop': renderShop(tab); break;
-      case 'maps': renderMaps(); break;
-      case 'settings': renderSettings(); break;
-      case 'missions': renderMissions(); break;
-      case 'pass': renderPass(); break;
-      case 'home': renderHome(tab); break;
-      case 'records': renderRecords(); break;
-      case 'profile': renderProfile(); break;
-      case 'inventory': renderInventory(tab); break;
-      case 'help': renderHelp(); break;
-      case 'events': renderEvents(); break;
-      default: break;
+      case 'shop':
+        renderShop(tab);
+        break;
+      case 'maps':
+        renderMaps();
+        break;
+      case 'settings':
+        renderSettings();
+        break;
+      case 'missions':
+        renderMissions();
+        break;
+      case 'pass':
+        renderPass();
+        break;
+      case 'home':
+        renderHome(tab);
+        break;
+      case 'records':
+        renderRecords();
+        break;
+      case 'profile':
+        renderProfile();
+        break;
+      case 'inventory':
+        renderInventory(tab);
+        break;
+      case 'help':
+        renderHelp();
+        break;
+      case 'events':
+        renderEvents();
+        break;
+      default:
+        break;
     }
     $('genBody').scrollTop = 0;
   }
@@ -1419,7 +1960,8 @@ window.UI = (function () {
       if (oldCloud && oldCloud.__stopCloud) oldCloud.__stopCloud();
     }
     if (currentGeneric === 'pvp') mpLeaveRoom();
-    currentGeneric = null;    hideAllScreens();
+    currentGeneric = null;
+    hideAllScreens();
     if (inGame) {
       // Se entró a ajustes desde la pausa: el juego queda donde estaba, sin reiniciarse
       if (G.isPaused()) $('screen-pause').classList.remove('hidden');
@@ -1432,35 +1974,63 @@ window.UI = (function () {
   function nextWeekPreview() {
     const wk = DAT.curWeek() + 1;
     const acc = [];
-    DAT.SKINS.forEach(o => { if (o.week === wk) acc.push({ i: '🐤', n: o.name }); });
-    DAT.HATS.forEach(o => { if (o.week === wk) acc.push({ i: '👒', n: o.name }); });
-    DAT.EFFECTS.forEach(o => { if (o.week === wk) acc.push({ i: '✨', n: o.name }); });
-    DAT.TOOLS.forEach(o => { if (o.week === wk) acc.push({ i: o.icon, n: o.name }); });
-    DAT.MAPS.forEach(o => { if (o.week === wk) acc.push({ i: o.icon, n: o.name }); });
+    DAT.SKINS.forEach((o) => {
+      if (o.week === wk) acc.push({ i: '🐤', n: o.name });
+    });
+    DAT.HATS.forEach((o) => {
+      if (o.week === wk) acc.push({ i: '👒', n: o.name });
+    });
+    DAT.EFFECTS.forEach((o) => {
+      if (o.week === wk) acc.push({ i: '✨', n: o.name });
+    });
+    DAT.TOOLS.forEach((o) => {
+      if (o.week === wk) acc.push({ i: o.icon, n: o.name });
+    });
+    DAT.MAPS.forEach((o) => {
+      if (o.week === wk) acc.push({ i: o.icon, n: o.name });
+    });
     if (!acc.length) return null;
-    return '📅 Próxima semana (Semana ' + wk + '): ' + acc.map(x => x.i + ' ' + x.n).join(' · ');
+    return '📅 Próxima semana (Semana ' + wk + '): ' + acc.map((x) => x.i + ' ' + x.n).join(' · ');
   }
 
   function renderShop(initialCat) {
     const body = $('genBody');
     const tabs = document.createElement('div');
     tabs.className = 'tabs shop-tabs';
-    const cats = [['skins', '🐤', 'Aves'], ['hats', '🎩', 'Sombreros'], ['fx', '💫', 'Estelas'], ['tools', '🎒', 'Herramientas'], ['box', '🥚', 'Cajas']];
-    let activeCat = (initialCat && cats.some(c => c[0] === initialCat)) ? initialCat : 'skins';
+    const cats = [
+      ['skins', '🐤', 'Aves'],
+      ['hats', '🎩', 'Sombreros'],
+      ['fx', '💫', 'Estelas'],
+      ['tools', '🎒', 'Herramientas'],
+      ['box', '🥚', 'Cajas'],
+    ];
+    let activeCat = initialCat && cats.some((c) => c[0] === initialCat) ? initialCat : 'skins';
     const tabEls = [];
-    cats.forEach(c => {
+    cats.forEach((c) => {
       const b = document.createElement('button');
       b.className = 'tab' + (c[0] === activeCat ? ' active' : '');
-      const ownedCount = c[0] === 'skins' ? SAVE.get().skinsOwned.length
-        : c[0] === 'hats' ? SAVE.get().hatsOwned.length
-        : c[0] === 'fx' ? SAVE.get().fxOwned.length
-        : c[0] === 'box' ? (SAVE.get().stats.boxesBought || 0)
-        : itemTotal();
-      b.innerHTML = '<span class="tab-ico">' + c[1] + '</span><span class="tab-t">' + c[2] + '</span><span class="tab-cnt">' + ownedCount + '</span>';
+      const ownedCount =
+        c[0] === 'skins'
+          ? SAVE.get().skinsOwned.length
+          : c[0] === 'hats'
+            ? SAVE.get().hatsOwned.length
+            : c[0] === 'fx'
+              ? SAVE.get().fxOwned.length
+              : c[0] === 'box'
+                ? SAVE.get().stats.boxesBought || 0
+                : itemTotal();
+      b.innerHTML =
+        '<span class="tab-ico">' +
+        c[1] +
+        '</span><span class="tab-t">' +
+        c[2] +
+        '</span><span class="tab-cnt">' +
+        ownedCount +
+        '</span>';
       b.dataset.cat = c[0];
       b.onclick = () => {
         activeCat = c[0];
-        tabEls.forEach(x => x.classList.toggle('active', x === b));
+        tabEls.forEach((x) => x.classList.toggle('active', x === b));
         drawShopPrev(activeCat, equippedFor(activeCat));
         drawShopItems(activeCat);
         $('genBody').scrollTop = 0;
@@ -1482,7 +2052,7 @@ window.UI = (function () {
       c.dataset.cat = cat;
       c.onclick = () => {
         activeCat = cat;
-        tabEls.forEach(x => x.classList.toggle('active', x.dataset.cat === cat));
+        tabEls.forEach((x) => x.classList.toggle('active', x.dataset.cat === cat));
         drawShopPrev(activeCat, equippedFor(activeCat));
         drawShopItems(activeCat);
         $('genBody').scrollTop = 0;
@@ -1499,7 +2069,9 @@ window.UI = (function () {
 
     const info = document.createElement('div');
     info.className = 'panel-note week-note';
-    info.textContent = nextWeekPreview() || '📅 Hoy es la Semana ' + DAT.curWeek() + ' · cada semana se habilitan 2 ítems nuevos.';
+    info.textContent =
+      nextWeekPreview() ||
+      '📅 Hoy es la Semana ' + DAT.curWeek() + ' · cada semana se habilitan 2 ítems nuevos.';
     body.appendChild(info);
 
     const panel = document.createElement('div');
@@ -1530,11 +2102,16 @@ window.UI = (function () {
   // actualiza la barra "Mi equipo" tras equipar/comprar
   function updateShopLoad() {
     const s = SAVE.get();
-    document.querySelectorAll('.sl-chip').forEach(ch => {
+    document.querySelectorAll('.sl-chip').forEach((ch) => {
       const c = ch.dataset.cat;
-      const nm = c === 'skins' ? DAT.getSkin(s.skin).name
-        : c === 'hats' ? (s.hat ? DAT.getHat(s.hat).name : 'Sin sombrero')
-        : DAT.getFx(s.fx).name;
+      const nm =
+        c === 'skins'
+          ? DAT.getSkin(s.skin).name
+          : c === 'hats'
+            ? s.hat
+              ? DAT.getHat(s.hat).name
+              : 'Sin sombrero'
+            : DAT.getFx(s.fx).name;
       const e = ch.querySelector('.sl-name');
       if (e) e.textContent = nm;
     });
@@ -1544,19 +2121,28 @@ window.UI = (function () {
     const s = SAVE.get();
     const cv = $('shopPrevCv');
     const c = cv.getContext('2d');
-    const w = cv.width, h = cv.height;
+    const w = cv.width,
+      h = cv.height;
     c.clearRect(0, 0, w, h);
     if (cat === 'box') {
       const def = DAT.boxDef();
-      ENTS.drawBird(c, w / 2, h / 2 + 2, { skin: DAT.getSkin(s.skin), hat: 'hat-huevo', t: 1.2, wingPhase: 1.1, squash: 1, rot: 0, r: 17 });
+      ENTS.drawBird(c, w / 2, h / 2 + 2, {
+        skin: DAT.getSkin(s.skin),
+        hat: 'hat-huevo',
+        t: 1.2,
+        wingPhase: 1.1,
+        squash: 1,
+        rot: 0,
+        r: 17,
+      });
       $('shopPrevName').textContent = '🥚 ' + def.name;
       $('shopPrevSub').textContent = def.desc;
       return;
     }
-    const skin = cat === 'skins' ? (item || DAT.getSkin(s.skin)) : DAT.getSkin(s.skin);
+    const skin = cat === 'skins' ? item || DAT.getSkin(s.skin) : DAT.getSkin(s.skin);
     const hatId = cat === 'hats' ? (item ? item.id : s.hat) : s.hat;
     const hat = hatId ? DAT.getHat(hatId) : null;
-    const fx = cat === 'fx' ? (item || DAT.getFx(s.fx)) : DAT.getFx(s.fx);
+    const fx = cat === 'fx' ? item || DAT.getFx(s.fx) : DAT.getFx(s.fx);
     if (fx && fx.color) {
       c.globalAlpha = 0.16;
       c.fillStyle = fx.color;
@@ -1577,7 +2163,17 @@ window.UI = (function () {
         c.globalAlpha = 1;
       }
     }
-    ENTS.drawBird(c, w / 2, h / 2 + 2, { skin, hat: hatId, t: 1.2, wingPhase: 1.1, squash: 1, rot: 0, r: 17, stage: SAVE.skinStage(skin.id), golden: !!skin.golden });
+    ENTS.drawBird(c, w / 2, h / 2 + 2, {
+      skin,
+      hat: hatId,
+      t: 1.2,
+      wingPhase: 1.1,
+      squash: 1,
+      rot: 0,
+      r: 17,
+      stage: SAVE.skinStage(skin.id),
+      golden: !!skin.golden,
+    });
     const equals = cat === 'skins' ? s.skin : cat === 'hats' ? s.hat : s.fx;
     const isEquipped = item ? equals === item.id : true;
     let name;
@@ -1589,12 +2185,26 @@ window.UI = (function () {
     $('shopPrevName').textContent = (item && isEquipped ? '✔ ' : '') + name;
     let sub;
     if (cat === 'tools') {
-      sub = item ? item.desc + ' · 🎒 x' + SAVE.itemCount(item.key)
-        : DAT.TOOLS.map(tn => tn.icon + ' x' + SAVE.itemCount(tn.key)).join('  ');
+      sub = item
+        ? item.desc + ' · 🎒 x' + SAVE.itemCount(item.key)
+        : DAT.TOOLS.map((tn) => tn.icon + ' x' + SAVE.itemCount(tn.key)).join('  ');
     } else if (item) {
-      sub = cat === 'skins' ? (item.desc || '') : cat === 'fx' ? (fx.color ? 'Deja un rastro de color al volar.' : 'Vuela sin dejar estela.') : 'El toque perfecto para Pío.';
-      if (item.week && !DAT.isUnlocked(item) &&
-        !SAVE.owns(cat === 'skins' ? s.skinsOwned : cat === 'hats' ? s.hatsOwned : s.fxOwned, item.id)) {
+      sub =
+        cat === 'skins'
+          ? item.desc || ''
+          : cat === 'fx'
+            ? fx.color
+              ? 'Deja un rastro de color al volar.'
+              : 'Vuela sin dejar estela.'
+            : 'El toque perfecto para Pío.';
+      if (
+        item.week &&
+        !DAT.isUnlocked(item) &&
+        !SAVE.owns(
+          cat === 'skins' ? s.skinsOwned : cat === 'hats' ? s.hatsOwned : s.fxOwned,
+          item.id,
+        )
+      ) {
         sub += ' · 🔒 Se habilita en la ' + DAT.weekLabel(item);
       } else if (!isEquipped) sub += ' · 👆 Toca la figura para probarla gratis';
     } else {
@@ -1604,7 +2214,14 @@ window.UI = (function () {
       const cur = item || skin;
       const badges = statBadges(cur.id);
       if (badges) sub += (sub ? ' · ' : '') + badges;
-      if (SAVE.owns(s.skinsOwned, cur.id)) sub += (sub ? ' · ' : '') + '⭐ Etapa ' + SAVE.skinStage(cur.id) + ' (XP ' + SAVE.skinXp(cur.id) + ')';
+      if (SAVE.owns(s.skinsOwned, cur.id))
+        sub +=
+          (sub ? ' · ' : '') +
+          '⭐ Etapa ' +
+          SAVE.skinStage(cur.id) +
+          ' (XP ' +
+          SAVE.skinXp(cur.id) +
+          ')';
       if (cur.golden) sub += (sub ? ' · ' : '') + '✨ Dorada';
     }
     $('shopPrevSub').textContent = sub;
@@ -1614,9 +2231,14 @@ window.UI = (function () {
   function statBadges(id) {
     const st = DAT.skinStats[id];
     if (!st) return '';
-    const MET = { spd: '⚡ Vel', flap: '🪶 Aleteo', grav: '🪂 Caída', gap: '⭕ Huecos' };
+    const MET = {
+      spd: '⚡ Vel',
+      flap: '🪶 Aleteo',
+      grav: '🪂 Caída',
+      gap: '⭕ Huecos',
+    };
     const parts = [];
-    Object.keys(st).forEach(k => {
+    Object.keys(st).forEach((k) => {
       const v = st[k] || 1;
       if (v !== 1) {
         const pct = Math.round(Math.abs(v - 1) * 100);
@@ -1629,20 +2251,31 @@ window.UI = (function () {
   function drawShopItems(cat) {
     const grid = $('shopGrid');
     grid.innerHTML = '';
-    if (cat === 'tools') { drawToolsItems(); return; }
-    if (cat === 'box') { drawBoxItems(); return; }
+    if (cat === 'tools') {
+      drawToolsItems();
+      return;
+    }
+    if (cat === 'box') {
+      drawBoxItems();
+      return;
+    }
     const s = SAVE.get();
     const fullList = cat === 'skins' ? DAT.SKINS : cat === 'hats' ? DAT.HATS : DAT.EFFECTS;
     const ownedList = cat === 'skins' ? s.skinsOwned : cat === 'hats' ? s.hatsOwned : s.fxOwned;
     // Los exclusivos del Pase Prémium no se venden: solo aparecen si ya se poseen.
-    const list = fullList.filter(i => !i.adminDisabled && (!DAT.isExclusive(i) || SAVE.owns(ownedList, i.id)));
+    const list = fullList.filter(
+      (i) => !i.adminDisabled && (!DAT.isExclusive(i) || SAVE.owns(ownedList, i.id)),
+    );
     const equals = cat === 'skins' ? s.skin : cat === 'hats' ? s.hat : s.fx;
 
     // Organización: colección (en uso primero) · disponibles para comprar · bloqueadas por semana
-    const owned = [], avail = [], lockedByWeek = {};
-    list.forEach(item => {
+    const owned = [],
+      avail = [],
+      lockedByWeek = {};
+    list.forEach((item) => {
       if (SAVE.owns(ownedList, item.id)) owned.push(item);
-      else if (item.week && !DAT.isUnlocked(item)) (lockedByWeek[item.week] = lockedByWeek[item.week] || []).push(item);
+      else if (item.week && !DAT.isUnlocked(item))
+        (lockedByWeek[item.week] = lockedByWeek[item.week] || []).push(item);
       else avail.push(item);
     });
     owned.sort((a, b) => (a.id === equals ? -1 : b.id === equals ? 1 : 0));
@@ -1660,15 +2293,31 @@ window.UI = (function () {
       const isEquipped = equals === item.id;
       const locked = lockedByWeek[item.week];
       const div = document.createElement('div');
-      div.className = 'item' + (isEquipped ? ' equipped' : '') + (locked ? ' locked-week' : '') + (DAT.isExclusive(item) ? ' exclusive-item' : '') + ((!SAVE.owns(ownedList, item.id) && s.coins < item.price) ? ' cant-afford' : '');
+      div.className =
+        'item' +
+        (isEquipped ? ' equipped' : '') +
+        (locked ? ' locked-week' : '') +
+        (DAT.isExclusive(item) ? ' exclusive-item' : '') +
+        (!SAVE.owns(ownedList, item.id) && s.coins < item.price ? ' cant-afford' : '');
       const art = document.createElement('div');
       art.className = 'i-art';
       const cv = document.createElement('canvas');
-      cv.width = 104; cv.height = 68;
+      cv.width = 104;
+      cv.height = 68;
       const c = cv.getContext('2d');
       const skin = cat === 'skins' ? item : DAT.getSkin(s.skin);
-      const hat = cat === 'hats' ? item.id : (cat === 'skins' && s.hat ? s.hat : null);
-      ENTS.drawBird(c, 52, 40, { skin, hat: hat, t: 1, wingPhase: 0.5, squash: 1, rot: 0, r: 19, stage: cat === 'skins' ? SAVE.skinStage(item.id) : 0, golden: !!skin.golden });
+      const hat = cat === 'hats' ? item.id : cat === 'skins' && s.hat ? s.hat : null;
+      ENTS.drawBird(c, 52, 40, {
+        skin,
+        hat: hat,
+        t: 1,
+        wingPhase: 0.5,
+        squash: 1,
+        rot: 0,
+        r: 19,
+        stage: cat === 'skins' ? SAVE.skinStage(item.id) : 0,
+        golden: !!skin.golden,
+      });
       art.appendChild(cv);
       art.onclick = (ev) => {
         if (ev && ev.stopPropagation) ev.stopPropagation();
@@ -1677,7 +2326,15 @@ window.UI = (function () {
       };
       div.appendChild(art);
       const nm = document.createElement('div');
-      nm.className = 'i-name'; nm.textContent = item.name + (cat === 'skins' && SAVE.owns(ownedList, item.id) && !item.golden && SAVE.skinStage(item.id) >= 2 ? ' ⭐' + SAVE.skinStage(item.id) : '');
+      nm.className = 'i-name';
+      nm.textContent =
+        item.name +
+        (cat === 'skins' &&
+        SAVE.owns(ownedList, item.id) &&
+        !item.golden &&
+        SAVE.skinStage(item.id) >= 2
+          ? ' ⭐' + SAVE.skinStage(item.id)
+          : '');
       div.appendChild(nm);
       const rar = document.createElement('div');
       rar.className = 'i-rarity' + (DAT.isExclusive(item) ? ' excl' : '');
@@ -1689,7 +2346,10 @@ window.UI = (function () {
         pr.innerHTML = '🔒 Semana ' + item.week;
         pr.style.color = '#8aa0cc';
         div.appendChild(pr);
-        div.onclick = (ev) => { if (ev && ev.stopPropagation) ev.stopPropagation(); toast('Se habilitará en la Semana ' + item.week, 'info'); };
+        div.onclick = (ev) => {
+          if (ev && ev.stopPropagation) ev.stopPropagation();
+          toast('Se habilitará en la Semana ' + item.week, 'info');
+        };
       } else if (!SAVE.owns(ownedList, item.id)) {
         pr.innerHTML = '<div class="coin-ico"></div> ' + item.price + ' · Comprar';
         if (s.coins < item.price) pr.style.color = '#ff8a80';
@@ -1724,14 +2384,14 @@ window.UI = (function () {
 
     if (owned.length) drawGroup(owned, '⭐ Colección', 'shop-sec-own');
     drawGroup(avail, '🛒 Comprar');
-    weekKeys.forEach(w => drawGroup(lockedByWeek[w], '🔒 Semana ' + w, 'shop-sec-lock'));
+    weekKeys.forEach((w) => drawGroup(lockedByWeek[w], '🔒 Semana ' + w, 'shop-sec-lock'));
 
     // Variantes doradas conseguidas (año de oro)
     if (cat === 'skins') {
-      const golds = (s.skinsOwned || []).filter(e => /-gold$/.test(e.id));
+      const golds = (s.skinsOwned || []).filter((e) => /-gold$/.test(e.id));
       if (golds.length) {
         addHeader('✨ Doradas · ' + golds.length, 'shop-sec-gold');
-        golds.forEach(e => {
+        golds.forEach((e) => {
           const g = DAT.getSkin(e.id);
           if (!g) return;
           const isEq = s.skin === g.id;
@@ -1740,25 +2400,47 @@ window.UI = (function () {
           const art2 = document.createElement('div');
           art2.className = 'i-art';
           const cv2 = document.createElement('canvas');
-          cv2.width = 104; cv2.height = 68;
+          cv2.width = 104;
+          cv2.height = 68;
           const c2 = cv2.getContext('2d');
           const goldStage = SAVE.skinStage(g.id);
-          ENTS.drawBird(c2, 52, 40, { skin: g, hat: s.hat || null, t: 1, wingPhase: 0.5, squash: 1, rot: 0, r: 19, stage: goldStage, golden: true });
+          ENTS.drawBird(c2, 52, 40, {
+            skin: g,
+            hat: s.hat || null,
+            t: 1,
+            wingPhase: 0.5,
+            squash: 1,
+            rot: 0,
+            r: 19,
+            stage: goldStage,
+            golden: true,
+          });
           art2.appendChild(cv2);
-          art2.onclick = (ev) => { if (ev && ev.stopPropagation) ev.stopPropagation(); drawShopPrev('skins', g); SND.sfx.click(); };
+          art2.onclick = (ev) => {
+            if (ev && ev.stopPropagation) ev.stopPropagation();
+            drawShopPrev('skins', g);
+            SND.sfx.click();
+          };
           dv.appendChild(art2);
           const nm2 = document.createElement('div');
-          nm2.className = 'i-name'; nm2.textContent = g.name + (goldStage >= 2 ? ' ⭐' + goldStage : '');
+          nm2.className = 'i-name';
+          nm2.textContent = g.name + (goldStage >= 2 ? ' ⭐' + goldStage : '');
           dv.appendChild(nm2);
           const pr2 = document.createElement('div');
           pr2.className = 'i-price';
-          if (isEq) { pr2.innerHTML = '✔ En uso'; pr2.style.color = '#69f0ae'; }
-          else {
-            pr2.innerHTML = '👆 Usar'; pr2.style.color = '#ffe066';
+          if (isEq) {
+            pr2.innerHTML = '✔ En uso';
+            pr2.style.color = '#69f0ae';
+          } else {
+            pr2.innerHTML = '👆 Usar';
+            pr2.style.color = '#ffe066';
             dv.onclick = () => {
               SAVE.equip('skin', g.id);
               SND.sfx.click();
-              drawShopItems(cat); drawShopPrev('skins', g); updateShopLoad(); refreshHome();
+              drawShopItems(cat);
+              drawShopPrev('skins', g);
+              updateShopLoad();
+              refreshHome();
               toast('✓ ' + g.name + ' equipada', 'good');
             };
           }
@@ -1774,7 +2456,7 @@ window.UI = (function () {
     grid.innerHTML = '';
     const def = DAT.boxDef();
     const s = SAVE.get();
-    const nGold = (s.skinsOwned || []).filter(e => /-gold$/.test(e.id)).length;
+    const nGold = (s.skinsOwned || []).filter((e) => /-gold$/.test(e.id)).length;
     const pool = DAT.SKINS.length + DAT.HATS.length + DAT.EFFECTS.length;
     const owned = s.skinsOwned.length + s.hatsOwned.length + s.fxOwned.length;
     const falta = Math.max(0, pool - owned);
@@ -1785,22 +2467,33 @@ window.UI = (function () {
     art.textContent = '🥚';
     dv.appendChild(art);
     const nm = document.createElement('div');
-    nm.className = 'i-name'; nm.textContent = def.name;
+    nm.className = 'i-name';
+    nm.textContent = def.name;
     dv.appendChild(nm);
     const ds = document.createElement('div');
-    ds.className = 'i-desc'; ds.textContent = def.desc;
+    ds.className = 'i-desc';
+    ds.textContent = def.desc;
     dv.appendChild(ds);
     const stats = document.createElement('div');
     stats.className = 'shop-box-stats';
     stats.innerHTML =
-      '<span class="bs b1">🎁 Abiertas <b>' + (s.stats.boxesBought || 0) + '</b></span>' +
-      '<span class="bs b2">✨ Doradas <b>' + nGold + '</b></span>' +
-      '<span class="bs b3">💤 Faltan <b>' + falta + '</b></span>';
+      '<span class="bs b1">🎁 Abiertas <b>' +
+      (s.stats.boxesBought || 0) +
+      '</b></span>' +
+      '<span class="bs b2">✨ Doradas <b>' +
+      nGold +
+      '</b></span>' +
+      '<span class="bs b3">💤 Faltan <b>' +
+      falta +
+      '</b></span>';
     dv.appendChild(stats);
     const bb = document.createElement('button');
     bb.className = 'btn btn-small btn-buy box-buy';
     bb.innerHTML = '<div class="coin-ico"></div> ' + def.price + ' · 🎁 Abrir';
-    bb.onclick = (ev) => { if (ev && ev.stopPropagation) ev.stopPropagation(); buyBox(); };
+    bb.onclick = (ev) => {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      buyBox();
+    };
     dv.appendChild(bb);
     grid.appendChild(dv);
   }
@@ -1808,13 +2501,24 @@ window.UI = (function () {
   function buyBox(confirmed) {
     const def = DAT.boxDef();
     const s = SAVE.get();
-    if (s.coins < def.price) { SND.sfx.deny(); toast('No te alcanzan las monedas para la ' + def.name + ' (' + def.price + ' 🪙)', 'info'); return; }
+    if (s.coins < def.price) {
+      SND.sfx.deny();
+      toast('No te alcanzan las monedas para la ' + def.name + ' (' + def.price + ' 🪙)', 'info');
+      return;
+    }
     if (!confirmed && s.set.confirmBuy) {
-      confirmAction('Abrir ' + def.name, 'Precio: ' + def.price + ' 🪙 · Saldo: ' + s.coins + ' 🪙\nEl contenido es aleatorio.', () => buyBox(true));
+      confirmAction(
+        'Abrir ' + def.name,
+        'Precio: ' + def.price + ' 🪙 · Saldo: ' + s.coins + ' 🪙\nEl contenido es aleatorio.',
+        () => buyBox(true),
+      );
       return;
     }
     const r = SAVE.openBox();
-    if (!r || !r.ok) { toast('Algo salió mal abriendo la caja', ''); return; }
+    if (!r || !r.ok) {
+      toast('Algo salió mal abriendo la caja', '');
+      return;
+    }
     SND.sfx.buy();
     FX.confetti(400, 150);
     if (r.kind === 'gold') {
@@ -1831,13 +2535,15 @@ window.UI = (function () {
     drawShopItems('box');
     drawShopPrev('box', null);
     refreshHome();
-    SAVE.checkAch().forEach(a => popAch(a));
+    SAVE.checkAch().forEach((a) => popAch(a));
   }
 
   function itemTotal() {
     const it = SAVE.get().items || {};
     let n = 0;
-    DAT.TOOLS.forEach(t => { n += (it[t.key] || 0); });
+    DAT.TOOLS.forEach((t) => {
+      n += it[t.key] || 0;
+    });
     return n;
   }
 
@@ -1846,7 +2552,7 @@ window.UI = (function () {
     grid.innerHTML = ''; // la grilla se rellena de cero (compra/mejora re-invocan esto)
     const s = SAVE.get();
     // Las herramientas exclusivas del Pase no se venden: solo se ven en el inventario.
-    DAT.TOOLS.filter(t => !t.adminDisabled && !DAT.isExclusive(t)).forEach(tool => {
+    DAT.TOOLS.filter((t) => !t.adminDisabled && !DAT.isExclusive(t)).forEach((tool) => {
       const div = document.createElement('div');
       div.className = 'item item-tool';
       const art = document.createElement('div');
@@ -1859,10 +2565,12 @@ window.UI = (function () {
       };
       div.appendChild(art);
       const nm = document.createElement('div');
-      nm.className = 'i-name'; nm.textContent = tool.name + levelStars(tool.key);
+      nm.className = 'i-name';
+      nm.textContent = tool.name + levelStars(tool.key);
       div.appendChild(nm);
       const ds = document.createElement('div');
-      ds.className = 'i-desc'; ds.textContent = tool.desc + upgradeHint(tool.key);
+      ds.className = 'i-desc';
+      ds.textContent = tool.desc + upgradeHint(tool.key);
       div.appendChild(ds);
 
       // Durabilidad: barra, estado y resistencia al desgaste
@@ -1870,9 +2578,17 @@ window.UI = (function () {
       const durBox = document.createElement('div');
       durBox.className = 'tool-dur' + (dur.broken ? ' broken' : dur.pct <= 25 ? ' low' : '');
       durBox.innerHTML =
-        '<div class="td-top"><span>🔧 ' + (dur.broken ? 'Rota' : Math.round(dur.cur) + '/' + dur.max) + '</span>' +
-        '<span class="td-pct">' + dur.pct + '% · desgaste -' + Math.round((1 - dur.wear) * 100) + '%</span></div>' +
-        '<div class="td-bar"><i style="width:' + dur.pct + '%"></i></div>';
+        '<div class="td-top"><span>🔧 ' +
+        (dur.broken ? 'Rota' : Math.round(dur.cur) + '/' + dur.max) +
+        '</span>' +
+        '<span class="td-pct">' +
+        dur.pct +
+        '% · desgaste -' +
+        Math.round((1 - dur.wear) * 100) +
+        '%</span></div>' +
+        '<div class="td-bar"><i style="width:' +
+        dur.pct +
+        '%"></i></div>';
       div.appendChild(durBox);
 
       if (tool.week && !DAT.isUnlocked(tool)) {
@@ -1889,7 +2605,10 @@ window.UI = (function () {
       buyBtn.className = 'btn btn-small btn-buy';
       const pos = SAVE.itemCount(tool.key);
       buyBtn.innerHTML = '<div class="coin-ico"></div> ' + tool.price + ' · +1 🎒x' + pos;
-      buyBtn.onclick = (ev) => { if (ev.stopPropagation) ev.stopPropagation(); buyToolItem(tool); };
+      buyBtn.onclick = (ev) => {
+        if (ev.stopPropagation) ev.stopPropagation();
+        buyToolItem(tool);
+      };
       div.appendChild(buyBtn);
 
       const modeRow = document.createElement('div');
@@ -1900,8 +2619,22 @@ window.UI = (function () {
       manB.className = 'chip' + (SAVE.toolModeVal(tool.key) === 'manual' ? ' on' : '');
       autoB.textContent = '🅰 Auto (al inicio)';
       manB.textContent = '👆 Manual (en vuelo)';
-      autoB.onclick = (ev) => { if (ev.stopPropagation) ev.stopPropagation(); SAVE.setToolMode(tool.key, 'auto'); drawToolsItems(); refreshHome(); SND.sfx.click(); toast(tool.name + ': se activa sola al empezar', 'info'); };
-      manB.onclick = (ev) => { if (ev.stopPropagation) ev.stopPropagation(); SAVE.setToolMode(tool.key, 'manual'); drawToolsItems(); refreshHome(); SND.sfx.click(); toast(tool.name + ': la activas tú con el botón 🛠', 'info'); };
+      autoB.onclick = (ev) => {
+        if (ev.stopPropagation) ev.stopPropagation();
+        SAVE.setToolMode(tool.key, 'auto');
+        drawToolsItems();
+        refreshHome();
+        SND.sfx.click();
+        toast(tool.name + ': se activa sola al empezar', 'info');
+      };
+      manB.onclick = (ev) => {
+        if (ev.stopPropagation) ev.stopPropagation();
+        SAVE.setToolMode(tool.key, 'manual');
+        drawToolsItems();
+        refreshHome();
+        SND.sfx.click();
+        toast(tool.name + ': la activas tú con el botón 🛠', 'info');
+      };
       modeRow.appendChild(autoB);
       modeRow.appendChild(manB);
       div.appendChild(modeRow);
@@ -1911,24 +2644,40 @@ window.UI = (function () {
         repRow.className = 'tool-row';
         const rep = document.createElement('button');
         rep.className = 'chip chip-repair';
-        rep.innerHTML = '🔧 Reparar · <div class="coin-ico"></div> ' + SAVE.toolRepairCost(tool.key);
+        rep.innerHTML =
+          '🔧 Reparar · <div class="coin-ico"></div> ' + SAVE.toolRepairCost(tool.key);
         rep.onclick = (ev) => {
           if (ev.stopPropagation) ev.stopPropagation();
-          confirmAction('Reparar ' + tool.name,
-            'Recuperará ' + dur.max + ' de durabilidad (' + Math.round(dur.missing) + ' puntos) por ' + SAVE.toolRepairCost(tool.key) + ' 🪙.',
+          confirmAction(
+            'Reparar ' + tool.name,
+            'Recuperará ' +
+              dur.max +
+              ' de durabilidad (' +
+              Math.round(dur.missing) +
+              ' puntos) por ' +
+              SAVE.toolRepairCost(tool.key) +
+              ' 🪙.',
             () => {
               const r = SAVE.repairTool(tool.key);
               if (!r.ok) {
                 SND.sfx.deny();
-                toast(r.msg === 'no_money' ? 'No tienes suficientes monedas 💤' : 'No necesita reparación', '');
+                toast(
+                  r.msg === 'no_money'
+                    ? 'No tienes suficientes monedas 💤'
+                    : 'No necesita reparación',
+                  '',
+                );
                 return;
               }
               SND.sfx.buy();
               FX.confetti(400, 150);
-              drawToolsItems(); refreshHome();
-              const gc = $('genCoins'); if (gc) gc.textContent = SAVE.get().coins;
+              drawToolsItems();
+              refreshHome();
+              const gc = $('genCoins');
+              if (gc) gc.textContent = SAVE.get().coins;
               toast('🔧 ' + tool.name + ' reparada al 100% · -' + r.price + ' 🪙', 'good');
-            });
+            },
+          );
         };
         repRow.appendChild(rep);
         div.appendChild(repRow);
@@ -1944,36 +2693,69 @@ window.UI = (function () {
       } else {
         upBtn.className = 'chip chip-up';
         const parts = SAVE.toolUpParts(tool.key);
-        upBtn.innerHTML = '⬆ Nv ' + lv + ' → ' + (lv + 1) + ' · <div class="coin-ico"></div> ' + SAVE.toolUpPrice(tool.key) +
+        upBtn.innerHTML =
+          '⬆ Nv ' +
+          lv +
+          ' → ' +
+          (lv + 1) +
+          ' · <div class="coin-ico"></div> ' +
+          SAVE.toolUpPrice(tool.key) +
           (parts ? ' · 🔩 ' + parts : '');
       }
       upBtn.onclick = (ev) => {
         if (ev.stopPropagation) ev.stopPropagation();
         const st = SAVE.toolStats(tool.key);
-        if (!st.next) { toast(tool.name + ' ya está al máximo ⭐', 'info'); return; }
-        confirmAction('Mejorar ' + tool.name,
-          'Nivel ' + st.now.level + ' → ' + st.next.level + '\n' +
-          'Durabilidad máx: ' + st.now.max + ' → ' + st.next.max + '\n' +
-          'Desgaste por uso: ' + st.now.wear.toFixed(2) + ' → ' + st.next.wear.toFixed(2) + '\n' +
-          'Coste: ' + st.price + ' 🪙' + (st.parts ? ' + ' + st.parts + ' 🔩' : '') + '\n' +
-          'Tienes: ' + SAVE.get().coins + ' 🪙 · ' + SAVE.partsCount() + ' 🔩',
+        if (!st.next) {
+          toast(tool.name + ' ya está al máximo ⭐', 'info');
+          return;
+        }
+        confirmAction(
+          'Mejorar ' + tool.name,
+          'Nivel ' +
+            st.now.level +
+            ' → ' +
+            st.next.level +
+            '\n' +
+            'Durabilidad máx: ' +
+            st.now.max +
+            ' → ' +
+            st.next.max +
+            '\n' +
+            'Desgaste por uso: ' +
+            st.now.wear.toFixed(2) +
+            ' → ' +
+            st.next.wear.toFixed(2) +
+            '\n' +
+            'Coste: ' +
+            st.price +
+            ' 🪙' +
+            (st.parts ? ' + ' + st.parts + ' 🔩' : '') +
+            '\n' +
+            'Tienes: ' +
+            SAVE.get().coins +
+            ' 🪙 · ' +
+            SAVE.partsCount() +
+            ' 🔩',
           () => {
             const res = SAVE.upToolLevel(tool.key);
             if (!res.ok) {
               SND.sfx.deny();
               if (res.msg === 'max') toast(tool.name + ' ya está al máximo ⭐', 'info');
-              else if (res.msg === 'no_parts') toast('Faltan piezas 🔩 (' + res.parts + ' necesarias)', '');
+              else if (res.msg === 'no_parts')
+                toast('Faltan piezas 🔩 (' + res.parts + ' necesarias)', '');
               else toast('No tienes suficientes monedas 💤', '');
               return;
             }
             SND.sfx.buy();
             FX.confetti(400, 150);
-            drawToolsItems(); refreshHome();
+            drawToolsItems();
+            refreshHome();
             const gc = $('genCoins');
             if (gc) gc.textContent = SAVE.get().coins;
             toast('⬆ ' + tool.name + ' nivel ' + res.level + ' · durabilidad ' + res.max, 'good');
-            SAVE.checkAch().forEach(a => popAch(a));
-          });
+            SAVE.checkAch().forEach((a) => popAch(a));
+          },
+        );
       };
       upRow.appendChild(upBtn);
       div.appendChild(upRow);
@@ -1989,41 +2771,42 @@ window.UI = (function () {
   function upgradeHint(key) {
     const lv = SAVE.toolLevel(key);
     if (lv <= 0) return '';
-    const lvTxt = {
-      magnet: ' · Más duración y atracción',
-      slow: ' · Más duración',
-      coins: ' · Más duración y +monedas',
-      luck: ' · +más monedas',
-      boost: ' · +más puntos',
-      start: ' · +más puntos',
-      score: ' · +más puntos',
-      sprint: ' · Caída aún más ligera',
-      treasure: ' · +más monedas',
-      clock: ' · Más duración',
-      turbo: ' · Más duración y velocidad',
-      combo: ' · Más duración y +puntos',
-      shield: ' · (siempre igual)',
-      ghost: ' · Más duración',
-      frenzy: ' · Más duración',
-      eco: ' · +más monedas',
-      hype: ' · (siempre igual)',
-      bomb: ' · Más duración',
-      aura: ' · Más duración',
-      twin: ' · +más puntos',
-      oasis: ' · (siempre igual)',
-      doble: ' · (siempre igual)',
-      runa: ' · +más XP',
-      titan: ' · (siempre igual)',
-      fenix: ' · (sin cambios)',
-      bateria: ' · +más puntos',
-      cris: ' · +más monedas',
-      magnetx: ' · Más duración y atracción',
-      slowx: ' · Más duración',
-      coinsx: ' · Más duración',
-      shieldx: ' · (siempre igual)',
-      ghostx: ' · Más duración',
-      frenzyx: ' · Más duración'
-    }[key] || '';
+    const lvTxt =
+      {
+        magnet: ' · Más duración y atracción',
+        slow: ' · Más duración',
+        coins: ' · Más duración y +monedas',
+        luck: ' · +más monedas',
+        boost: ' · +más puntos',
+        start: ' · +más puntos',
+        score: ' · +más puntos',
+        sprint: ' · Caída aún más ligera',
+        treasure: ' · +más monedas',
+        clock: ' · Más duración',
+        turbo: ' · Más duración y velocidad',
+        combo: ' · Más duración y +puntos',
+        shield: ' · (siempre igual)',
+        ghost: ' · Más duración',
+        frenzy: ' · Más duración',
+        eco: ' · +más monedas',
+        hype: ' · (siempre igual)',
+        bomb: ' · Más duración',
+        aura: ' · Más duración',
+        twin: ' · +más puntos',
+        oasis: ' · (siempre igual)',
+        doble: ' · (siempre igual)',
+        runa: ' · +más XP',
+        titan: ' · (siempre igual)',
+        fenix: ' · (sin cambios)',
+        bateria: ' · +más puntos',
+        cris: ' · +más monedas',
+        magnetx: ' · Más duración y atracción',
+        slowx: ' · Más duración',
+        coinsx: ' · Más duración',
+        shieldx: ' · (siempre igual)',
+        ghostx: ' · Más duración',
+        frenzyx: ' · Más duración',
+      }[key] || '';
     return lvTxt;
   }
 
@@ -2035,7 +2818,11 @@ window.UI = (function () {
       return;
     }
     if (!confirmed && s.set.confirmBuy) {
-      confirmAction('Comprar ' + tool.name, 'Precio: ' + tool.price + ' 🪙 · Saldo: ' + s.coins + ' 🪙\nRecibirás 1 uso adicional.', () => buyToolItem(tool, true));
+      confirmAction(
+        'Comprar ' + tool.name,
+        'Precio: ' + tool.price + ' 🪙 · Saldo: ' + s.coins + ' 🪙\nRecibirás 1 uso adicional.',
+        () => buyToolItem(tool, true),
+      );
       return;
     }
     const res = SAVE.buyTool(tool.id);
@@ -2048,7 +2835,7 @@ window.UI = (function () {
       const gc = $('genCoins');
       if (gc) gc.textContent = SAVE.get().coins;
       toast('🛠 +1 ' + tool.name + ' (🎒 x' + res.owned + ')', 'good');
-      SAVE.checkAch().forEach(a => popAch(a));
+      SAVE.checkAch().forEach((a) => popAch(a));
     }
   }
 
@@ -2061,7 +2848,11 @@ window.UI = (function () {
       return;
     }
     if (!confirmed && s.set.confirmBuy) {
-      confirmAction('Comprar ' + item.name, 'Precio: ' + item.price + ' 🪙 · Saldo: ' + s.coins + ' 🪙\nSe equipará automáticamente.', () => buyItem(cat, item, ownedList, true));
+      confirmAction(
+        'Comprar ' + item.name,
+        'Precio: ' + item.price + ' 🪙 · Saldo: ' + s.coins + ' 🪙\nSe equipará automáticamente.',
+        () => buyItem(cat, item, ownedList, true),
+      );
       return;
     }
     const res = SAVE.buy(vt, item.id);
@@ -2074,7 +2865,7 @@ window.UI = (function () {
       refreshHome();
       $('genCoins').textContent = SAVE.get().coins;
       toast('¡Compraste ' + item.name + '!', 'good');
-      SAVE.checkAch().forEach(a => popAch(a));
+      SAVE.checkAch().forEach((a) => popAch(a));
     }
   }
 
@@ -2084,12 +2875,16 @@ window.UI = (function () {
     body.innerHTML = ''; // re-entradas (comprar/usar) reconstruyen desde cero
     const info = document.createElement('div');
     info.className = 'panel-note week-note';
-    info.textContent = nextWeekPreview() || '📅 Hoy es la Semana ' + DAT.curWeek() + ' · en su semana, los mapas se desbloquean solos aquí.';
+    info.textContent =
+      nextWeekPreview() ||
+      '📅 Hoy es la Semana ' +
+        DAT.curWeek() +
+        ' · en su semana, los mapas se desbloquean solos aquí.';
     body.appendChild(info);
     const grid = document.createElement('div');
     grid.className = 'items';
     const s = SAVE.get();
-    DAT.MAPS.forEach(m => {
+    DAT.MAPS.forEach((m) => {
       const div = document.createElement('div');
       div.className = 'item' + (DAT.isExclusive(m) ? ' exclusive-item' : '');
       const prev = document.createElement('div');
@@ -2116,22 +2911,29 @@ window.UI = (function () {
       } else if (locked) {
         const lock = document.createElement('div');
         lock.className = 'map-lock';
-        lock.innerHTML = '<div class="lock-ico">📅</div><div class="ml-t">Semana ' + m.week + '</div>';
+        lock.innerHTML =
+          '<div class="lock-ico">📅</div><div class="ml-t">Semana ' + m.week + '</div>';
         prev.appendChild(lock);
-        div.onclick = () => { SND.sfx.click(); toast('Se habilitará en la Semana ' + m.week, 'info'); };
+        div.onclick = () => {
+          SND.sfx.click();
+          toast('Se habilitará en la Semana ' + m.week, 'info');
+        };
       } else if (owned && s.map === m.id) {
         const pr = document.createElement('div');
-        pr.className = 'i-price'; pr.innerHTML = 'En uso';
+        pr.className = 'i-price';
+        pr.innerHTML = 'En uso';
         pr.style.color = '#69f0ae';
         div.appendChild(pr);
       } else if (owned) {
         const pr = document.createElement('div');
-        pr.className = 'i-price'; pr.innerHTML = 'Toque para usar';
+        pr.className = 'i-price';
+        pr.innerHTML = 'Toque para usar';
         pr.style.color = '#cdefff';
         div.appendChild(pr);
         div.onclick = () => {
           SAVE.equip('map', m.id);
-          BG.init(m.id); BG.reset();
+          BG.init(m.id);
+          BG.reset();
           if (SND.setMapTheme) SND.setMapTheme(m.id);
           SND.sfx.click();
           renderMaps();
@@ -2142,21 +2944,30 @@ window.UI = (function () {
         if (!canBuy) {
           const lock = document.createElement('div');
           lock.className = 'map-lock';
-          lock.innerHTML = '<div class="lock-ico">🔒</div><div class="ml-t">Alcanza ' + m.minScore + ' pts</div>';
+          lock.innerHTML =
+            '<div class="lock-ico">🔒</div><div class="ml-t">Alcanza ' + m.minScore + ' pts</div>';
           prev.appendChild(lock);
-          div.onclick = () => { SND.sfx.deny(); toast('Desbloquea ' + m.name + ' con ' + m.minScore + ' pts', ''); };
+          div.onclick = () => {
+            SND.sfx.deny();
+            toast('Desbloquea ' + m.name + ' con ' + m.minScore + ' pts', '');
+          };
         } else {
           const pr = document.createElement('div');
           pr.className = 'i-price';
           pr.innerHTML = '<div class="coin-ico"></div> ' + m.price;
           div.appendChild(pr);
           div.onclick = () => {
-            if (s.coins < m.price) { SND.sfx.deny(); toast('Necesitas más monedas para ' + m.name, ''); return; }
+            if (s.coins < m.price) {
+              SND.sfx.deny();
+              toast('Necesitas más monedas para ' + m.name, '');
+              return;
+            }
             const doBuy = () => {
               const res = SAVE.buy('map', m.id);
               if (res.ok) {
                 SAVE.equip('map', m.id);
-                BG.init(m.id); BG.reset();
+                BG.init(m.id);
+                BG.reset();
                 if (SND.setMapTheme) SND.setMapTheme(m.id);
                 SND.sfx.buy();
                 renderMaps();
@@ -2168,8 +2979,11 @@ window.UI = (function () {
               }
             };
             if (s.set.confirmBuy) {
-              confirmAction('Comprar mapa ' + m.name,
-                'Precio: ' + m.price + ' 🪙 · Saldo: ' + s.coins + ' 🪙\nSe equipará al comprarlo.', doBuy);
+              confirmAction(
+                'Comprar mapa ' + m.name,
+                'Precio: ' + m.price + ' 🪙 · Saldo: ' + s.coins + ' 🪙\nSe equipará al comprarlo.',
+                doBuy,
+              );
             } else doBuy();
           };
         }
@@ -2186,101 +3000,173 @@ window.UI = (function () {
     const s = SAVE.get();
     const html = [];
     const top3 = s.best3 || [];
-    html.push('<div class="prog-card prog-lv"><h3>NIVEL DE JUGADOR</h3><div class="big">' + s.level + '</div>' +
-      '<div class="player-level" style="width:100%;margin-top:10px"><span>' + rankName(s.level) + '</span>' +
-      '<div class="xpbar"><div id="pxp" style="height:100%;width:' + Math.min(100, s.xp / SAVE.xpFor(s.level) * 100) + '%;background:linear-gradient(90deg,#69f0ae,#00c853);border-radius:6px"></div></div></div></div>');
-    html.push('<div class="prog-card"><h3>🏆 MEJORES VUELOS</h3>' +
-      (top3.length
-        ? top3.map((e, i) => '<div class="stat-row"><span>' + (i === 0 ? '🥇' : i === 1 ? '🥈' : '🥉') + ' ' + (i + 1) + '.º</span><span><b>' + e.s + ' pts</b></span></div>').join('')
-        : '<div class="stat-row"><span>Sin vuelos aún…</span><span>💭</span></div>') +
-      '</div>');
+    html.push(
+      '<div class="prog-card prog-lv"><h3>NIVEL DE JUGADOR</h3><div class="big">' +
+        s.level +
+        '</div>' +
+        '<div class="player-level" style="width:100%;margin-top:10px"><span>' +
+        rankName(s.level) +
+        '</span>' +
+        '<div class="xpbar"><div id="pxp" style="height:100%;width:' +
+        Math.min(100, (s.xp / SAVE.xpFor(s.level)) * 100) +
+        '%;background:linear-gradient(90deg,#69f0ae,#00c853);border-radius:6px"></div></div></div></div>',
+    );
+    html.push(
+      '<div class="prog-card"><h3>🏆 MEJORES VUELOS</h3>' +
+        (top3.length
+          ? top3
+              .map(
+                (e, i) =>
+                  '<div class="stat-row"><span>' +
+                  (i === 0 ? '🥇' : i === 1 ? '🥈' : '🥉') +
+                  ' ' +
+                  (i + 1) +
+                  '.º</span><span><b>' +
+                  e.s +
+                  ' pts</b></span></div>',
+              )
+              .join('')
+          : '<div class="stat-row"><span>Sin vuelos aún…</span><span>💭</span></div>') +
+        '</div>',
+    );
     html.push(seedCard(s));
     html.push(replayCard(s));
-    html.push('<div class="prog-card"><h3>ESTADÍSTICAS</h3>' +
-      statRow('Partidas jugadas', s.stats.flights) +
-      statRow('Récord de puntos', s.stats.best) +
-      statRow('Obstáculos superados', s.stats.pipes) +
-      statRow('Distancia volada', s.stats.dist + ' m') +
-      statRow('Power-ups recogidos', s.stats.powersGot || 0) +
-      statRow('Monedas de oro 🪙', s.stats.megaGot || 0) +
-      statRow('Doble monedas 💰', s.stats.xcGot || 0) +
-      statRow('Enemigos esquivados', s.stats.enemiesGot || 0) +
-      statRow('Murciélagos 🦇', s.stats.batsGot || 0) +
-      statRow('Diamantes 💎', s.stats.gemsGot || 0) +
-      statRow('Monedas de cadena 🍒', s.stats.chainGot || 0) +
-      statRow('Choques absorbidos 🛡️', s.stats.shieldAbsorbed || 0) +
-      statRow('Obstáculos fantasma 👻', s.stats.ghostPassed || 0) +
-      statRow('Tubos gigantes pasados 🏗️', s.stats.giantPassed || 0) +
-      statRow('Zonas de viento 🌬️', s.stats.windZones || 0) +
-      statRow('Duelos ganados 🆚', s.stats.duelWins || 0) +
-      statRow('Vuelos de fin de semana ⚡', s.stats.weekendRuns || 0) +
-      statRow('Mejor semilla 🌱', (s.dailyC && s.dailyC.best) || 0) +
-      statRow('Semillas jugadas', s.stats.seedDays || 0) +
-      statRow('Vuelo más largo sin chocar 🛩️', s.stats.maxDistNoHit ? s.stats.maxDistNoHit + ' m' : '—') +
-      statRow('Vuelos sin monedas 🚫', s.stats.zeroCoinRuns || 0) +
-      statRow('Replays grabados 🎬', s.stats.replaysWatched || 0) +
-      statRow('Herramientas usadas 🎒', s.stats.toolsUsed || 0) +
-      statRow('Herramientas compradas', s.stats.toolsBought || 0) +
-      statRow('Recompensas diarias', s.stats.dailyClaimed || 0) +
-      statRow('Monedas recolectadas', s.stats.coinsGot) +
-      statRow('Monedas gastadas', s.stats.spent || 0) +
-      statRow('Tiempo de vuelo', fmtTime(s.stats.timePlayed)) +
-      '</div>');
+    html.push(
+      '<div class="prog-card"><h3>ESTADÍSTICAS</h3>' +
+        statRow('Partidas jugadas', s.stats.flights) +
+        statRow('Récord de puntos', s.stats.best) +
+        statRow('Obstáculos superados', s.stats.pipes) +
+        statRow('Distancia volada', s.stats.dist + ' m') +
+        statRow('Power-ups recogidos', s.stats.powersGot || 0) +
+        statRow('Monedas de oro 🪙', s.stats.megaGot || 0) +
+        statRow('Doble monedas 💰', s.stats.xcGot || 0) +
+        statRow('Enemigos esquivados', s.stats.enemiesGot || 0) +
+        statRow('Murciélagos 🦇', s.stats.batsGot || 0) +
+        statRow('Diamantes 💎', s.stats.gemsGot || 0) +
+        statRow('Monedas de cadena 🍒', s.stats.chainGot || 0) +
+        statRow('Choques absorbidos 🛡️', s.stats.shieldAbsorbed || 0) +
+        statRow('Obstáculos fantasma 👻', s.stats.ghostPassed || 0) +
+        statRow('Tubos gigantes pasados 🏗️', s.stats.giantPassed || 0) +
+        statRow('Zonas de viento 🌬️', s.stats.windZones || 0) +
+        statRow('Duelos ganados 🆚', s.stats.duelWins || 0) +
+        statRow('Vuelos de fin de semana ⚡', s.stats.weekendRuns || 0) +
+        statRow('Mejor semilla 🌱', (s.dailyC && s.dailyC.best) || 0) +
+        statRow('Semillas jugadas', s.stats.seedDays || 0) +
+        statRow(
+          'Vuelo más largo sin chocar 🛩️',
+          s.stats.maxDistNoHit ? s.stats.maxDistNoHit + ' m' : '—',
+        ) +
+        statRow('Vuelos sin monedas 🚫', s.stats.zeroCoinRuns || 0) +
+        statRow('Replays grabados 🎬', s.stats.replaysWatched || 0) +
+        statRow('Herramientas usadas 🎒', s.stats.toolsUsed || 0) +
+        statRow('Herramientas compradas', s.stats.toolsBought || 0) +
+        statRow('Recompensas diarias', s.stats.dailyClaimed || 0) +
+        statRow('Monedas recolectadas', s.stats.coinsGot) +
+        statRow('Monedas gastadas', s.stats.spent || 0) +
+        statRow('Tiempo de vuelo', fmtTime(s.stats.timePlayed)) +
+        '</div>',
+    );
     body.innerHTML = html.join('');
     renderSeason(body);
     const achTitle = document.createElement('h3');
     achTitle.style.cssText = 'color:#ffe066;font-size:15px;margin:6px 0 10px;letter-spacing:1px';
     achTitle.textContent = '🏅 LOGROS (' + s.achieved.length + '/' + DAT.ACH.length + ')';
     body.appendChild(achTitle);
-    DAT.ACH.forEach(a => {
+    DAT.ACH.forEach((a) => {
       const got = s.achieved.indexOf(a.id) !== -1;
       const d = document.createElement('div');
       d.className = 'achv' + (got ? ' unlocked' : '');
-      d.innerHTML = '<div class="a-ico">' + (got ? '🏅' : '🎯') + '</div>' +
-        '<div class="a-t"><div class="a-name">' + a.name + '</div><div class="a-desc">' + a.desc + '</div>' +
-        '<div class="a-reward">+' + a.reward + ' monedas</div></div>' +
-        '<div>' + (got ? '✔' : '🔒') + '</div>';
+      d.innerHTML =
+        '<div class="a-ico">' +
+        (got ? '🏅' : '🎯') +
+        '</div>' +
+        '<div class="a-t"><div class="a-name">' +
+        a.name +
+        '</div><div class="a-desc">' +
+        a.desc +
+        '</div>' +
+        '<div class="a-reward">+' +
+        a.reward +
+        ' monedas</div></div>' +
+        '<div>' +
+        (got ? '✔' : '🔒') +
+        '</div>';
       body.appendChild(d);
     });
   }
 
-  function statRow(k, v) { return '<div class="stat-row"><span>' + k + '</span><span><b>' + v + '</b></span></div>'; }
+  function statRow(k, v) {
+    return '<div class="stat-row"><span>' + k + '</span><span><b>' + v + '</b></span></div>';
+  }
 
   /* Tarjeta líder de la Semilla diaria (récords locales por día) */
   function seedCard(s) {
     const h = SAVE.dailyHistory();
-    let rows = '<div class="stat-row"><span>No has jugado ninguna semilla aún</span><span>🌱</span></div>';
+    let rows =
+      '<div class="stat-row"><span>No has jugado ninguna semilla aún</span><span>🌱</span></div>';
     if (h.length) {
-      rows = h.map(e =>
-        '<div class="stat-row"><span>🌱 ' + e.key + '</span><span><b>' + e.best + ' pts</b></span></div>').join('') +
+      rows =
+        h
+          .map(
+            (e) =>
+              '<div class="stat-row"><span>🌱 ' +
+              e.key +
+              '</span><span><b>' +
+              e.best +
+              ' pts</b></span></div>',
+          )
+          .join('') +
         '<div style="font-size:11px;color:#8aa0cc;margin-top:4px">Últimos 7 días</div>';
     }
-    return '<div class="prog-card"><h3>🌱 LÍDER DE SEMILLA</h3>' +
+    return (
+      '<div class="prog-card"><h3>🌱 LÍDER DE SEMILLA</h3>' +
       '<div style="font-size:12px;color:#dbe7ff;margin-bottom:8px">Todos juegan la misma partida cada día. Tu mejor marca queda registrada aquí.</div>' +
-      rows + '</div>';
+      rows +
+      '</div>'
+    );
   }
 
   /* Tarjeta del mejor vuelo guardado (Replay) */
   function replayCard(s) {
     const rp = s.replay;
     if (!rp) return '';
-    return '<div class="prog-card"><h3>🎬 TU MEJOR VUELO</h3>' +
-      '<div class="stat-row"><span>Puntos</span><span><b>' + rp.score + ' pts</b></span></div>' +
-      '<div class="stat-row"><span>Fecha</span><span><b>' + rp.date + '</b></span></div>' +
-      '<div class="stat-row"><span>Toques grabados</span><span><b>' + (rp.taps ? rp.taps.length : 0) + '</b></span></div>' +
-      '<div style="font-size:12px;color:#8aa0cc;margin-top:6px">Pulsa «Replay» en el menú para volver a verlo y exportarlo como video.</div></div>';
+    return (
+      '<div class="prog-card"><h3>🎬 TU MEJOR VUELO</h3>' +
+      '<div class="stat-row"><span>Puntos</span><span><b>' +
+      rp.score +
+      ' pts</b></span></div>' +
+      '<div class="stat-row"><span>Fecha</span><span><b>' +
+      rp.date +
+      '</b></span></div>' +
+      '<div class="stat-row"><span>Toques grabados</span><span><b>' +
+      (rp.taps ? rp.taps.length : 0) +
+      '</b></span></div>' +
+      '<div style="font-size:12px;color:#8aa0cc;margin-top:6px">Pulsa «Replay» en el menú para volver a verlo y exportarlo como video.</div></div>'
+    );
   }
 
   /* Texto de recompensa (el Pase también regala cosméticos: sombrero/estela/mapa/ave) */
   function rewardText(t) {
     if (t.reward.item) {
-      const tk = DAT.TOOLS.find(x => x.key === t.reward.item);
+      const tk = DAT.TOOLS.find((x) => x.key === t.reward.item);
       return '🎒 ' + t.reward.n + ' × ' + (tk ? tk.name : t.reward.item);
     }
-    if (t.reward.hat) { const h = DAT.getHat(t.reward.hat); return '👒 ' + h.name; }
-    if (t.reward.fx) { const f = DAT.getFx(t.reward.fx); return '✨ ' + f.name; }
-    if (t.reward.map) { const m = DAT.getMap(t.reward.map); return '🗺 ' + m.name; }
-    if (t.reward.skin) { const sk = DAT.getSkin(t.reward.skin); return '🐤 ' + sk.name; }
+    if (t.reward.hat) {
+      const h = DAT.getHat(t.reward.hat);
+      return '👒 ' + h.name;
+    }
+    if (t.reward.fx) {
+      const f = DAT.getFx(t.reward.fx);
+      return '✨ ' + f.name;
+    }
+    if (t.reward.map) {
+      const m = DAT.getMap(t.reward.map);
+      return '🗺 ' + m.name;
+    }
+    if (t.reward.skin) {
+      const sk = DAT.getSkin(t.reward.skin);
+      return '🐤 ' + sk.name;
+    }
     return (t.reward.coins || 0) + ' 🪙';
   }
 
@@ -2293,8 +3179,14 @@ window.UI = (function () {
     card.innerHTML =
       '<h3>🗓 TEMPORADA 2026</h3>' +
       '<div style="font-size:13px;color:#dbe7ff">Cada vuelo suma XP (×1,5 los fines de semana ⚡). Reclama tu caja de temporada.</div>' +
-      '<div style="font-size:22px;font-weight:900;color:#7ee0ff;margin:6px 0">' + sx + ' XP</div>' +
-      '<div style="font-size:12px;color:#bcd0ff">Nivel de temporada: ' + srl + ' / ' + DAT.SEASON_TIERS.length + '</div>';
+      '<div style="font-size:22px;font-weight:900;color:#7ee0ff;margin:6px 0">' +
+      sx +
+      ' XP</div>' +
+      '<div style="font-size:12px;color:#bcd0ff">Nivel de temporada: ' +
+      srl +
+      ' / ' +
+      DAT.SEASON_TIERS.length +
+      '</div>';
     body.appendChild(card);
     DAT.SEASON_TIERS.forEach((t, idx) => {
       const claimed = SAVE.get().seasonClaimed.indexOf(idx) !== -1;
@@ -2302,19 +3194,33 @@ window.UI = (function () {
       const c2 = document.createElement('div');
       c2.className = 'prog-card';
       const rw = rewardText(t);
-      const st = claimed ? '<span style="color:#7dffa0">✓ Reclamada</span>' : (can ? '<span style="color:#ffd54f">Disponible</span>' : '<span style="color:#8aa0cc">Bloqueada</span>');
+      const st = claimed
+        ? '<span style="color:#7dffa0">✓ Reclamada</span>'
+        : can
+          ? '<span style="color:#ffd54f">Disponible</span>'
+          : '<span style="color:#8aa0cc">Bloqueada</span>';
       c2.innerHTML =
         '<div style="display:flex;justify-content:space-between;align-items:center">' +
-        '<b>🗓 ' + t.xp + ' XP</b>' + st + '</div>' +
-        '<div style="font-size:13px;color:#dbe7ff">Recompensa: <b style="color:#7ee0ff">' + rw + '</b></div>';
+        '<b>🗓 ' +
+        t.xp +
+        ' XP</b>' +
+        st +
+        '</div>' +
+        '<div style="font-size:13px;color:#dbe7ff">Recompensa: <b style="color:#7ee0ff">' +
+        rw +
+        '</b></div>';
       const btn = document.createElement('button');
       btn.className = 'btn ' + (claimed ? 'btn-ghost' : '');
       btn.disabled = claimed || !can;
-      btn.textContent = claimed ? 'Reclamada' : (can ? 'Reclamar' : 'Necesitas ' + t.xp + ' XP');
+      btn.textContent = claimed ? 'Reclamada' : can ? 'Reclamar' : 'Necesitas ' + t.xp + ' XP';
       btn.onclick = () => {
         const r = SAVE.claimSeasonTier(idx);
-        if (r) { toast('🎁 ¡Caja de Temporada 2026!', 'good'); SND.sfx.level(); renderProgress(); }
-        SAVE.checkAch().forEach(a => popAch(a));
+        if (r) {
+          toast('🎁 ¡Caja de Temporada 2026!', 'good');
+          SND.sfx.level();
+          renderProgress();
+        }
+        SAVE.checkAch().forEach((a) => popAch(a));
       };
       c2.appendChild(btn);
       body.appendChild(c2);
@@ -2330,41 +3236,68 @@ window.UI = (function () {
     return '🐤 Novato';
   }
   function fmtTime(sec) {
-    const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+    const m = Math.floor(sec / 60),
+      s = Math.floor(sec % 60);
     return m + 'm ' + s + 's';
   }
 
   /* ---------- AJUSTES ---------- */
   /* ---------- Récords locales ---------- */
   function esc(v) {
-    return String(v == null ? '' : v).replace(/[&<>"']/g, c => (
-      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
-    ));
+    return String(v == null ? '' : v).replace(
+      /[&<>"']/g,
+      (c) =>
+        ({
+          '&': '&amp;',
+          '<': '&lt;',
+          '>': '&gt;',
+          '"': '&quot;',
+          "'": '&#39;',
+        })[c],
+    );
   }
   function fmtDate(ts) {
     if (!ts) return '—';
     try {
       const d = new Date(ts);
       if (isNaN(d.getTime())) return '—';
-      return d.toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' });
-    } catch (e) { return '—'; }
+      return d.toLocaleDateString(undefined, {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+    } catch (e) {
+      return '—';
+    }
   }
   const MODE_LABEL = {
-    free: 'Vuelo libre', goal: 'Con metas 🎯', pvp: 'Online 🌐', zen: 'Zen 🧘', boss: 'Boss 👹', wind: 'Viento 💨',
-    challenge: 'Semilla 🌱', duel: 'Duelo 🆚', replay: 'Replay 🎬'
+    free: 'Vuelo libre',
+    goal: 'Con metas 🎯',
+    pvp: 'Online 🌐',
+    zen: 'Zen 🧘',
+    boss: 'Boss 👹',
+    wind: 'Viento 💨',
+    challenge: 'Semilla 🌱',
+    duel: 'Duelo 🆚',
+    replay: 'Replay 🎬',
   };
 
   // Clasificación del modo Rompe récords: marca local + tabla global.
   function renderKillBoard(body) {
     const rec = SAVE.killRecord ? SAVE.killRecord() : { best: 0, total: 0, name: '' };
-    const myUid = (window.CLOUD && CLOUD.session) ? (CLOUD.session().uid || '') : '';
+    const myUid = window.CLOUD && CLOUD.session ? CLOUD.session().uid || '' : '';
     const head = document.createElement('div');
     head.className = 'lb-banner';
-    head.innerHTML = '<div class="lb-banner-ico">🎯</div><div class="lb-banner-txt">' +
+    head.innerHTML =
+      '<div class="lb-banner-ico">🎯</div><div class="lb-banner-txt">' +
       '<div class="lb-banner-title">RÉCORDS DE ELIMINACIONES</div>' +
-      '<div class="lb-banner-sub">Tu mejor marca: <b>' + (rec.best || 0) + '</b>' +
+      '<div class="lb-banner-sub">Tu mejor marca: <b>' +
+      (rec.best || 0) +
+      '</b>' +
       (rec.name ? ' · ' + esc(rec.name) : '') +
-      ' · Total eliminados: ' + (rec.total || 0) + '</div></div>';
+      ' · Total eliminados: ' +
+      (rec.total || 0) +
+      '</div></div>';
     body.appendChild(head);
 
     if (!(window.CLOUD && typeof CLOUD.getKillBoard === 'function')) return;
@@ -2376,31 +3309,47 @@ window.UI = (function () {
     box.appendChild(wait);
     body.appendChild(box);
 
-    CLOUD.getKillBoard(10).then(board => {
-      if (!document.body.contains(box)) return;
-      box.innerHTML = '';
-      if (!board || !board.length) {
-        box.innerHTML = '<div class="lb-empty lb-empty-sm">Aún no hay récords globales. ¡Sé el primero en romperlo!</div>';
-        return;
-      }
-      board.forEach((p, i) => {
-        const rank = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1);
-        const row = document.createElement('div');
-        row.className = 'lb-row' + (i < 3 ? ' lb-top lb-top' + (i + 1) : '') + (myUid && p.uid === myUid ? ' lb-me' : '');
-        row.innerHTML =
-          '<div class="lb-rank">' + rank + '</div>' +
-          '<div class="lb-who">' +
-            '<div class="lb-name">' + esc(p.name) + (myUid && p.uid === myUid ? ' <span class="lb-you">TÚ</span>' : '') + '</div>' +
-            '<div class="lb-meta">récord ' + fmtDate(p.at) + '</div>' +
-          '</div>' +
-          '<div class="lb-nums"><div class="lb-best">' + p.kills + '<small>kills</small></div></div>';
-        box.appendChild(row);
+    CLOUD.getKillBoard(10)
+      .then((board) => {
+        if (!document.body.contains(box)) return;
+        box.innerHTML = '';
+        if (!board || !board.length) {
+          box.innerHTML =
+            '<div class="lb-empty lb-empty-sm">Aún no hay récords globales. ¡Sé el primero en romperlo!</div>';
+          return;
+        }
+        board.forEach((p, i) => {
+          const rank = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1;
+          const row = document.createElement('div');
+          row.className =
+            'lb-row' +
+            (i < 3 ? ' lb-top lb-top' + (i + 1) : '') +
+            (myUid && p.uid === myUid ? ' lb-me' : '');
+          row.innerHTML =
+            '<div class="lb-rank">' +
+            rank +
+            '</div>' +
+            '<div class="lb-who">' +
+            '<div class="lb-name">' +
+            esc(p.name) +
+            (myUid && p.uid === myUid ? ' <span class="lb-you">TÚ</span>' : '') +
+            '</div>' +
+            '<div class="lb-meta">récord ' +
+            fmtDate(p.at) +
+            '</div>' +
+            '</div>' +
+            '<div class="lb-nums"><div class="lb-best">' +
+            p.kills +
+            '<small>kills</small></div></div>';
+          box.appendChild(row);
+        });
+      })
+      .catch(() => {
+        if (document.body.contains(box)) {
+          box.innerHTML =
+            '<div class="lb-empty lb-empty-sm">No se pudo cargar la clasificación global.</div>';
+        }
       });
-    }).catch(() => {
-      if (document.body.contains(box)) {
-        box.innerHTML = '<div class="lb-empty lb-empty-sm">No se pudo cargar la clasificación global.</div>';
-      }
-    });
   }
 
   function renderRecords() {
@@ -2410,7 +3359,11 @@ window.UI = (function () {
     const prof = SAVE.getProfile();
     const players = lb.players || [];
     const runs = lb.runs || [];
-    const cloudOn = !!(window.CLOUD && typeof CLOUD.configured === 'function' && CLOUD.configured());
+    const cloudOn = !!(
+      window.CLOUD &&
+      typeof CLOUD.configured === 'function' &&
+      CLOUD.configured()
+    );
 
     /* El ranking online va primero: es la respuesta a "quién tiene la mejor
        marca". Si Firebase falla, la parte local sigue funcionando igual. */
@@ -2419,25 +3372,32 @@ window.UI = (function () {
 
     const head = document.createElement('div');
     head.className = 'lb-banner' + (cloudOn ? ' lb-banner-local' : '');
-    head.innerHTML = '<div class="lb-banner-ico">🏆</div><div class="lb-banner-txt">' +
-      '<div class="lb-banner-title">' + (cloudOn ? 'TU TABLA LOCAL' : 'RÉCORDS LOCALES') + '</div>' +
-      '<div class="lb-banner-sub">Se guardan <b>solo en este dispositivo</b>. Tu nombre: <b>' + esc(prof.name) + '</b></div>' +
+    head.innerHTML =
+      '<div class="lb-banner-ico">🏆</div><div class="lb-banner-txt">' +
+      '<div class="lb-banner-title">' +
+      (cloudOn ? 'TU TABLA LOCAL' : 'RÉCORDS LOCALES') +
+      '</div>' +
+      '<div class="lb-banner-sub">Se guardan <b>solo en este dispositivo</b>. Tu nombre: <b>' +
+      esc(prof.name) +
+      '</b></div>' +
       '</div>';
     body.appendChild(head);
 
     if (lb.error) {
       const err = document.createElement('div');
       err.className = 'lb-empty lb-error';
-      err.innerHTML = '<div class="lb-empty-ico">⚠️</div><div>No se pudo leer la tabla de récords.<br><span class="lb-empty-sub">Los datos locales no se han modificado. Vuelve a abrir esta pantalla o revisa el espacio de almacenamiento.</span></div>';
+      err.innerHTML =
+        '<div class="lb-empty-ico">⚠️</div><div>No se pudo leer la tabla de récords.<br><span class="lb-empty-sub">Los datos locales no se han modificado. Vuelve a abrir esta pantalla o revisa el espacio de almacenamiento.</span></div>';
       body.appendChild(err);
       return;
     }
 
-    const hasData = runs.length > 0 || players.some(p => (p.games || 0) > 0 || (p.best || 0) > 0);
+    const hasData = runs.length > 0 || players.some((p) => (p.games || 0) > 0 || (p.best || 0) > 0);
     if (!hasData) {
       const empty = document.createElement('div');
       empty.className = 'lb-empty';
-      empty.innerHTML = '<div class="lb-empty-ico">🪁</div><div>Aún no hay récords en este dispositivo.<br><span class="lb-empty-sub">Termina tu primer vuelo y aparecerá aquí automáticamente.</span></div>';
+      empty.innerHTML =
+        '<div class="lb-empty-ico">🪁</div><div>Aún no hay récords en este dispositivo.<br><span class="lb-empty-sub">Termina tu primer vuelo y aparecerá aquí automáticamente.</span></div>';
       body.appendChild(empty);
     } else {
       const title = document.createElement('h3');
@@ -2448,19 +3408,34 @@ window.UI = (function () {
       const list = document.createElement('div');
       list.className = 'lb-list';
       players.forEach((p, i) => {
-        const rank = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1);
+        const rank = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1;
         const row = document.createElement('div');
-        row.className = 'lb-row' + (i < 3 ? ' lb-top lb-top' + (i + 1) : '') + (p.me ? ' lb-me' : '');
+        row.className =
+          'lb-row' + (i < 3 ? ' lb-top lb-top' + (i + 1) : '') + (p.me ? ' lb-me' : '');
         row.innerHTML =
-          '<div class="lb-rank">' + rank + '</div>' +
+          '<div class="lb-rank">' +
+          rank +
+          '</div>' +
           '<div class="lb-who">' +
-            '<div class="lb-name">' + esc(p.name) + (p.me ? ' <span class="lb-you">TÚ</span>' : '') + '</div>' +
-            '<div class="lb-meta">' + (p.games || 0) + ' vuelo' + ((p.games || 0) === 1 ? '' : 's') +
-              ' · récord ' + fmtDate(p.bestDate) + '</div>' +
+          '<div class="lb-name">' +
+          esc(p.name) +
+          (p.me ? ' <span class="lb-you">TÚ</span>' : '') +
+          '</div>' +
+          '<div class="lb-meta">' +
+          (p.games || 0) +
+          ' vuelo' +
+          ((p.games || 0) === 1 ? '' : 's') +
+          ' · récord ' +
+          fmtDate(p.bestDate) +
+          '</div>' +
           '</div>' +
           '<div class="lb-nums">' +
-            '<div class="lb-best">' + (p.best || 0) + '<small>pts</small></div>' +
-            '<div class="lb-last">último ' + (p.last || 0) + '</div>' +
+          '<div class="lb-best">' +
+          (p.best || 0) +
+          '<small>pts</small></div>' +
+          '<div class="lb-last">último ' +
+          (p.last || 0) +
+          '</div>' +
           '</div>';
         list.appendChild(row);
       });
@@ -2477,10 +3452,22 @@ window.UI = (function () {
           const row = document.createElement('div');
           row.className = 'lb-run' + (i === 0 ? ' lb-top1' : '');
           row.innerHTML =
-            '<div class="lb-rank sm">' + (i + 1) + '</div>' +
-            '<div class="lb-run-mid"><b>' + (r.score || 0) + ' pts</b>' +
-              '<span>' + esc(MODE_LABEL[r.mode] || r.mode || 'Vuelo libre') + ' · ' + (r.pipes || 0) + ' tubos · ' + (r.dist || 0) + ' m</span></div>' +
-            '<div class="lb-run-date">' + fmtDate(r.date) + '</div>';
+            '<div class="lb-rank sm">' +
+            (i + 1) +
+            '</div>' +
+            '<div class="lb-run-mid"><b>' +
+            (r.score || 0) +
+            ' pts</b>' +
+            '<span>' +
+            esc(MODE_LABEL[r.mode] || r.mode || 'Vuelo libre') +
+            ' · ' +
+            (r.pipes || 0) +
+            ' tubos · ' +
+            (r.dist || 0) +
+            ' m</span></div>' +
+            '<div class="lb-run-date">' +
+            fmtDate(r.date) +
+            '</div>';
           rl.appendChild(row);
         });
         body.appendChild(rl);
@@ -2499,7 +3486,8 @@ window.UI = (function () {
     if (!matches.length) {
       const emptyLog = document.createElement('div');
       emptyLog.className = 'lb-empty lb-empty-sm';
-      emptyLog.innerHTML = '<div class="lb-empty-ico">📝</div><div>Aquí se guardará cada carrera con su modo, mapa y resultado.<br><span class="lb-empty-sub">Juega Libre, Con metas u Online y aparecerá automáticamente.</span></div>';
+      emptyLog.innerHTML =
+        '<div class="lb-empty-ico">📝</div><div>Aquí se guardará cada carrera con su modo, mapa y resultado.<br><span class="lb-empty-sub">Juega Libre, Con metas u Online y aparecerá automáticamente.</span></div>';
       logWrap.appendChild(emptyLog);
     } else {
       // Resumen por modo: cuántas carreras y la mejor marca
@@ -2507,27 +3495,44 @@ window.UI = (function () {
       summary.className = 'lb-mode-sum';
       const order = ['free', 'goal', 'pvp', 'challenge', 'duel', 'zen', 'boss', 'wind'];
       const used = [];
-      matches.forEach(m => { if (used.indexOf(m.mode) === -1) used.push(m.mode); });
-      order.forEach(k => { if (used.indexOf(k) !== -1) used.push(used.splice(used.indexOf(k), 1)[0]); });
-      used.forEach(k => {
-        const list = matches.filter(m => m.mode === k);
+      matches.forEach((m) => {
+        if (used.indexOf(m.mode) === -1) used.push(m.mode);
+      });
+      order.forEach((k) => {
+        if (used.indexOf(k) !== -1) used.push(used.splice(used.indexOf(k), 1)[0]);
+      });
+      used.forEach((k) => {
+        const list = matches.filter((m) => m.mode === k);
         const best = list.reduce((a, b) => (b.score > a ? b.score : a), 0);
         const chip = document.createElement('div');
         chip.className = 'lb-mode-chip' + (k === 'goal' ? ' goal' : k === 'pvp' ? ' online' : '');
-        chip.innerHTML = '<b>' + esc(MODE_LABEL[k] || k) + '</b><span>' + list.length + ' · mejor ' + best + ' pts</span>';
+        chip.innerHTML =
+          '<b>' +
+          esc(MODE_LABEL[k] || k) +
+          '</b><span>' +
+          list.length +
+          ' · mejor ' +
+          best +
+          ' pts</span>';
         summary.appendChild(chip);
       });
       logWrap.appendChild(summary);
 
       const filters = document.createElement('div');
       filters.className = 'lb-filters';
-      const fdefs = [['all', 'Todos'], ['free', 'Libre'], ['goal', 'Con metas'], ['online', 'Online'], ['other', 'Otros']];
+      const fdefs = [
+        ['all', 'Todos'],
+        ['free', 'Libre'],
+        ['goal', 'Con metas'],
+        ['online', 'Online'],
+        ['other', 'Otros'],
+      ];
       const activeFilter = 'all';
       const listBox = document.createElement('div');
       listBox.className = 'lb-matches';
 
-      const showMatches = filter => {
-        const rows = matches.filter(m => {
+      const showMatches = (filter) => {
+        const rows = matches.filter((m) => {
           if (filter === 'all') return true;
           if (filter === 'online') return m.online || m.mode === 'pvp';
           if (filter === 'goal') return m.mode === 'goal' || m.variant === 'goal';
@@ -2538,37 +3543,66 @@ window.UI = (function () {
         if (!rows.length) {
           const none = document.createElement('div');
           none.className = 'lb-empty lb-empty-sm';
-          none.innerHTML = '<div class="lb-empty-ico">🔎</div><div>No hay carreras con este filtro.</div>';
+          none.innerHTML =
+            '<div class="lb-empty-ico">🔎</div><div>No hay carreras con este filtro.</div>';
           listBox.appendChild(none);
           return;
         }
-        rows.slice(0, 40).forEach(m => {
+        rows.slice(0, 40).forEach((m) => {
           const row = document.createElement('div');
-          row.className = 'lb-match' + (m.mode === 'goal' ? ' lb-match-goal' : '') + (m.online ? ' lb-match-online' : '');
-          const mapName = (window.DAT && DAT.getMap) ? DAT.getMap(m.map).name : m.map;
-          const parts = (m.participants || []).map(p =>
-            '<span class="lb-part' + (p.online ? ' on' : '') + '">' + esc(p.name) +
-            ' · ' + (p.pipes || 0) + ' tubos' + (p.finished ? ' 🏁' : '') + '</span>'
-          ).join('');
+          row.className =
+            'lb-match' +
+            (m.mode === 'goal' ? ' lb-match-goal' : '') +
+            (m.online ? ' lb-match-online' : '');
+          const mapName = window.DAT && DAT.getMap ? DAT.getMap(m.map).name : m.map;
+          const parts = (m.participants || [])
+            .map(
+              (p) =>
+                '<span class="lb-part' +
+                (p.online ? ' on' : '') +
+                '">' +
+                esc(p.name) +
+                ' · ' +
+                (p.pipes || 0) +
+                ' tubos' +
+                (p.finished ? ' 🏁' : '') +
+                '</span>',
+            )
+            .join('');
           row.innerHTML =
-            '<div class="lb-match-top"><b>' + esc(MODE_LABEL[m.mode] || m.mode) + '</b>' +
-              '<span class="lb-match-score">' + (m.score || 0) + ' pts</span></div>' +
-            '<div class="lb-match-result">' + esc(m.result || '') + '</div>' +
-            '<div class="lb-match-meta">' + esc(mapName) + ' · ' + (m.pipes || 0) + ' tubos · ' +
-              (Math.round((m.time || 0) * 10) / 10) + ' s · ' + (m.dist || 0) + ' m · ' + fmtDate(m.date) + '</div>' +
+            '<div class="lb-match-top"><b>' +
+            esc(MODE_LABEL[m.mode] || m.mode) +
+            '</b>' +
+            '<span class="lb-match-score">' +
+            (m.score || 0) +
+            ' pts</span></div>' +
+            '<div class="lb-match-result">' +
+            esc(m.result || '') +
+            '</div>' +
+            '<div class="lb-match-meta">' +
+            esc(mapName) +
+            ' · ' +
+            (m.pipes || 0) +
+            ' tubos · ' +
+            Math.round((m.time || 0) * 10) / 10 +
+            ' s · ' +
+            (m.dist || 0) +
+            ' m · ' +
+            fmtDate(m.date) +
+            '</div>' +
             (parts ? '<div class="lb-match-parts">' + parts + '</div>' : '');
           listBox.appendChild(row);
         });
       };
 
-      fdefs.forEach(f => {
+      fdefs.forEach((f) => {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'lb-chip' + (f[0] === activeFilter ? ' active' : '');
         b.textContent = f[1];
         b.onclick = () => {
           SND.sfx.click();
-          filters.querySelectorAll('.lb-chip').forEach(x => x.classList.remove('active'));
+          filters.querySelectorAll('.lb-chip').forEach((x) => x.classList.remove('active'));
           b.classList.add('active');
           showMatches(f[0]);
         };
@@ -2597,10 +3631,14 @@ window.UI = (function () {
     section.className = 'lb-cloud';
     section.innerHTML =
       '<div class="lb-cloud-head">' +
-        '<div class="lb-cloud-title"><span aria-hidden="true">🌍</span><div><b>RÉCORDS ONLINE</b><small>Quién tiene la mejor marca</small></div></div>' +
-        '<span class="lb-cloud-state" data-state="loading">Conectando…</span>' +
+      '<div class="lb-cloud-title"><span aria-hidden="true">🌍</span><div><b>RÉCORDS ONLINE</b><small>Quién tiene la mejor marca</small></div></div>' +
+      '<span class="lb-cloud-state" data-state="loading">Conectando…</span>' +
       '</div>' +
-      '<div class="lb-cloud-me">Tu mejor marca: <b>' + localBest + ' pts</b><span>' + esc(prof.name) + '</span></div>' +
+      '<div class="lb-cloud-me">Tu mejor marca: <b>' +
+      localBest +
+      ' pts</b><span>' +
+      esc(prof.name) +
+      '</span></div>' +
       '<div class="lb-list lb-cloud-list" aria-live="polite"></div>' +
       '<div class="lb-cloud-actions"><button class="btn btn-small lb-retry" type="button">Actualizar</button></div>';
     body.appendChild(section);
@@ -2616,43 +3654,76 @@ window.UI = (function () {
     }
 
     function empty(text, sub) {
-      list.innerHTML = '<div class="lb-empty"><div class="lb-empty-ico">☁️</div><div>' + text +
-        '<br><span class="lb-empty-sub">' + sub + '</span></div></div>';
+      list.innerHTML =
+        '<div class="lb-empty"><div class="lb-empty-ico">☁️</div><div>' +
+        text +
+        '<br><span class="lb-empty-sub">' +
+        sub +
+        '</span></div></div>';
     }
 
     function paint(rows, cached) {
       if (stopped) return;
-      const noNet = (typeof navigator !== 'undefined' && navigator.onLine === false);
+      const noNet = typeof navigator !== 'undefined' && navigator.onLine === false;
       const stale = cached || noNet;
       list.innerHTML = '';
       if (!rows || !rows.length) {
-        empty('Aún no hay marcas online.', noNet ? 'Recupera la conexión y pulsa Reintentar.' : 'Termina un vuelo con puntos y aparecerás aquí.');
-        setState(stale ? 'offline' : 'ok', noNet ? 'Sin conexión' : (cached ? 'Sin conexión · caché' : 'En vivo'));
+        empty(
+          'Aún no hay marcas online.',
+          noNet
+            ? 'Recupera la conexión y pulsa Reintentar.'
+            : 'Termina un vuelo con puntos y aparecerás aquí.',
+        );
+        setState(
+          stale ? 'offline' : 'ok',
+          noNet ? 'Sin conexión' : cached ? 'Sin conexión · caché' : 'En vivo',
+        );
         return;
       }
       rows.forEach(function (p, i) {
-        const rank = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1);
+        const rank = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1;
         const row = document.createElement('div');
-        row.className = 'lb-row' + (i < 3 ? ' lb-top lb-top' + (i + 1) : '') + (p.me ? ' lb-me' : '');
+        row.className =
+          'lb-row' + (i < 3 ? ' lb-top lb-top' + (i + 1) : '') + (p.me ? ' lb-me' : '');
         row.innerHTML =
-          '<div class="lb-rank">' + rank + '</div>' +
+          '<div class="lb-rank">' +
+          rank +
+          '</div>' +
           '<div class="lb-who">' +
-            '<div class="lb-name">' + esc(p.name || 'Jugador') + (p.me ? ' <span class="lb-you">TÚ</span>' : '') + '</div>' +
-            '<div class="lb-meta">Nivel ' + (p.level || 1) + ' · ' + (p.games || 0) + ' vuelo' + ((p.games || 0) === 1 ? '' : 's') + '</div>' +
+          '<div class="lb-name">' +
+          esc(p.name || 'Jugador') +
+          (p.me ? ' <span class="lb-you">TÚ</span>' : '') +
+          '</div>' +
+          '<div class="lb-meta">Nivel ' +
+          (p.level || 1) +
+          ' · ' +
+          (p.games || 0) +
+          ' vuelo' +
+          ((p.games || 0) === 1 ? '' : 's') +
+          '</div>' +
           '</div>' +
           '<div class="lb-nums">' +
-            '<div class="lb-best">' + (p.best || 0) + '<small>pts</small></div>' +
-            '<div class="lb-last">último ' + (p.last || 0) + '</div>' +
+          '<div class="lb-best">' +
+          (p.best || 0) +
+          '<small>pts</small></div>' +
+          '<div class="lb-last">último ' +
+          (p.last || 0) +
+          '</div>' +
           '</div>';
         list.appendChild(row);
       });
-      setState(stale ? 'offline' : 'ok', noNet ? 'Sin conexión · última tabla' : (cached ? 'Sin conexión · última tabla' : 'En vivo'));
+      setState(
+        stale ? 'offline' : 'ok',
+        noNet ? 'Sin conexión · última tabla' : cached ? 'Sin conexión · última tabla' : 'En vivo',
+      );
     }
 
     function onError(err, cachedRows) {
       if (stopped) return;
-      const rows = cachedRows || (window.CLOUD && CLOUD.cachedLeaderboard ? CLOUD.cachedLeaderboard('global') : []);
-      const offline = (typeof navigator !== 'undefined' && navigator.onLine === false);
+      const rows =
+        cachedRows ||
+        (window.CLOUD && CLOUD.cachedLeaderboard ? CLOUD.cachedLeaderboard('global') : []);
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
       retryBtn.textContent = 'Reintentar';
       retryBtn.disabled = false;
       if (rows.length) {
@@ -2662,7 +3733,9 @@ window.UI = (function () {
         list.innerHTML = '';
         empty(
           offline ? 'No hay conexión.' : 'No se pudo cargar el ranking.',
-          offline ? 'Puedes seguir jugando; tu marca se subirá al recuperar la red.' : 'Revisa tu conexión y pulsa Reintentar.'
+          offline
+            ? 'Puedes seguir jugando; tu marca se subirá al recuperar la red.'
+            : 'Revisa tu conexión y pulsa Reintentar.',
         );
         setState(offline ? 'offline' : 'error', offline ? 'Sin conexión' : 'Error');
       }
@@ -2676,23 +3749,32 @@ window.UI = (function () {
       /* Si el navegador ya sabe que no hay red, no se lanza una consulta
          condenada a esperar: se muestra la última tabla y se deja reintentar. */
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        onError(new Error('Sin conexión'),
-          (window.CLOUD && CLOUD.cachedLeaderboard) ? CLOUD.cachedLeaderboard('global') : []);
+        onError(
+          new Error('Sin conexión'),
+          window.CLOUD && CLOUD.cachedLeaderboard ? CLOUD.cachedLeaderboard('global') : [],
+        );
         return;
       }
       try {
         if (typeof CLOUD.watchLeaderboard === 'function') {
-          CLOUD.watchLeaderboard('global', function (rows) {
-            retryBtn.disabled = false;
-            retryBtn.textContent = 'Actualizar';
-            paint(rows, false);
-          }, 25, onError);
+          CLOUD.watchLeaderboard(
+            'global',
+            function (rows) {
+              retryBtn.disabled = false;
+              retryBtn.textContent = 'Actualizar';
+              paint(rows, false);
+            },
+            25,
+            onError,
+          );
         } else {
-          CLOUD.leaderboard('global', 25).then(function (rows) {
-            retryBtn.disabled = false;
-            retryBtn.textContent = 'Actualizar';
-            paint(rows, false);
-          }).catch(onError);
+          CLOUD.leaderboard('global', 25)
+            .then(function (rows) {
+              retryBtn.disabled = false;
+              retryBtn.textContent = 'Actualizar';
+              paint(rows, false);
+            })
+            .catch(onError);
         }
       } catch (e) {
         onError(e);
@@ -2703,9 +3785,16 @@ window.UI = (function () {
       SND.sfx.click();
       retryBtn.disabled = true;
       retryBtn.textContent = 'Reintentando…';
-      const done = function () { if (!stopped) load(); };
+      const done = function () {
+        if (!stopped) load();
+      };
       try {
-        if (window.CLOUD && typeof CLOUD.retry === 'function') CLOUD.retry().then(done).catch(function (e) { onError(e); });
+        if (window.CLOUD && typeof CLOUD.retry === 'function')
+          CLOUD.retry()
+            .then(done)
+            .catch(function (e) {
+              onError(e);
+            });
         else done();
       } catch (e) {
         onError(e);
@@ -2715,15 +3804,20 @@ window.UI = (function () {
     /* Muestra de inmediato la última tabla guardada, luego intenta la red. */
     let cachedRows = [];
     try {
-      if (window.CLOUD && typeof CLOUD.cachedLeaderboard === 'function') cachedRows = CLOUD.cachedLeaderboard('global') || [];
-    } catch (e) { cachedRows = []; }
+      if (window.CLOUD && typeof CLOUD.cachedLeaderboard === 'function')
+        cachedRows = CLOUD.cachedLeaderboard('global') || [];
+    } catch (e) {
+      cachedRows = [];
+    }
     if (cachedRows.length) paint(cachedRows, true);
     load();
 
     /* Se detiene al salir de la pantalla para no dejar listeners vivos. */
     section.__stopCloud = function () {
       stopped = true;
-      try { if (window.CLOUD && CLOUD.stopWatchLeaderboard) CLOUD.stopWatchLeaderboard(); } catch (e) { }
+      try {
+        if (window.CLOUD && CLOUD.stopWatchLeaderboard) CLOUD.stopWatchLeaderboard();
+      } catch (e) {}
     };
   }
 
@@ -2734,9 +3828,10 @@ window.UI = (function () {
     const h = document.createElement('h3');
     panel.appendChild(h);
 
-    const sess = (window.CLOUD && typeof CLOUD.session === 'function')
-      ? CLOUD.session()
-      : { account: false, anonymous: false, signedIn: false, username: '' };
+    const sess =
+      window.CLOUD && typeof CLOUD.session === 'function'
+        ? CLOUD.session()
+        : { account: false, anonymous: false, signedIn: false, username: '' };
 
     if (sess.account) {
       h.textContent = '🔐 TU CUENTA';
@@ -2760,7 +3855,8 @@ window.UI = (function () {
 
       const hint = document.createElement('div');
       hint.className = 'profile-hint';
-      hint.textContent = 'Tu nombre es tu usuario. Todo tu progreso (monedas, nivel, aves, Pase, récords…) se guarda en tu cuenta y se recupera al iniciar sesión en otro dispositivo.';
+      hint.textContent =
+        'Tu nombre es tu usuario. Todo tu progreso (monedas, nivel, aves, Pase, récords…) se guarda en tu cuenta y se recupera al iniciar sesión en otro dispositivo.';
       panel.appendChild(hint);
 
       const actions = document.createElement('div');
@@ -2770,19 +3866,25 @@ window.UI = (function () {
       out.textContent = '🚪 Cerrar sesión';
       out.onclick = () => {
         SND.sfx.click();
-        confirmAction('Cerrar sesión',
+        confirmAction(
+          'Cerrar sesión',
           'Tu progreso quedará guardado en tu cuenta. En este dispositivo seguirás pudiendo jugar, pero sin copia en la nube hasta que vuelvas a entrar.',
           async () => {
             out.disabled = true;
             const r = await CLOUD.logout();
             if (r && r.ok) {
               toast('Has cerrado sesión. Tu progreso sigue en tu cuenta.', 'good');
-              setTimeout(() => { try { location.reload(); } catch (e) { } }, 400);
+              setTimeout(() => {
+                try {
+                  location.reload();
+                } catch (e) {}
+              }, 400);
             } else {
               out.disabled = false;
               toast('No se pudo cerrar sesión. Inténtalo de nuevo.', 'warning');
             }
-          });
+          },
+        );
       };
       actions.appendChild(out);
       panel.appendChild(actions);
@@ -2829,14 +3931,18 @@ window.UI = (function () {
           SND.sfx.deny();
           return;
         }
-        if (r.restored) return;                 // la nube recarga la página
+        if (r.restored) return; // la nube recarga la página
         if (r.needsChoice) {
           accountChoice({ local: r.local, cloud: r.cloud, reason: 'login' });
           return;
         }
         toast('✅ Sesión iniciada como ' + r.username, 'good');
         SND.sfx.level();
-        setTimeout(() => { try { location.reload(); } catch (e) { } }, 400);
+        setTimeout(() => {
+          try {
+            location.reload();
+          } catch (e) {}
+        }, 400);
       } catch (err) {
         loginMsg.className = 'profile-msg bad';
         loginMsg.textContent = '❌ No se pudo iniciar sesión. Revisa tu conexión.';
@@ -2847,10 +3953,19 @@ window.UI = (function () {
         loginBtn.textContent = old;
       }
     };
-    loginBtn.onclick = () => { SND.sfx.click(); doLogin(); };
-    [loginUser, loginPass].forEach(el => el.addEventListener('keydown', ev => {
-      if (ev.key === 'Enter') { ev.preventDefault(); SND.sfx.click(); doLogin(); }
-    }));
+    loginBtn.onclick = () => {
+      SND.sfx.click();
+      doLogin();
+    };
+    [loginUser, loginPass].forEach((el) =>
+      el.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          SND.sfx.click();
+          doLogin();
+        }
+      }),
+    );
     panel.appendChild(login);
 
     const sep = document.createElement('div');
@@ -2900,10 +4015,17 @@ window.UI = (function () {
         regMsg.className = 'profile-msg good';
         regMsg.textContent = '✅ Cuenta creada. Tu progreso ya está vinculado.';
         SND.sfx.level();
-        toast(r.warning === 'name_taken'
-          ? '⚠️ Cuenta creada, pero tu nombre está reservado por otro jugador.'
-          : '✅ Cuenta creada como ' + r.username, r.warning === 'name_taken' ? 'warning' : 'good');
-        setTimeout(() => { try { location.reload(); } catch (e) { } }, 600);
+        toast(
+          r.warning === 'name_taken'
+            ? '⚠️ Cuenta creada, pero tu nombre está reservado por otro jugador.'
+            : '✅ Cuenta creada como ' + r.username,
+          r.warning === 'name_taken' ? 'warning' : 'good',
+        );
+        setTimeout(() => {
+          try {
+            location.reload();
+          } catch (e) {}
+        }, 600);
       } catch (err) {
         regMsg.className = 'profile-msg bad';
         regMsg.textContent = '❌ No se pudo crear la cuenta. Revisa tu conexión.';
@@ -2914,10 +4036,19 @@ window.UI = (function () {
         regBtn.textContent = old;
       }
     };
-    regBtn.onclick = () => { SND.sfx.click(); doRegister(); };
-    [regUser, regPass, regPass2].forEach(el => el.addEventListener('keydown', ev => {
-      if (ev.key === 'Enter') { ev.preventDefault(); SND.sfx.click(); doRegister(); }
-    }));
+    regBtn.onclick = () => {
+      SND.sfx.click();
+      doRegister();
+    };
+    [regUser, regPass, regPass2].forEach((el) =>
+      el.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          SND.sfx.click();
+          doRegister();
+        }
+      }),
+    );
     panel.appendChild(reg);
 
     return panel;
@@ -2935,40 +4066,64 @@ window.UI = (function () {
     card.innerHTML =
       '<div class="profile-avatar">🐤</div>' +
       '<div class="profile-id">' +
-        '<div class="profile-name">' + esc(prof.name) + '</div>' +
-        '<div class="profile-sub">ID ' + esc(String(prof.id).slice(-8)) + ' · desde ' + fmtDate(prof.created) + '</div>' +
+      '<div class="profile-name">' +
+      esc(prof.name) +
+      '</div>' +
+      '<div class="profile-sub">ID ' +
+      esc(String(prof.id).slice(-8)) +
+      ' · desde ' +
+      fmtDate(prof.created) +
+      '</div>' +
       '</div>';
     body.appendChild(card);
 
     const stats = document.createElement('div');
     stats.className = 'profile-stats';
     stats.innerHTML =
-      '<div class="profile-stat"><b>' + (s.stats.best || 0) + '</b><span>🏆 Récord</span></div>' +
-      '<div class="profile-stat"><b>' + (s.stats.flights || 0) + '</b><span>✈️ Vuelos</span></div>' +
-      '<div class="profile-stat"><b>' + SAVE.shieldCount() + '</b><span>🛡️ Guardados</span></div>' +
-      '<div class="profile-stat"><b>' + s.coins + '</b><span>🪙 Monedas</span></div>';
+      '<div class="profile-stat"><b>' +
+      (s.stats.best || 0) +
+      '</b><span>🏆 Récord</span></div>' +
+      '<div class="profile-stat"><b>' +
+      (s.stats.flights || 0) +
+      '</b><span>✈️ Vuelos</span></div>' +
+      '<div class="profile-stat"><b>' +
+      SAVE.shieldCount() +
+      '</b><span>🛡️ Guardados</span></div>' +
+      '<div class="profile-stat"><b>' +
+      s.coins +
+      '</b><span>🪙 Monedas</span></div>';
     body.appendChild(stats);
 
-    const sess = (window.CLOUD && typeof CLOUD.session === 'function')
-      ? CLOUD.session()
-      : { account: false, anonymous: false, signedIn: false, username: '' };
+    const sess =
+      window.CLOUD && typeof CLOUD.session === 'function'
+        ? CLOUD.session()
+        : { account: false, anonymous: false, signedIn: false, username: '' };
     body.appendChild(profileAccount(prof));
 
     const sh = document.createElement('div');
     sh.className = 'profile-panel';
-    sh.innerHTML = '<h3>🛡️ INVENTARIO DE ESCUDOS</h3>' +
-      '<div class="profile-shield-line"><span class="profile-shield-ico">🛡️</span><b>' + SAVE.shieldCount() + '</b><span>guardado' + (SAVE.shieldCount() === 1 ? '' : 's') + '</span></div>' +
+    sh.innerHTML =
+      '<h3>🛡️ INVENTARIO DE ESCUDOS</h3>' +
+      '<div class="profile-shield-line"><span class="profile-shield-ico">🛡️</span><b>' +
+      SAVE.shieldCount() +
+      '</b><span>guardado' +
+      (SAVE.shieldCount() === 1 ? '' : 's') +
+      '</span></div>' +
       '<div class="profile-hint">Los escudos comprados se acumulan aquí y no tienen tope, pero cada partida solo puede gastar <b>1</b> al bloquear un choque (tubo, enemigo o suelo). Si no lo usas, sigue guardado para otro vuelo. Los 🛡️ que recoges durante la partida son aparte: se acumulan solo en ese vuelo, se gastan antes que los guardados y desaparecen al terminar.</div>';
     body.appendChild(sh);
 
     const note = document.createElement('div');
     note.className = 'panel-note';
-    const cloudProfile = !!(window.CLOUD && typeof CLOUD.configured === 'function' && CLOUD.configured());
+    const cloudProfile = !!(
+      window.CLOUD &&
+      typeof CLOUD.configured === 'function' &&
+      CLOUD.configured()
+    );
     note.innerHTML = sess.account
       ? '☁️ Cuenta vinculada: tu nombre y todo tu progreso se guardan en tu cuenta y se restauran al iniciar sesión en cualquier dispositivo. La copia local de este navegador se mantiene como respaldo.'
-      : (cloudProfile
+      : cloudProfile
         ? '☁️ Perfil con Firebase opcional: se usa una sesión anónima (sin correo ni contraseña). El progreso local sigue guardándose en este dispositivo y se sincroniza cuando hay conexión.'
-        : '🔒 Perfil local sin cuentas ni contraseñas. El nombre y el récord viven en este navegador; si borras los datos del sitio, se pierden. No se envía nada a ningún servidor.');
+        : '🔒 Perfil local sin cuentas ni contraseñas. El nombre y el récord viven en este navegador; si borras los datos del sitio, se pierden. No se envía nada a ningún servidor.';
     body.appendChild(note);
   }
 
@@ -2981,13 +4136,26 @@ window.UI = (function () {
     const head = document.createElement('div');
     head.className = 'inv-head';
     head.innerHTML =
-      '<div class="inv-wallet"><span class="coin-ico"></span><b>' + s.coins + '</b><span>monedas</span></div>' +
-      '<div class="inv-wallet"><span class="parts-ico">🔩</span><b>' + SAVE.partsCount() + '</b><span>piezas</span></div>' +
-      '<div class="inv-wallet"><span>🛡️</span><b>' + SAVE.shieldCount() + '</b><span>escudos</span></div>';
+      '<div class="inv-wallet"><span class="coin-ico"></span><b>' +
+      s.coins +
+      '</b><span>monedas</span></div>' +
+      '<div class="inv-wallet"><span class="parts-ico">🔩</span><b>' +
+      SAVE.partsCount() +
+      '</b><span>piezas</span></div>' +
+      '<div class="inv-wallet"><span>🛡️</span><b>' +
+      SAVE.shieldCount() +
+      '</b><span>escudos</span></div>';
     body.appendChild(head);
 
-    const cats = [['all', '📦', 'Todo'], ['skins', '🐤', 'Aves'], ['hats', '🎩', 'Sombreros'], ['fx', '💫', 'Estelas'], ['maps', '🗺', 'Mapas'], ['tools', '🛠', 'Herramientas']];
-    let active = (initialCat && cats.some(c => c[0] === initialCat)) ? initialCat : 'all';
+    const cats = [
+      ['all', '📦', 'Todo'],
+      ['skins', '🐤', 'Aves'],
+      ['hats', '🎩', 'Sombreros'],
+      ['fx', '💫', 'Estelas'],
+      ['maps', '🗺', 'Mapas'],
+      ['tools', '🛠', 'Herramientas'],
+    ];
+    let active = initialCat && cats.some((c) => c[0] === initialCat) ? initialCat : 'all';
     const tabs = document.createElement('div');
     tabs.className = 'tabs shop-tabs';
     const tabEls = [];
@@ -2999,10 +4167,11 @@ window.UI = (function () {
     function drawTabs() {
       tabs.innerHTML = '';
       tabEls.length = 0;
-      cats.forEach(c => {
+      cats.forEach((c) => {
         const b = document.createElement('button');
         b.className = 'tab' + (c[0] === active ? ' active' : '');
-        b.innerHTML = '<span class="tab-ico">' + c[1] + '</span><span class="tab-t">' + c[2] + '</span>';
+        b.innerHTML =
+          '<span class="tab-ico">' + c[1] + '</span><span class="tab-t">' + c[2] + '</span>';
         b.onclick = () => {
           active = c[0];
           SND.sfx.click();
@@ -3017,17 +4186,27 @@ window.UI = (function () {
     function card(emoji, name, sub, equipped, actions) {
       const d = document.createElement('div');
       d.className = 'inv-card' + (equipped ? ' equipped' : '');
-      d.innerHTML = '<div class="inv-ico">' + emoji + '</div>' +
-        '<div class="inv-txt"><b>' + esc(name) + '</b><span>' + sub + '</span></div>' +
+      d.innerHTML =
+        '<div class="inv-ico">' +
+        emoji +
+        '</div>' +
+        '<div class="inv-txt"><b>' +
+        esc(name) +
+        '</b><span>' +
+        sub +
+        '</span></div>' +
         (equipped ? '<span class="inv-eq">✔ En uso</span>' : '');
       if (actions && actions.length) {
         const row = document.createElement('div');
         row.className = 'inv-actions';
-        actions.forEach(a => {
+        actions.forEach((a) => {
           const b = document.createElement('button');
           b.className = 'chip ' + (a.style || '');
           b.innerHTML = a.label;
-          b.onclick = () => { SND.sfx.click(); a.cb(); };
+          b.onclick = () => {
+            SND.sfx.click();
+            a.cb();
+          };
           row.appendChild(b);
         });
         d.appendChild(row);
@@ -3039,46 +4218,127 @@ window.UI = (function () {
       grid.innerHTML = '';
       let shown = 0;
       if (active === 'all' || active === 'skins') {
-        const list = s.skinsOwned.map(o => DAT.getSkin(o.id)).filter(Boolean);
-        list.forEach(it => {
+        const list = s.skinsOwned.map((o) => DAT.getSkin(o.id)).filter(Boolean);
+        list.forEach((it) => {
           shown++;
-          grid.appendChild(card('🐤', it.name, it.desc + (it.golden ? ' ✨' : ''),
-            s.skin === it.id,
-            s.skin === it.id ? [] : [{ label: 'Usar', cb: () => { SAVE.equip('skin', it.id); SND.sfx.click(); drawTabs(); drawGrid(); refreshHome(); } }]));
+          grid.appendChild(
+            card(
+              '🐤',
+              it.name,
+              it.desc + (it.golden ? ' ✨' : ''),
+              s.skin === it.id,
+              s.skin === it.id
+                ? []
+                : [
+                    {
+                      label: 'Usar',
+                      cb: () => {
+                        SAVE.equip('skin', it.id);
+                        SND.sfx.click();
+                        drawTabs();
+                        drawGrid();
+                        refreshHome();
+                      },
+                    },
+                  ],
+            ),
+          );
         });
       }
       if (active === 'all' || active === 'hats') {
-        const list = s.hatsOwned.map(o => DAT.getHat(o.id)).filter(Boolean);
-        if (!list.length) grid.appendChild(emptyNote('Aún no tienes sombreros. Se compran en la tienda.'));
-        list.forEach(it => {
+        const list = s.hatsOwned.map((o) => DAT.getHat(o.id)).filter(Boolean);
+        if (!list.length)
+          grid.appendChild(emptyNote('Aún no tienes sombreros. Se compran en la tienda.'));
+        list.forEach((it) => {
           shown++;
-          grid.appendChild(card('🎩', it.name, 'Sombrero',
-            s.hat === it.id,
-            s.hat === it.id
-              ? [{ label: 'Quitar', cb: () => { s.hat = null; SAVE.save(); drawGrid(); refreshHome(); } }]
-              : [{ label: 'Usar', cb: () => { SAVE.equip('hat', it.id); drawGrid(); refreshHome(); } }]));
+          grid.appendChild(
+            card(
+              '🎩',
+              it.name,
+              'Sombrero',
+              s.hat === it.id,
+              s.hat === it.id
+                ? [
+                    {
+                      label: 'Quitar',
+                      cb: () => {
+                        s.hat = null;
+                        SAVE.save();
+                        drawGrid();
+                        refreshHome();
+                      },
+                    },
+                  ]
+                : [
+                    {
+                      label: 'Usar',
+                      cb: () => {
+                        SAVE.equip('hat', it.id);
+                        drawGrid();
+                        refreshHome();
+                      },
+                    },
+                  ],
+            ),
+          );
         });
       }
       if (active === 'all' || active === 'fx') {
-        const list = s.fxOwned.map(o => DAT.getFx(o.id)).filter(Boolean);
-        list.forEach(it => {
+        const list = s.fxOwned.map((o) => DAT.getFx(o.id)).filter(Boolean);
+        list.forEach((it) => {
           shown++;
-          grid.appendChild(card('💫', it.name, 'Estela',
-            s.fx === it.id,
-            s.fx === it.id ? [] : [{ label: 'Usar', cb: () => { SAVE.equip('fx', it.id); drawGrid(); refreshHome(); } }]));
+          grid.appendChild(
+            card(
+              '💫',
+              it.name,
+              'Estela',
+              s.fx === it.id,
+              s.fx === it.id
+                ? []
+                : [
+                    {
+                      label: 'Usar',
+                      cb: () => {
+                        SAVE.equip('fx', it.id);
+                        drawGrid();
+                        refreshHome();
+                      },
+                    },
+                  ],
+            ),
+          );
         });
       }
       if (active === 'all' || active === 'maps') {
-        const list = s.mapsOwned.map(o => DAT.getMap(o.id)).filter(Boolean);
-        list.forEach(it => {
+        const list = s.mapsOwned.map((o) => DAT.getMap(o.id)).filter(Boolean);
+        list.forEach((it) => {
           shown++;
-          grid.appendChild(card(it.icon || '🗺', it.name, 'Escenario',
-            s.map === it.id,
-            s.map === it.id ? [] : [{ label: 'Usar', cb: () => { SAVE.equip('map', it.id); drawGrid(); refreshHome(); } }]));
+          grid.appendChild(
+            card(
+              it.icon || '🗺',
+              it.name,
+              'Escenario',
+              s.map === it.id,
+              s.map === it.id
+                ? []
+                : [
+                    {
+                      label: 'Usar',
+                      cb: () => {
+                        SAVE.equip('map', it.id);
+                        drawGrid();
+                        refreshHome();
+                      },
+                    },
+                  ],
+            ),
+          );
         });
       }
       if (active === 'all' || active === 'tools') {
-        const repairables = DAT.TOOLS.filter(t => SAVE.itemCount(t.key) > 0 && SAVE.toolDurInfo(t.key).missing > 0);
+        const repairables = DAT.TOOLS.filter(
+          (t) => SAVE.itemCount(t.key) > 0 && SAVE.toolDurInfo(t.key).missing > 0,
+        );
         if (repairables.length) {
           const total = repairables.reduce((acc, t) => acc + SAVE.toolRepairCost(t.key), 0);
           const box = document.createElement('div');
@@ -3088,45 +4348,98 @@ window.UI = (function () {
           allBtn.textContent = '🔧 Reparar todas (' + repairables.length + ') · ' + total + ' 🪙';
           allBtn.onclick = () => {
             SND.sfx.click();
-            confirmAction('Reparar herramientas',
-              'Se intentarán reparar ' + repairables.length + ' herramienta' + (repairables.length === 1 ? '' : 's') +
-              ' por ' + total + ' 🪙 en total.\nSaldo actual: ' + SAVE.get().coins + ' 🪙. Si no alcanza, se repararán solo las que puedas pagar.',
+            confirmAction(
+              'Reparar herramientas',
+              'Se intentarán reparar ' +
+                repairables.length +
+                ' herramienta' +
+                (repairables.length === 1 ? '' : 's') +
+                ' por ' +
+                total +
+                ' 🪙 en total.\nSaldo actual: ' +
+                SAVE.get().coins +
+                ' 🪙. Si no alcanza, se repararán solo las que puedas pagar.',
               () => {
-                let spent = 0, done = 0;
-                repairables.forEach(t => {
+                let spent = 0,
+                  done = 0;
+                repairables.forEach((t) => {
                   const r = SAVE.repairTool(t.key);
-                  if (r.ok) { spent += r.price; done++; }
+                  if (r.ok) {
+                    spent += r.price;
+                    done++;
+                  }
                 });
-                if (!done) { SND.sfx.deny(); toast('No tienes monedas suficientes para reparar 💤', ''); return; }
+                if (!done) {
+                  SND.sfx.deny();
+                  toast('No tienes monedas suficientes para reparar 💤', '');
+                  return;
+                }
                 SND.sfx.buy();
-                toast('🔧 ' + done + ' herramienta' + (done === 1 ? '' : 's') + ' reparada' + (done === 1 ? '' : 's') + ' · -' + spent + ' 🪙', 'good');
+                toast(
+                  '🔧 ' +
+                    done +
+                    ' herramienta' +
+                    (done === 1 ? '' : 's') +
+                    ' reparada' +
+                    (done === 1 ? '' : 's') +
+                    ' · -' +
+                    spent +
+                    ' 🪙',
+                  'good',
+                );
                 renderInventory(active);
                 refreshHome();
-              });
+              },
+            );
           };
           box.appendChild(allBtn);
           grid.appendChild(box);
         }
-        DAT.TOOLS.forEach(t => {
+        DAT.TOOLS.forEach((t) => {
           const count = SAVE.itemCount(t.key);
           if (!count) return;
           shown++;
           const d = SAVE.toolDurInfo(t.key);
           const lv = SAVE.toolLevel(t.key);
-          const sub = (d.broken ? '🔧 Rota · ' : '🔧 ' + Math.round(d.cur) + '/' + d.max + ' · ') +
-            (t.permanent ? '♾ permanente' : 'x' + count) + (lv ? ' · ⭐' + lv : '') + ' · ' + (SAVE.toolModeVal(t.key) === 'manual' ? 'manual' : 'auto');
+          const sub =
+            (d.broken ? '🔧 Rota · ' : '🔧 ' + Math.round(d.cur) + '/' + d.max + ' · ') +
+            (t.permanent ? '♾ permanente' : 'x' + count) +
+            (lv ? ' · ⭐' + lv : '') +
+            ' · ' +
+            (SAVE.toolModeVal(t.key) === 'manual' ? 'manual' : 'auto');
           const acts = [];
           if (d.missing > 0) {
             acts.push({
-              label: '🔧 Reparar · ' + SAVE.toolRepairCost(t.key), style: 'chip-repair',
-              cb: () => confirmAction('Reparar ' + t.name,
-                'Coste: ' + SAVE.toolRepairCost(t.key) + ' 🪙 · Saldo: ' + SAVE.get().coins + ' 🪙\nRecuperará ' + Math.round(d.missing) + ' puntos de durabilidad.',
-                () => {
-                  const r = SAVE.repairTool(t.key);
-                  if (!r.ok) { SND.sfx.deny(); toast(r.msg === 'no_money' ? 'No tienes suficientes monedas 💤' : 'No necesita reparación', ''); return; }
-                  SND.sfx.buy(); toast('🔧 ' + t.name + ' reparada · -' + r.price + ' 🪙', 'good');
-                  renderInventory(active); refreshHome();
-                })
+              label: '🔧 Reparar · ' + SAVE.toolRepairCost(t.key),
+              style: 'chip-repair',
+              cb: () =>
+                confirmAction(
+                  'Reparar ' + t.name,
+                  'Coste: ' +
+                    SAVE.toolRepairCost(t.key) +
+                    ' 🪙 · Saldo: ' +
+                    SAVE.get().coins +
+                    ' 🪙\nRecuperará ' +
+                    Math.round(d.missing) +
+                    ' puntos de durabilidad.',
+                  () => {
+                    const r = SAVE.repairTool(t.key);
+                    if (!r.ok) {
+                      SND.sfx.deny();
+                      toast(
+                        r.msg === 'no_money'
+                          ? 'No tienes suficientes monedas 💤'
+                          : 'No necesita reparación',
+                        '',
+                      );
+                      return;
+                    }
+                    SND.sfx.buy();
+                    toast('🔧 ' + t.name + ' reparada · -' + r.price + ' 🪙', 'good');
+                    renderInventory(active);
+                    refreshHome();
+                  },
+                ),
             });
           }
           if (t.exclusive) {
@@ -3134,41 +4447,78 @@ window.UI = (function () {
             const tlv = SAVE.toolLevel(t.key);
             if (tlv < DAT.TOOL_MAX_LEVEL) {
               acts.push({
-                label: '⬆ Nv ' + tlv + '→' + (tlv + 1) + ' · ' + SAVE.toolUpPrice(t.key) + ' 🪙' +
+                label:
+                  '⬆ Nv ' +
+                  tlv +
+                  '→' +
+                  (tlv + 1) +
+                  ' · ' +
+                  SAVE.toolUpPrice(t.key) +
+                  ' 🪙' +
                   (SAVE.toolUpParts(t.key) ? ' + ' + SAVE.toolUpParts(t.key) + ' 🔩' : ''),
                 cb: () => {
                   const st = SAVE.toolStats(t.key);
-                  confirmAction('Mejorar ' + t.name,
-                    'Nivel ' + st.now.level + ' → ' + st.next.level + '\n' +
-                    'Durabilidad máx: ' + st.now.max + ' → ' + st.next.max + '\n' +
-                    'Coste: ' + st.price + ' 🪙' + (st.parts ? ' + ' + st.parts + ' 🔩' : '') + '\n' +
-                    'Tienes: ' + SAVE.get().coins + ' 🪙 · ' + SAVE.partsCount() + ' 🔩',
+                  confirmAction(
+                    'Mejorar ' + t.name,
+                    'Nivel ' +
+                      st.now.level +
+                      ' → ' +
+                      st.next.level +
+                      '\n' +
+                      'Durabilidad máx: ' +
+                      st.now.max +
+                      ' → ' +
+                      st.next.max +
+                      '\n' +
+                      'Coste: ' +
+                      st.price +
+                      ' 🪙' +
+                      (st.parts ? ' + ' + st.parts + ' 🔩' : '') +
+                      '\n' +
+                      'Tienes: ' +
+                      SAVE.get().coins +
+                      ' 🪙 · ' +
+                      SAVE.partsCount() +
+                      ' 🔩',
                     () => {
                       const res = SAVE.upToolLevel(t.key);
                       if (!res.ok) {
                         SND.sfx.deny();
-                        if (res.msg === 'no_parts') toast('Faltan piezas 🔩 (' + res.parts + ' necesarias)', '');
+                        if (res.msg === 'no_parts')
+                          toast('Faltan piezas 🔩 (' + res.parts + ' necesarias)', '');
                         else toast('No tienes suficientes monedas 💤', '');
                         return;
                       }
                       SND.sfx.buy();
                       FX.confetti(400, 150);
-                      toast('⬆ ' + t.name + ' nivel ' + res.level + ' · durabilidad ' + res.max, 'good');
-                      renderInventory(active); refreshHome();
-                    });
-                }
+                      toast(
+                        '⬆ ' + t.name + ' nivel ' + res.level + ' · durabilidad ' + res.max,
+                        'good',
+                      );
+                      renderInventory(active);
+                      refreshHome();
+                    },
+                  );
+                },
               });
             }
           } else {
-            acts.push({ label: '⬆ Mejorar', cb: () => openGeneric('shop', 'tools') });
+            acts.push({
+              label: '⬆ Mejorar',
+              cb: () => openGeneric('shop', 'tools'),
+            });
           }
-          const c = card(t.icon, t.name, sub, false, acts);          const bar = document.createElement('div');
+          const c = card(t.icon, t.name, sub, false, acts);
+          const bar = document.createElement('div');
           bar.className = 'td-bar inv-dur' + (d.broken ? ' broken' : d.pct <= 25 ? ' low' : '');
           bar.innerHTML = '<i style="width:' + d.pct + '%"></i>';
           c.appendChild(bar);
           grid.appendChild(c);
         });
-        if (!shown) grid.appendChild(emptyNote('No tienes herramientas. Cómpralas en Tienda → Herramientas.'));
+        if (!shown)
+          grid.appendChild(
+            emptyNote('No tienes herramientas. Cómpralas en Tienda → Herramientas.'),
+          );
       }
       if (active === 'all') {
         const eggs = SAVE.eggIncubating();
@@ -3176,10 +4526,15 @@ window.UI = (function () {
           const box = document.createElement('div');
           box.className = 'inv-sub';
           box.innerHTML = '<h3>🥚 INCUBADORA</h3>';
-          eggs.forEach(e => {
+          eggs.forEach((e) => {
             const line = document.createElement('div');
             line.className = 'inv-line';
-            line.innerHTML = '<span>🥚 ' + esc((DAT.getEgg(e.id) || {}).name || 'Huevo') + '</span><span>' + (e.done ? '🐣 listo' : fmtLeft(e.leftMs)) + '</span>';
+            line.innerHTML =
+              '<span>🥚 ' +
+              esc((DAT.getEgg(e.id) || {}).name || 'Huevo') +
+              '</span><span>' +
+              (e.done ? '🐣 listo' : fmtLeft(e.leftMs)) +
+              '</span>';
             box.appendChild(line);
           });
           grid.appendChild(box);
@@ -3189,7 +4544,7 @@ window.UI = (function () {
           const box = document.createElement('div');
           box.className = 'inv-sub';
           box.innerHTML = '<h3>🪺 DECORACIÓN</h3>';
-          dec.forEach(id => {
+          dec.forEach((id) => {
             const d = DAT.getDecor(id);
             if (!d) return;
             const line = document.createElement('div');
@@ -3217,12 +4572,22 @@ window.UI = (function () {
         history.innerHTML += '<div class="panel-note">Sin compras ni mejoras todavía.</div>';
         return;
       }
-      list.slice(0, 12).forEach(h => {
+      list.slice(0, 12).forEach((h) => {
         const row = document.createElement('div');
         row.className = 'hist-row h-' + (h.k || 'otros');
-        const ico = h.k === 'mejora' ? '⬆' : h.k === 'reparacion' ? '🔧' : h.k === 'rotura' ? '💥' : '🛒';
-        row.innerHTML = '<span class="hist-ico">' + ico + '</span><span class="hist-name">' + esc(h.n) + '</span>' +
-          '<span class="hist-d">' + esc(h.d || '') + '</span><span class="hist-t">' + fmtDate(h.t) + '</span>';
+        const ico =
+          h.k === 'mejora' ? '⬆' : h.k === 'reparacion' ? '🔧' : h.k === 'rotura' ? '💥' : '🛒';
+        row.innerHTML =
+          '<span class="hist-ico">' +
+          ico +
+          '</span><span class="hist-name">' +
+          esc(h.n) +
+          '</span>' +
+          '<span class="hist-d">' +
+          esc(h.d || '') +
+          '</span><span class="hist-t">' +
+          fmtDate(h.t) +
+          '</span>';
         history.appendChild(row);
       });
     }
@@ -3236,7 +4601,8 @@ window.UI = (function () {
 
     const note = document.createElement('div');
     note.className = 'panel-note';
-    note.textContent = 'Las herramientas rotas no se consumen ni se pierden: sigue en tu bolsa hasta que la repares. El desgaste baja con cada uso y la mejora aumenta la durabilidad máxima.';
+    note.textContent =
+      'Las herramientas rotas no se consumen ni se pierden: sigue en tu bolsa hasta que la repares. El desgaste baja con cada uso y la mejora aumenta la durabilidad máxima.';
     body.appendChild(note);
   }
 
@@ -3246,9 +4612,10 @@ window.UI = (function () {
     body.innerHTML = '';
     const s = SAVE.get();
     const st = s.stats || {};
-    const numOr = (v) => (typeof v === 'number' && isFinite(v)) ? v : 0;
+    const numOr = (v) => (typeof v === 'number' && isFinite(v) ? v : 0);
     const mins = Math.floor(numOr(st.timePlayed) / 60);
-    const timeTxt = mins >= 60 ? Math.floor(mins / 60) + ' h ' + (mins % 60) + ' min' : mins + ' min';
+    const timeTxt =
+      mins >= 60 ? Math.floor(mins / 60) + ' h ' + (mins % 60) + ' min' : mins + ' min';
     const rows = [
       ['🏆 Mejor puntuación', numOr(st.best)],
       ['✈️ Vuelos', numOr(st.flights)],
@@ -3271,12 +4638,12 @@ window.UI = (function () {
       ['👹 Jefes derrotados', numOr(st.bossDefeated)],
       ['💨 Tramos de viento', numOr(st.windZones)],
       ['🧘 Mejor marca Zen', numOr(st.zenBest) + ' m'],
-      ['⏱ Tiempo de vuelo', timeTxt]
+      ['⏱ Tiempo de vuelo', timeTxt],
     ];
 
     const grid = document.createElement('div');
     grid.className = 'stats-cards';
-    rows.forEach(r => {
+    rows.forEach((r) => {
       const d = document.createElement('div');
       d.className = 'stat-card';
       d.innerHTML = '<span class="sc-l">' + r[0] + '</span><b class="sc-v">' + r[1] + '</b>';
@@ -3288,18 +4655,21 @@ window.UI = (function () {
     top.className = 'inv-sub';
     top.innerHTML = '<h3>🏅 TUS MEJORES VUELOS</h3>';
     const best3 = (s.best3 || []).slice(0, 3);
-    if (!best3.length) top.innerHTML += '<div class="panel-note">Juega tu primer vuelo para ver marcas aquí.</div>';
+    if (!best3.length)
+      top.innerHTML += '<div class="panel-note">Juega tu primer vuelo para ver marcas aquí.</div>';
     best3.forEach((r, i) => {
       const line = document.createElement('div');
       line.className = 'inv-line';
-      line.innerHTML = '<span>' + (i + 1) + '. ' + r.score + ' pts</span><span>' + fmtDate(r.t) + '</span>';
+      line.innerHTML =
+        '<span>' + (i + 1) + '. ' + r.score + ' pts</span><span>' + fmtDate(r.t) + '</span>';
       top.appendChild(line);
     });
     body.appendChild(top);
 
     const note = document.createElement('div');
     note.className = 'panel-note';
-    note.textContent = 'Estas cifras salen directamente del progreso guardado en este navegador. Se actualizan al terminar cada vuelo.';
+    note.textContent =
+      'Estas cifras salen directamente del progreso guardado en este navegador. Se actualizan al terminar cada vuelo.';
     body.appendChild(note);
   }
 
@@ -3310,33 +4680,86 @@ window.UI = (function () {
     const card = document.createElement('div');
     card.className = 'prog-card';
     const list = activeRemoteEvents();
-    const notice = (remoteConfig && remoteConfig.notice) ? String(remoteConfig.notice) : '';
+    const notice = remoteConfig && remoteConfig.notice ? String(remoteConfig.notice) : '';
     const maint = remoteConfig && remoteConfig.maintenance;
     const ban = remoteBan && remoteBan.active;
     let h = '<h3>🎪 EVENTOS Y AVISOS</h3>';
-    if (!eventsEnabled()) h += '<div class="set-note" style="border-left:4px solid #f59e0b">Los eventos están desactivados temporalmente.</div>';
-    if (ban) h += '<div class="set-note" style="border-left:4px solid #ef4444">⛔ Tu cuenta está bloqueada. ' + (remoteBan.reason ? ('Motivo: ' + remoteBan.reason) : 'Contacta al equipo.') + '</div>';
-    if (maint) h += '<div class="set-note" style="border-left:4px solid #f59e0b">🛠️ El juego está en mantenimiento. Algunas funciones pueden no estar disponibles.</div>';
-    if (notice) h += '<div class="set-note" style="border-left:4px solid #4ea1ff">📢 ' + notice + '</div>';
+    if (!eventsEnabled())
+      h +=
+        '<div class="set-note" style="border-left:4px solid #f59e0b">Los eventos están desactivados temporalmente.</div>';
+    if (ban)
+      h +=
+        '<div class="set-note" style="border-left:4px solid #ef4444">⛔ Tu cuenta está bloqueada. ' +
+        (remoteBan.reason ? 'Motivo: ' + remoteBan.reason : 'Contacta al equipo.') +
+        '</div>';
+    if (maint)
+      h +=
+        '<div class="set-note" style="border-left:4px solid #f59e0b">🛠️ El juego está en mantenimiento. Algunas funciones pueden no estar disponibles.</div>';
+    if (notice)
+      h += '<div class="set-note" style="border-left:4px solid #4ea1ff">📢 ' + notice + '</div>';
     if (!list.length) {
       h += '<div class="set-note">No hay eventos activos ahora mismo. Vuelve más tarde.</div>';
     } else {
       h += '<div class="map-grid">';
-      list.forEach(ev => {
+      list.forEach((ev) => {
         const reward = [];
         if (ev.coins) reward.push('+' + ev.coins + ' monedas');
         if (ev.xp) reward.push('+' + ev.xp + ' XP');
-        h += '<div class="map-card active">' +
-          '<div class="mname">' + ev.name + '</div>' +
-          '<div class="mneed">' + (ev.desc || 'Evento especial') + '</div>' +
-          '<div class="mstate">Tipo: ' + (ev.kind || 'evento') + (reward.length ? ' · ' + reward.join(' · ') : '') + '</div>' +
+        const mult = Math.max(1, Number(ev.mult) || 1);
+        if (mult > 1) reward.push('x' + mult + ' monedas en partidas');
+        const hasReward = !!(ev.coins || ev.xp);
+        const claimed = hasReward && SAVE.eventClaimed && SAVE.eventClaimed(ev.id);
+        h +=
+          '<div class="map-card active">' +
+          '<div class="mname">' +
+          (ev.icon || '🎉') +
+          ' ' +
+          ev.name +
+          '</div>' +
+          '<div class="mneed">' +
+          (ev.desc || 'Evento especial') +
+          '</div>' +
+          '<div class="mstate">Tipo: ' +
+          (ev.kind || 'evento') +
+          (reward.length ? ' · ' + reward.join(' · ') : '') +
+          '</div>' +
+          (hasReward
+            ? '<button class="btn small' +
+              (claimed ? ' btn-ghost' : '') +
+              '" data-ev-claim="' +
+              ev.id +
+              '"' +
+              (claimed ? ' disabled' : '') +
+              '>' +
+              (claimed ? '✓ Reclamado' : 'Reclamar recompensa') +
+              '</button>'
+            : '') +
           '</div>';
       });
       h += '</div>';
     }
-    h += '<div class="set-note" style="margin-top:10px">Los eventos se actualizan desde el panel de control.</div>';
+    h +=
+      '<div class="set-note" style="margin-top:10px">Los eventos se actualizan desde el panel de control.</div>';
     card.innerHTML = h;
     body.appendChild(card);
+    card.querySelectorAll('[data-ev-claim]').forEach((btn) => {
+      btn.onclick = () => {
+        const ev = list.find((e) => e.id === btn.dataset.evClaim);
+        if (!ev) return;
+        const r = SAVE.claimEvent && SAVE.claimEvent(ev);
+        if (!r) {
+          toast('Ya reclamaste este evento');
+          return;
+        }
+        SND.sfx.coin && SND.sfx.coin();
+        const parts = [];
+        if (r.coins) parts.push('+' + r.coins + ' 🪙');
+        if (r.xp) parts.push('+' + r.xp + ' XP');
+        toast('🎉 ' + (parts.join(' ') || 'Recompensa reclamada'));
+        renderEvents();
+        refreshHome();
+      };
+    });
   }
 
   function renderHelp() {
@@ -3348,46 +4771,73 @@ window.UI = (function () {
       d.innerHTML = '<h3>' + title + '</h3>' + html;
       body.appendChild(d);
     };
-    sec('🐤 Cómo jugar', '<ul>' +
-      '<li>Toca la pantalla o pulsa <kbd>Espacio</kbd> / <kbd>↑</kbd> para aletear.</li>' +
-      '<li>Pasa entre los tubos: cada uno suma puntos y distancia.</li>' +
-      '<li>Recoge monedas 🪙 y poderes; esquiva enemigos y obstáculos.</li>' +
-      '<li>Al chocar termina el vuelo y se guardan monedas, XP, piezas y récord.</li>' +
-      '</ul>');
-    sec('🎮 Modos', '<ul>' +
-      '<li><b>Libre</b>: el clásico sin límite de tiempo.</li>' +
-      '<li><b>Duelo</b>: compite contra la marca de otro jugador.</li>' +
-      '<li><b>Desafío diario</b>: una partida especial al día.</li>' +
-      '<li><b>Zen</b>: sin monedas, solo tu mejor distancia.</li>' +
-      '<li><b>Jefe</b> y <b>Viento</b>: variantes con enemigos y corrientes.</li>' +
-      '</ul>');
-    sec('🛠 Herramientas y durabilidad', '<ul>' +
-      '<li>Se compran en la tienda y se activan en <b>auto</b> al empezar o en <b>manual</b> desde la barra del HUD.</li>' +
-      '<li>Cada uso consume 1 unidad y desgasta la herramienta.</li>' +
-      '<li>Si llega a 0 queda <b>rota</b>: no se gasta ni se pierde, pero no funciona hasta repararla.</li>' +
-      '<li><b>Mejorar</b> sube la durabilidad máxima y reduce el desgaste; los niveles altos piden piezas 🔩.</li>' +
-      '</ul>');
-    sec('🔩 Piezas y economía', '<ul>' +
-      '<li>Ganas 1 pieza por vuelo, +1 al llegar a 20 puntos y +1 si bates tu récord.</li>' +
-      '<li>Los precios de la tienda ya incluyen el reequilibrio de la Temporada 2026.</li>' +
-      '<li>Nunca puedes gastar más de lo que tienes: las compras se validan antes de cobrar.</li>' +
-      '</ul>');
-    sec('⚙️ Ajustes', '<ul>' +
-      '<li>Volumen general, efectos y música; sensibilidad, límite de FPS y pantalla completa.</li>' +
-      '<li>Notificaciones, animaciones de interfaz y confirmación de compras.</li>' +
-      '<li>Todo se guarda al instante en este dispositivo.</li>' +
-      '</ul>');
-    sec('💾 Guardado', '<p>El progreso se guarda en <b>localStorage</b> de este navegador. Si borras los datos del sitio o usas modo incógnito, se pierde. No hay cuentas ni servidores.</p>');
+    sec(
+      '🐤 Cómo jugar',
+      '<ul>' +
+        '<li>Toca la pantalla o pulsa <kbd>Espacio</kbd> / <kbd>↑</kbd> para aletear.</li>' +
+        '<li>Pasa entre los tubos: cada uno suma puntos y distancia.</li>' +
+        '<li>Recoge monedas 🪙 y poderes; esquiva enemigos y obstáculos.</li>' +
+        '<li>Al chocar termina el vuelo y se guardan monedas, XP, piezas y récord.</li>' +
+        '</ul>',
+    );
+    sec(
+      '🎮 Modos',
+      '<ul>' +
+        '<li><b>Libre</b>: el clásico sin límite de tiempo.</li>' +
+        '<li><b>Duelo</b>: compite contra la marca de otro jugador.</li>' +
+        '<li><b>Desafío diario</b>: una partida especial al día.</li>' +
+        '<li><b>Zen</b>: sin monedas, solo tu mejor distancia.</li>' +
+        '<li><b>Jefe</b> y <b>Viento</b>: variantes con enemigos y corrientes.</li>' +
+        '</ul>',
+    );
+    sec(
+      '🛠 Herramientas y durabilidad',
+      '<ul>' +
+        '<li>Se compran en la tienda y se activan en <b>auto</b> al empezar o en <b>manual</b> desde la barra del HUD.</li>' +
+        '<li>Cada uso consume 1 unidad y desgasta la herramienta.</li>' +
+        '<li>Si llega a 0 queda <b>rota</b>: no se gasta ni se pierde, pero no funciona hasta repararla.</li>' +
+        '<li><b>Mejorar</b> sube la durabilidad máxima y reduce el desgaste; los niveles altos piden piezas 🔩.</li>' +
+        '</ul>',
+    );
+    sec(
+      '🔩 Piezas y economía',
+      '<ul>' +
+        '<li>Ganas 1 pieza por vuelo, +1 al llegar a 20 puntos y +1 si bates tu récord.</li>' +
+        '<li>Los precios de la tienda ya incluyen el reequilibrio de la Temporada 2026.</li>' +
+        '<li>Nunca puedes gastar más de lo que tienes: las compras se validan antes de cobrar.</li>' +
+        '</ul>',
+    );
+    sec(
+      '⚙️ Ajustes',
+      '<ul>' +
+        '<li>Volumen general, efectos y música; sensibilidad, límite de FPS y pantalla completa.</li>' +
+        '<li>Notificaciones, animaciones de interfaz y confirmación de compras.</li>' +
+        '<li>Todo se guarda al instante en este dispositivo.</li>' +
+        '</ul>',
+    );
+    sec(
+      '💾 Guardado',
+      '<p>El progreso se guarda en <b>localStorage</b> de este navegador. Si borras los datos del sitio o usas modo incógnito, se pierde. No hay cuentas ni servidores.</p>',
+    );
 
     const actions = document.createElement('div');
     actions.className = 'help-actions';
     const b1 = document.createElement('button');
-    b1.className = 'btn'; b1.textContent = '📦 Abrir inventario';
-    b1.onclick = () => { SND.sfx.click(); openGeneric('inventory'); };
+    b1.className = 'btn';
+    b1.textContent = '📦 Abrir inventario';
+    b1.onclick = () => {
+      SND.sfx.click();
+      openGeneric('inventory');
+    };
     const b2 = document.createElement('button');
-    b2.className = 'btn'; b2.textContent = '⚙️ Ajustes';
-    b2.onclick = () => { SND.sfx.click(); openGeneric('settings'); };
-    actions.appendChild(b1); actions.appendChild(b2);
+    b2.className = 'btn';
+    b2.textContent = '⚙️ Ajustes';
+    b2.onclick = () => {
+      SND.sfx.click();
+      openGeneric('settings');
+    };
+    actions.appendChild(b1);
+    actions.appendChild(b2);
     body.appendChild(actions);
   }
 
@@ -3403,67 +4853,127 @@ window.UI = (function () {
     };
 
     const gSound = groupTitle('🎧 Sonido');
-    gSound.appendChild(switchRow('🔊 Sonido', 'sfx', s.set.sfx, v => {
-      SND.setSfx(v);
-      if (v) SND.sfx.click();
-      else toast('Sonido desactivado', 'info');
-    }));
-    gSound.appendChild(switchRow('🎵 Música', 'music', s.set.music, v => {
-      if (v) { SND.setMusic(true); SND.sfx.level(); }
-      else { SND.setMusic(false); toast('Música desactivada', 'info'); }
-    }));
-    gSound.appendChild(sliderRow('🔊 Volumen efectos', 'volS', s.set.volS, v => {
-      SND.setSfxVol(v);
-      if (v > 0.05) SND.sfx.click();
-    }));
-    gSound.appendChild(sliderRow('🎵 Volumen música', 'volM', s.set.volM, v => {
-      SND.setMusicVol(v);
-    }));
-    gSound.appendChild(sliderRow('🔉 Volumen general', 'volG', s.set.volG, v => {
-      if (SND.setMasterVol) SND.setMasterVol(v);
-      if (v > 0.05) SND.sfx.click();
-    }));
+    gSound.appendChild(
+      switchRow('🔊 Sonido', 'sfx', s.set.sfx, (v) => {
+        SND.setSfx(v);
+        if (v) SND.sfx.click();
+        else toast('Sonido desactivado', 'info');
+      }),
+    );
+    gSound.appendChild(
+      switchRow('🎵 Música', 'music', s.set.music, (v) => {
+        if (v) {
+          SND.setMusic(true);
+          SND.sfx.level();
+        } else {
+          SND.setMusic(false);
+          toast('Música desactivada', 'info');
+        }
+      }),
+    );
+    gSound.appendChild(
+      sliderRow('🔊 Volumen efectos', 'volS', s.set.volS, (v) => {
+        SND.setSfxVol(v);
+        if (v > 0.05) SND.sfx.click();
+      }),
+    );
+    gSound.appendChild(
+      sliderRow('🎵 Volumen música', 'volM', s.set.volM, (v) => {
+        SND.setMusicVol(v);
+      }),
+    );
+    gSound.appendChild(
+      sliderRow('🔉 Volumen general', 'volG', s.set.volG, (v) => {
+        if (SND.setMasterVol) SND.setMasterVol(v);
+        if (v > 0.05) SND.sfx.click();
+      }),
+    );
     body.appendChild(gSound);
 
     const gCom = groupTitle('🛋 Comodidad');
-    gCom.appendChild(switchRow('📳 Vibración', 'vib', s.set.vib, v => {
-      if (v && navigator.vibrate) { try { navigator.vibrate(60); } catch (e) { } }
-      else toast('Vibración desactivada', 'info');
-    }));
-    gCom.appendChild(switchRow('💥 Sacudida de pantalla', 'shake', s.set.shake !== false, v => {
-      if (!v) FX.shake(0);
-      toast(v ? 'Sacudida activada' : 'Sacudida desactivada', 'info');
-    }));
-    gCom.appendChild(switchRow('♿ Reducir movimiento', 'reduced', s.set.reduced === true, v => {
-      FX.setReduced(v);
-      toast(v ? 'Movimiento reducido (accesibilidad)' : 'Movimiento completo', 'info');
-    }));
-    gCom.appendChild(switchRow('🔔 Notificaciones', 'notif', s.set.notif !== false, v => {
-      toast(v ? 'Avisos informativos activados' : 'Avisos informativos silenciados (los errores siguen apareciendo)', 'info');
-    }));
-    gCom.appendChild(switchRow('🎞 Animaciones de interfaz', 'uiAnim', s.set.uiAnim !== false, v => {
-      document.body.classList.toggle('no-ui-anim', !v);
-      toast(v ? 'Animaciones de interfaz activadas' : 'Animaciones de interfaz desactivadas', 'info');
-    }));
-    gCom.appendChild(switchRow('🛒 Confirmar compras', 'confirmBuy', s.set.confirmBuy === true, v => {
-      toast(v ? 'Se pedirá confirmación antes de comprar' : 'Compras directas (sin confirmación)', 'info');
-    }));
+    gCom.appendChild(
+      switchRow('📳 Vibración', 'vib', s.set.vib, (v) => {
+        if (v && navigator.vibrate) {
+          try {
+            navigator.vibrate(60);
+          } catch (e) {}
+        } else toast('Vibración desactivada', 'info');
+      }),
+    );
+    gCom.appendChild(
+      switchRow('💥 Sacudida de pantalla', 'shake', s.set.shake !== false, (v) => {
+        if (!v) FX.shake(0);
+        toast(v ? 'Sacudida activada' : 'Sacudida desactivada', 'info');
+      }),
+    );
+    gCom.appendChild(
+      switchRow('♿ Reducir movimiento', 'reduced', s.set.reduced === true, (v) => {
+        FX.setReduced(v);
+        toast(v ? 'Movimiento reducido (accesibilidad)' : 'Movimiento completo', 'info');
+      }),
+    );
+    gCom.appendChild(
+      switchRow('🔔 Notificaciones', 'notif', s.set.notif !== false, (v) => {
+        toast(
+          v
+            ? 'Avisos informativos activados'
+            : 'Avisos informativos silenciados (los errores siguen apareciendo)',
+          'info',
+        );
+      }),
+    );
+    gCom.appendChild(
+      switchRow('🎞 Animaciones de interfaz', 'uiAnim', s.set.uiAnim !== false, (v) => {
+        document.body.classList.toggle('no-ui-anim', !v);
+        toast(
+          v ? 'Animaciones de interfaz activadas' : 'Animaciones de interfaz desactivadas',
+          'info',
+        );
+      }),
+    );
+    gCom.appendChild(
+      switchRow('🛒 Confirmar compras', 'confirmBuy', s.set.confirmBuy === true, (v) => {
+        toast(
+          v ? 'Se pedirá confirmación antes de comprar' : 'Compras directas (sin confirmación)',
+          'info',
+        );
+      }),
+    );
     body.appendChild(gCom);
 
     const gCtrl = groupTitle('🐤 Control');
-    gCtrl.appendChild(sliderRow('👆 Sensibilidad de aleteo', 'sens', s.set.sens, v => {
-      toast('Sensibilidad: ' + Math.round(v * 100) + '%', 'info');
-    }, { min: 0.5, max: 1.5, step: 0.05, format: v => Math.round(v * 100) + '%' }));
-    gCtrl.appendChild(switchRow('👆 Flap al soltar', 'lift', s.set.lift === true, v => {
-      toast(v ? 'Flap también al soltar el dedo' : 'Flap solo al tocar', 'info');
-    }));
-    gCtrl.appendChild(switchRow('🌙 Gravedad lunar', 'moon', s.set.moon === true, v => {
-      toast(v ? 'Caes más suave: ¡modo luna! 🌙' : 'Gravedad normal', 'info');
-    }));
-    gCtrl.appendChild(switchRow('🗿 Contraste alto', 'hc', s.set.hc === true, v => {
-      ENTS.setHC(v);
-      toast(v ? 'Bordes más definidos' : 'Contraste normal', 'info');
-    }));
+    gCtrl.appendChild(
+      sliderRow(
+        '👆 Sensibilidad de aleteo',
+        'sens',
+        s.set.sens,
+        (v) => {
+          toast('Sensibilidad: ' + Math.round(v * 100) + '%', 'info');
+        },
+        {
+          min: 0.5,
+          max: 1.5,
+          step: 0.05,
+          format: (v) => Math.round(v * 100) + '%',
+        },
+      ),
+    );
+    gCtrl.appendChild(
+      switchRow('👆 Flap al soltar', 'lift', s.set.lift === true, (v) => {
+        toast(v ? 'Flap también al soltar el dedo' : 'Flap solo al tocar', 'info');
+      }),
+    );
+    gCtrl.appendChild(
+      switchRow('🌙 Gravedad lunar', 'moon', s.set.moon === true, (v) => {
+        toast(v ? 'Caes más suave: ¡modo luna! 🌙' : 'Gravedad normal', 'info');
+      }),
+    );
+    gCtrl.appendChild(
+      switchRow('🗿 Contraste alto', 'hc', s.set.hc === true, (v) => {
+        ENTS.setHC(v);
+        toast(v ? 'Bordes más definidos' : 'Contraste normal', 'info');
+      }),
+    );
     body.appendChild(gCtrl);
 
     const gGame = groupTitle('🎯 Juego');
@@ -3472,7 +4982,7 @@ window.UI = (function () {
     difRow.innerHTML = '<span>🎯 Dificultad</span>';
     const pick = document.createElement('div');
     pick.className = 'set-pick';
-    DAT.DIFFS.forEach(d => {
+    DAT.DIFFS.forEach((d) => {
       const b = document.createElement('button');
       b.textContent = d.name;
       b.className = s.set.diff === d.id ? 'active' : '';
@@ -3492,7 +5002,11 @@ window.UI = (function () {
     gfxRow.innerHTML = '<span>✨ Efectos visuales</span>';
     const pick2 = document.createElement('div');
     pick2.className = 'set-pick';
-    [['low', 'Bajo'], ['medium', 'Medio'], ['high', 'Alto']].forEach(g => {
+    [
+      ['low', 'Bajo'],
+      ['medium', 'Medio'],
+      ['high', 'Alto'],
+    ].forEach((g) => {
       const b = document.createElement('button');
       b.textContent = g[1];
       b.className = s.set.gfx === g[0] ? 'active' : '';
@@ -3513,10 +5027,10 @@ window.UI = (function () {
     fpsRow.innerHTML = '<span>🖥 Límite de FPS</span>';
     const fpsPick = document.createElement('div');
     fpsPick.className = 'set-pick';
-    [0, 30, 60, 120].forEach(f => {
+    [0, 30, 60, 120].forEach((f) => {
       const b = document.createElement('button');
       b.textContent = f ? String(f) : 'Auto';
-      b.className = ((s.set.fps | 0) === f) ? 'active' : '';
+      b.className = (s.set.fps | 0) === f ? 'active' : '';
       b.onclick = () => {
         SAVE.setSetting('fps', f);
         renderSettings();
@@ -3529,28 +5043,44 @@ window.UI = (function () {
     gGame.appendChild(fpsRow);
     const fpsNote = document.createElement('div');
     fpsNote.className = 'set-note';
-    fpsNote.textContent = 'La sincronización vertical y la resolución dependen del navegador o del dispositivo. El límite de FPS sí se aplica; no se muestran controles que no se puedan cumplir.';
+    fpsNote.textContent =
+      'La sincronización vertical y la resolución dependen del navegador o del dispositivo. El límite de FPS sí se aplica; no se muestran controles que no se puedan cumplir.';
     gGame.appendChild(fpsNote);
 
     // Pantalla completa real (si el navegador la permite)
     const fsRow = document.createElement('div');
     fsRow.className = 'set-row';
-    fsRow.appendChild(Object.assign(document.createElement('span'), { textContent: '🖵 Pantalla completa' }));
+    fsRow.appendChild(
+      Object.assign(document.createElement('span'), {
+        textContent: '🖵 Pantalla completa',
+      }),
+    );
     const fsWrap = document.createElement('div');
     fsWrap.className = 'set-pick';
     const fsBtn = document.createElement('button');
     const fsSupported = !!(document.documentElement && document.documentElement.requestFullscreen);
-    fsBtn.textContent = (!fsSupported) ? 'No disponible' : (document.fullscreenElement ? 'Salir' : 'Activar');
+    fsBtn.textContent = !fsSupported
+      ? 'No disponible'
+      : document.fullscreenElement
+        ? 'Salir'
+        : 'Activar';
     fsBtn.disabled = !fsSupported;
     fsBtn.onclick = () => {
       if (!fsSupported) return;
       try {
         if (document.fullscreenElement) document.exitFullscreen();
-        else document.documentElement.requestFullscreen().catch(() => toast('El navegador bloqueó la pantalla completa', 'warning'));
+        else
+          document.documentElement
+            .requestFullscreen()
+            .catch(() => toast('El navegador bloqueó la pantalla completa', 'warning'));
       } catch (e) {
         toast('Pantalla completa no disponible aquí', 'warning');
       }
-      setTimeout(() => { try { renderSettings(); } catch (e) { } }, 350);
+      setTimeout(() => {
+        try {
+          renderSettings();
+        } catch (e) {}
+      }, 350);
     };
     fsWrap.appendChild(fsBtn);
     fsRow.appendChild(fsWrap);
@@ -3571,21 +5101,23 @@ window.UI = (function () {
     gGame.appendChild(langRow);
     const langNote = document.createElement('div');
     langNote.className = 'set-note';
-    langNote.textContent = 'Este juego solo incluye textos en español. No se muestra un selector falso de idiomas.';
+    langNote.textContent =
+      'Este juego solo incluye textos en español. No se muestra un selector falso de idiomas.';
     gGame.appendChild(langNote);
     body.appendChild(gGame);
 
     /* ---- Radar / mapa táctico (personalización persistente) ---- */
     const gRadar = groupTitle('🗺️ Radar / mapa táctico');
     const rcfg = SAVE.getRadar();
-    const applyRadar = patch => {
+    const applyRadar = (patch) => {
       SAVE.setRadar(patch);
       if (window.RADAR) RADAR.refresh();
     };
     const radarSwitch = (label, key, val) => {
       const row = document.createElement('div');
       row.className = 'set-row';
-      row.innerHTML = '<span>' + label + '</span><div class="switch' + (val ? ' on' : '') + '"></div>';
+      row.innerHTML =
+        '<span>' + label + '</span><div class="switch' + (val ? ' on' : '') + '"></div>';
       const sw = row.querySelector('.switch');
       sw.onclick = () => {
         const on = !sw.classList.contains('on');
@@ -3601,14 +5133,14 @@ window.UI = (function () {
       row.innerHTML = '<span>' + label + '</span>';
       const wrap = document.createElement('div');
       wrap.className = 'set-pick';
-      opts.forEach(o => {
+      opts.forEach((o) => {
         const b = document.createElement('button');
         b.type = 'button';
         b.textContent = o[1];
         b.className = String(val) === String(o[0]) ? 'active' : '';
         b.onclick = () => {
           applyRadar({ [key]: o[0] });
-          wrap.querySelectorAll('button').forEach(x => x.classList.remove('active'));
+          wrap.querySelectorAll('button').forEach((x) => x.classList.remove('active'));
           b.classList.add('active');
           SND.sfx.click();
         };
@@ -3631,9 +5163,43 @@ window.UI = (function () {
     };
 
     gRadar.appendChild(radarSwitch('👁 Mostrar en el vuelo', 'on', rcfg.on));
-    gRadar.appendChild(radarPick('📐 Tamaño', [['sm', 'Pequeño'], ['md', 'Medio'], ['lg', 'Grande']], rcfg.size, 'size'));
-    gRadar.appendChild(radarPick('📍 Posición', [['tl', 'Arriba izq.'], ['tr', 'Arriba der.'], ['bl', 'Abajo izq.'], ['br', 'Abajo der.']], rcfg.pos, 'pos'));
-    gRadar.appendChild(radarPick('🎨 Estilo', [['tactical', 'Táctico'], ['minimal', 'Mínimo'], ['neon', 'Neón']], rcfg.style, 'style'));
+    gRadar.appendChild(
+      radarPick(
+        '📐 Tamaño',
+        [
+          ['sm', 'Pequeño'],
+          ['md', 'Medio'],
+          ['lg', 'Grande'],
+        ],
+        rcfg.size,
+        'size',
+      ),
+    );
+    gRadar.appendChild(
+      radarPick(
+        '📍 Posición',
+        [
+          ['tl', 'Arriba izq.'],
+          ['tr', 'Arriba der.'],
+          ['bl', 'Abajo izq.'],
+          ['br', 'Abajo der.'],
+        ],
+        rcfg.pos,
+        'pos',
+      ),
+    );
+    gRadar.appendChild(
+      radarPick(
+        '🎨 Estilo',
+        [
+          ['tactical', 'Táctico'],
+          ['minimal', 'Mínimo'],
+          ['neon', 'Neón'],
+        ],
+        rcfg.style,
+        'style',
+      ),
+    );
 
     const opRow = document.createElement('div');
     opRow.className = 'set-row';
@@ -3682,7 +5248,8 @@ window.UI = (function () {
     gRadar.appendChild(radarReset);
     const radarNote = document.createElement('div');
     radarNote.className = 'set-note';
-    radarNote.textContent = 'Los cambios se guardan al instante y se aplican en la siguiente carrera. Durante el vuelo puedes minimizar u ocultar el radar con sus botones.';
+    radarNote.textContent =
+      'Los cambios se guardan al instante y se aplican en la siguiente carrera. Durante el vuelo puedes minimizar u ocultar el radar con sus botones.';
     gRadar.appendChild(radarNote);
     body.appendChild(gRadar);
 
@@ -3693,11 +5260,22 @@ window.UI = (function () {
     resetBtn.textContent = '🗑 Reiniciar todo el progreso';
     resetBtn.onclick = () => {
       SND.sfx.click();
-      confirm('¿Reiniciar progreso?', 'Se borrarán monedas, aves, mapas y logros. Esta acción no se puede deshacer.',
+      confirm(
+        '¿Reiniciar progreso?',
+        'Se borrarán monedas, aves, mapas y logros. Esta acción no se puede deshacer.',
         [
-          { label: 'Cancelar', cb: () => { } },
-          { label: 'Sí, borrar', style: 'btn-danger', cb: () => { SAVE.reset(); SND.stopMusic(); location.reload(); } }
-        ]);
+          { label: 'Cancelar', cb: () => {} },
+          {
+            label: 'Sí, borrar',
+            style: 'btn-danger',
+            cb: () => {
+              SAVE.reset();
+              SND.stopMusic();
+              location.reload();
+            },
+          },
+        ],
+      );
     };
     gData.appendChild(resetBtn);
     const defSet = document.createElement('button');
@@ -3706,16 +5284,22 @@ window.UI = (function () {
     defSet.textContent = '↩ Restaurar ajustes predeterminados';
     defSet.onclick = () => {
       SND.sfx.click();
-      confirmAction('Restaurar ajustes', 'Volverán el volumen, control, efectos y accesibilidad a sus valores de fábrica. El progreso NO se borra.', () => {
-        const st = SAVE.resetSettings();
-        SND.setSfx(st.sfx); SND.setMusic(st.music);
-        SND.setVolumes(st.volS, st.volM);
-        if (SND.setMasterVol) SND.setMasterVol(st.volG);
-        FX.setReduced(!!st.reduced); ENTS.setHC(!!st.hc);
-        document.body.classList.toggle('no-ui-anim', st.uiAnim === false);
-        renderSettings();
-        toast('↩ Ajustes restaurados', 'good');
-      });
+      confirmAction(
+        'Restaurar ajustes',
+        'Volverán el volumen, control, efectos y accesibilidad a sus valores de fábrica. El progreso NO se borra.',
+        () => {
+          const st = SAVE.resetSettings();
+          SND.setSfx(st.sfx);
+          SND.setMusic(st.music);
+          SND.setVolumes(st.volS, st.volM);
+          if (SND.setMasterVol) SND.setMasterVol(st.volG);
+          FX.setReduced(!!st.reduced);
+          ENTS.setHC(!!st.hc);
+          document.body.classList.toggle('no-ui-anim', st.uiAnim === false);
+          renderSettings();
+          toast('↩ Ajustes restaurados', 'good');
+        },
+      );
     };
     gData.appendChild(defSet);
 
@@ -3727,7 +5311,9 @@ window.UI = (function () {
     expBtn.onclick = () => {
       SND.sfx.click();
       try {
-        const blob = new Blob([SAVE.exportData()], { type: 'application/json' });
+        const blob = new Blob([SAVE.exportData()], {
+          type: 'application/json',
+        });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -3735,7 +5321,11 @@ window.UI = (function () {
         document.body.appendChild(a);
         a.click();
         a.remove();
-        setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) { } }, 2000);
+        setTimeout(() => {
+          try {
+            URL.revokeObjectURL(url);
+          } catch (e) {}
+        }, 2000);
         toast('📤 Copia exportada al dispositivo', 'good');
       } catch (e) {
         toast('No se pudo exportar el progreso en este navegador', 'warning');
@@ -3758,21 +5348,36 @@ window.UI = (function () {
         if (!f) return;
         const reader = new FileReader();
         reader.onload = () => {
-          confirm('Importar progreso', 'Se reemplazará el progreso actual por el de la copia. Se guarda una copia de seguridad antes de importar y la página se recargará.', [
-            { label: 'Cancelar', cb: () => { } },
-            {
-              label: 'Importar', style: 'btn-play', cb: () => {
-                const r = SAVE.importData(reader.result);
-                if (!r.ok) {
-                  SND.sfx.deny();
-                  toast(r.msg === 'storage' ? 'No se pudo escribir en el almacenamiento' : 'El archivo no es una copia válida de Pío Vuelo', 'warning');
-                  return;
-                }
-                toast('📥 Progreso importado · recargando…', 'good');
-                setTimeout(() => { try { location.reload(); } catch (e) { } }, 600);
-              }
-            }
-          ]);
+          confirm(
+            'Importar progreso',
+            'Se reemplazará el progreso actual por el de la copia. Se guarda una copia de seguridad antes de importar y la página se recargará.',
+            [
+              { label: 'Cancelar', cb: () => {} },
+              {
+                label: 'Importar',
+                style: 'btn-play',
+                cb: () => {
+                  const r = SAVE.importData(reader.result);
+                  if (!r.ok) {
+                    SND.sfx.deny();
+                    toast(
+                      r.msg === 'storage'
+                        ? 'No se pudo escribir en el almacenamiento'
+                        : 'El archivo no es una copia válida de Pío Vuelo',
+                      'warning',
+                    );
+                    return;
+                  }
+                  toast('📥 Progreso importado · recargando…', 'good');
+                  setTimeout(() => {
+                    try {
+                      location.reload();
+                    } catch (e) {}
+                  }, 600);
+                },
+              },
+            ],
+          );
         };
         reader.onerror = () => toast('No se pudo leer el archivo', 'warning');
         reader.readAsText(f);
@@ -3784,7 +5389,10 @@ window.UI = (function () {
 
     const saveInfo = document.createElement('div');
     saveInfo.className = 'set-note';
-    saveInfo.textContent = (SAVE.lastSaveError() ? '⚠️ El último guardado falló. Revisa el almacenamiento del navegador. ' : '💾 Guardado local activo (localStorage) · se guarda al cambiar cualquier ajuste y al terminar cada vuelo. ') +
+    saveInfo.textContent =
+      (SAVE.lastSaveError()
+        ? '⚠️ El último guardado falló. Revisa el almacenamiento del navegador. '
+        : '💾 Guardado local activo (localStorage) · se guarda al cambiar cualquier ajuste y al terminar cada vuelo. ') +
       'Usa Exportar para conservar una copia fuera del navegador.';
     gData.appendChild(saveInfo);
     body.appendChild(gData);
@@ -3792,14 +5400,24 @@ window.UI = (function () {
     const about = document.createElement('div');
     about.className = 'prog-card';
     about.style.textAlign = 'center';
-    about.innerHTML = '<h3>ACERCA DE</h3><div style="font-size:13px;color:#dbe7ff">Pío Vuelo v3.4.2 · Temporada ' + DAT.seasonInfo().name + ' 🌍<br>Toca la pantalla para volar y esquivar obstáculos.<br><b style="color:#ffe066">Creado por Joseph Games</b> 🐤</div>';
+    about.innerHTML =
+      '<h3>ACERCA DE</h3><div style="font-size:13px;color:#dbe7ff">Pío Vuelo v3.4.2 · Temporada ' +
+      DAT.seasonInfo().name +
+      ' 🌍<br>Toca la pantalla para volar y esquivar obstáculos.<br><b style="color:#ffe066">Creado por Joseph Games</b> 🐤</div>';
     body.appendChild(about);
   }
 
   function switchRow(label, key, initVal, onChange) {
     const row = document.createElement('div');
     row.className = 'set-row';
-    row.innerHTML = '<span>' + label + '</span><div class="switch' + (initVal ? ' on' : '') + '" id="sw-' + key + '"></div>';
+    row.innerHTML =
+      '<span>' +
+      label +
+      '</span><div class="switch' +
+      (initVal ? ' on' : '') +
+      '" id="sw-' +
+      key +
+      '"></div>';
     const sw = row.querySelector('.switch');
     sw.onclick = () => {
       const on = !sw.classList.contains('on');
@@ -3826,7 +5444,7 @@ window.UI = (function () {
     input.value = String(initVal);
     const val = document.createElement('span');
     val.className = 'set-val';
-    const fmt = v => opts.format ? opts.format(v) : Math.round(v * 100) + '%';
+    const fmt = (v) => (opts.format ? opts.format(v) : Math.round(v * 100) + '%');
     val.textContent = fmt(initVal);
     input.oninput = () => {
       const v = parseFloat(input.value);
@@ -3848,7 +5466,7 @@ window.UI = (function () {
     if (r.coins) bits.push('+' + r.coins + ' 🪙');
     if (r.parts) bits.push('+' + r.parts + ' 🔩');
     if (r.item) {
-      const tk = DAT.TOOLS.find(x => x.key === r.item);
+      const tk = DAT.TOOLS.find((x) => x.key === r.item);
       bits.push('+' + (r.n || 1) + ' ' + (tk ? tk.icon + ' ' + tk.name : r.item));
     }
     if (r.shields) bits.push('+' + r.shields + ' 🛡️');
@@ -3863,43 +5481,78 @@ window.UI = (function () {
     const head = document.createElement('div');
     head.className = 'prog-card';
     head.style.textAlign = 'center';
-    const done = (SAVE.get().stats.missionsDone || 0);
-    head.innerHTML = '<h3>MISIONES DIARIAS, SEMANALES Y ESPECIALES</h3><div style="font-size:13px;color:#dbe7ff">Completa misiones y reclama recompensas 🪙. <b>Hechas: ' + done + '</b></div>';
+    const done = SAVE.get().stats.missionsDone || 0;
+    head.innerHTML =
+      '<h3>MISIONES DIARIAS, SEMANALES Y ESPECIALES</h3><div style="font-size:13px;color:#dbe7ff">Completa misiones y reclama recompensas 🪙. <b>Hechas: ' +
+      done +
+      '</b></div>';
     body.appendChild(head);
 
     const groups = [
-      { key: 'daily', title: '📌 DIARIAS', list: DAT.MISSIONS.filter(m => !m.weekly && !m.special) },
-      { key: 'weekly', title: '🎖 SEMANALES', list: DAT.MISSIONS.filter(m => m.weekly && !m.special) },
-      { key: 'special', title: '⭐ ESPECIALES · no rotan', list: DAT.MISSIONS.filter(m => m.special) }
+      {
+        key: 'daily',
+        title: '📌 DIARIAS',
+        list: DAT.MISSIONS.filter((m) => !m.weekly && !m.special),
+      },
+      {
+        key: 'weekly',
+        title: '🎖 SEMANALES',
+        list: DAT.MISSIONS.filter((m) => m.weekly && !m.special),
+      },
+      {
+        key: 'special',
+        title: '⭐ ESPECIALES · no rotan',
+        list: DAT.MISSIONS.filter((m) => m.special),
+      },
     ];
-    groups.forEach(g => {
+    groups.forEach((g) => {
       if (!g.list.length) return;
       const gh = document.createElement('div');
       gh.className = 'prog-card';
       gh.innerHTML = '<h3>' + g.title + '</h3>';
       body.appendChild(gh);
-      g.list.forEach(m => {
+      g.list.forEach((m) => {
         const cur = SAVE.missionProgress(m);
         const target = m.target;
-        const pct = Math.min(100, Math.round(cur / target * 100));
+        const pct = Math.min(100, Math.round((cur / target) * 100));
         const claimed = SAVE.missionDoneToday(m);
         const card = document.createElement('div');
         card.className = 'prog-card';
-        const ico = m.special ? '⭐ ' : (m.weekly ? '🎖 ' : '📌 ');
+        const ico = m.special ? '⭐ ' : m.weekly ? '🎖 ' : '📌 ';
         card.innerHTML =
           '<div style="display:flex;justify-content:space-between;align-items:center">' +
-          '<b style="color:#ffe066">' + ico + m.name + '</b>' +
-          '<span style="font-size:13px;color:#dbe7ff">' + cur + ' / ' + target + '</span></div>' +
-          '<div style="font-size:12px;color:#bcd0ff">' + m.desc + '</div>' +
-          '<div class="bar"><i style="width:' + pct + '%"></i></div>';
+          '<b style="color:#ffe066">' +
+          ico +
+          m.name +
+          '</b>' +
+          '<span style="font-size:13px;color:#dbe7ff">' +
+          cur +
+          ' / ' +
+          target +
+          '</span></div>' +
+          '<div style="font-size:12px;color:#bcd0ff">' +
+          m.desc +
+          '</div>' +
+          '<div class="bar"><i style="width:' +
+          pct +
+          '%"></i></div>';
         const btn = document.createElement('button');
         btn.className = 'btn ' + (claimed ? 'btn-ghost' : pct >= 100 ? '' : 'btn-ghost');
         btn.disabled = claimed || pct < 100;
-        btn.textContent = claimed ? '✓ Reclamada' : (pct >= 100 ? 'Reclamar ' + missionRewardText(m.reward) : 'Faltan ' + (target - cur));
+        btn.textContent = claimed
+          ? '✓ Reclamada'
+          : pct >= 100
+            ? 'Reclamar ' + missionRewardText(m.reward)
+            : 'Faltan ' + (target - cur);
         btn.onclick = () => {
           const r = SAVE.claimMission(m);
-          if (r) { toast('¡Misión completada! ' + missionRewardText(r.reward), 'good'); SND.sfx.level(); renderMissions(); refreshHome(); }
-          SAVE.checkAch().forEach(a => popAch(a));
+          if (r) {
+            toast('¡Misión completada! ' + missionRewardText(r.reward), 'good');
+            SND.sfx.level();
+            renderMissions();
+            refreshHome();
+          }
+          SAVE.checkAch().forEach((a) => popAch(a));
         };
         card.appendChild(btn);
         body.appendChild(card);
@@ -3910,13 +5563,29 @@ window.UI = (function () {
   /* ---------- PASE DE VUELO 🎫 ---------- */
   function passRewardIco(t) {
     if (t.reward.item) {
-      const tk = DAT.TOOLS.find(x => x.key === t.reward.item);
-      return { icon: tk ? tk.icon : '🎒', name: tk ? tk.name : t.reward.item, n: t.reward.n };
+      const tk = DAT.TOOLS.find((x) => x.key === t.reward.item);
+      return {
+        icon: tk ? tk.icon : '🎒',
+        name: tk ? tk.name : t.reward.item,
+        n: t.reward.n,
+      };
     }
-    if (t.reward.hat) { const h = DAT.getHat(t.reward.hat); return { icon: '👒', name: h ? h.name : 'Sombrero', n: 1 }; }
-    if (t.reward.fx) { const f = DAT.getFx(t.reward.fx); return { icon: '✨', name: f ? f.name : 'Estela', n: 1 }; }
-    if (t.reward.map) { const m = DAT.getMap(t.reward.map); return { icon: '🗺', name: m ? m.name : 'Mapa', n: 1 }; }
-    if (t.reward.skin) { const sk = DAT.getSkin(t.reward.skin); return { icon: '🐤', name: sk ? sk.name : 'Ave', n: 1 }; }
+    if (t.reward.hat) {
+      const h = DAT.getHat(t.reward.hat);
+      return { icon: '👒', name: h ? h.name : 'Sombrero', n: 1 };
+    }
+    if (t.reward.fx) {
+      const f = DAT.getFx(t.reward.fx);
+      return { icon: '✨', name: f ? f.name : 'Estela', n: 1 };
+    }
+    if (t.reward.map) {
+      const m = DAT.getMap(t.reward.map);
+      return { icon: '🗺', name: m ? m.name : 'Mapa', n: 1 };
+    }
+    if (t.reward.skin) {
+      const sk = DAT.getSkin(t.reward.skin);
+      return { icon: '🐤', name: sk ? sk.name : 'Ave', n: 1 };
+    }
     if (t.reward.parts) return { icon: '🔩', name: t.reward.parts + ' piezas', n: 1 };
     if (t.reward.shields) return { icon: '🛡️', name: t.reward.shields + ' escudos', n: 1 };
     return { icon: '🪙', name: (t.reward.coins || 0) + ' monedas', n: 1 };
@@ -3927,9 +5596,21 @@ window.UI = (function () {
     wrap.className = 'pass-block' + (premium ? ' premium' : '');
     const head = document.createElement('div');
     head.className = 'pass-block-head';
-    const claimable = tiers.reduce((n, t, idx) => n + (reached > idx && claimedList.indexOf(idx) === -1 ? 1 : 0), 0);
-    head.innerHTML = '<span class="pass-block-t">' + (premium ? '💎 ' : '🎫 ') + title + '</span>' +
-      '<span class="pass-block-sub">' + reached + '/' + tiers.length + (premium && !active ? ' · bloqueada' : '') + '</span>';
+    const claimable = tiers.reduce(
+      (n, t, idx) => n + (reached > idx && claimedList.indexOf(idx) === -1 ? 1 : 0),
+      0,
+    );
+    head.innerHTML =
+      '<span class="pass-block-t">' +
+      (premium ? '💎 ' : '🎫 ') +
+      title +
+      '</span>' +
+      '<span class="pass-block-sub">' +
+      reached +
+      '/' +
+      tiers.length +
+      (premium && !active ? ' · bloqueada' : '') +
+      '</span>';
     if (claimable > 0) {
       const all = document.createElement('button');
       all.className = 'btn btn-small pass-all';
@@ -3939,8 +5620,13 @@ window.UI = (function () {
         for (let idx = 0; idx < tiers.length; idx++) {
           if (reached > idx && claimedList.indexOf(idx) === -1 && claimFn(idx)) n++;
         }
-        if (n) { SND.sfx.level(); toast('+' + n + ' recompensas reclamadas', 'good'); renderPass(); refreshHome(); }
-        SAVE.checkAch().forEach(a => popAch(a));
+        if (n) {
+          SND.sfx.level();
+          toast('+' + n + ' recompensas reclamadas', 'good');
+          renderPass();
+          refreshHome();
+        }
+        SAVE.checkAch().forEach((a) => popAch(a));
       };
       head.appendChild(all);
     }
@@ -3955,29 +5641,62 @@ window.UI = (function () {
       const claimed = claimedList.indexOf(idx) !== -1;
       const can = active && !claimed && reached > idx;
       const rw = passRewardIco(t);
-      const isExcl = !!(t.reward.skin || t.reward.hat || t.reward.fx || t.reward.map || t.reward.item === 'legend');
+      const isExcl = !!(
+        t.reward.skin ||
+        t.reward.hat ||
+        t.reward.fx ||
+        t.reward.map ||
+        t.reward.item === 'legend'
+      );
       const cell = document.createElement('button');
-      cell.className = 'pass-cell' + (claimed ? ' claimed' : '') + (can ? ' avail' : '') + (idx === curI ? ' cur' : '') +
-        (premium ? ' prem' : '') + (isExcl ? ' excl' : '');
+      cell.className =
+        'pass-cell' +
+        (claimed ? ' claimed' : '') +
+        (can ? ' avail' : '') +
+        (idx === curI ? ' cur' : '') +
+        (premium ? ' prem' : '') +
+        (isExcl ? ' excl' : '');
       cell.disabled = claimed || !can;
       cell.innerHTML =
-        '<div class="pass-cell-ico">' + rw.icon + (rw.n > 1 ? '<b>×' + rw.n + '</b>' : '') + '</div>' +
-        '<div class="pass-cell-xp">' + t.xp + ' XP</div>' +
-        '<div class="pass-cell-name">' + rw.name + '</div>' +
-        (claimed ? '<div class="pass-cell-st ok">✓</div>'
-          : (can ? '<div class="pass-cell-st">Reclamar</div>'
-            : (premium && !active ? '<div class="pass-cell-st lock">🎫</div>' : '<div class="pass-cell-st lock">🔒</div>')));
+        '<div class="pass-cell-ico">' +
+        rw.icon +
+        (rw.n > 1 ? '<b>×' + rw.n + '</b>' : '') +
+        '</div>' +
+        '<div class="pass-cell-xp">' +
+        t.xp +
+        ' XP</div>' +
+        '<div class="pass-cell-name">' +
+        rw.name +
+        '</div>' +
+        (claimed
+          ? '<div class="pass-cell-st ok">✓</div>'
+          : can
+            ? '<div class="pass-cell-st">Reclamar</div>'
+            : premium && !active
+              ? '<div class="pass-cell-st lock">🎫</div>'
+              : '<div class="pass-cell-st lock">🔒</div>');
       cell.onclick = () => {
-        if (premium && !active) { toast('Desbloquea el Pase Prémium para reclamar esta línea', 'info'); return; }
-        if (idx >= reached) { toast('Necesitas ' + t.xp + ' XP (te faltan ' + (t.xp - SAVE.totalXp()) + ')', 'info'); return; }
+        if (premium && !active) {
+          toast('Desbloquea el Pase Prémium para reclamar esta línea', 'info');
+          return;
+        }
+        if (idx >= reached) {
+          toast('Necesitas ' + t.xp + ' XP (te faltan ' + (t.xp - SAVE.totalXp()) + ')', 'info');
+          return;
+        }
         const r = claimFn(idx);
         if (r) {
-          toast(r.converted ? 'Ya tenías esa recompensa: +250 🪙' : '¡Recompensa ' + (premium ? 'prémium' : 'del Pase') + '! 🎫', 'good');
+          toast(
+            r.converted
+              ? 'Ya tenías esa recompensa: +250 🪙'
+              : '¡Recompensa ' + (premium ? 'prémium' : 'del Pase') + '! 🎫',
+            'good',
+          );
           SND.sfx.level();
           renderPass();
           refreshHome();
         }
-        SAVE.checkAch().forEach(a => popAch(a));
+        SAVE.checkAch().forEach((a) => popAch(a));
       };
       scroll.appendChild(cell);
     });
@@ -4004,12 +5723,36 @@ window.UI = (function () {
     head.style.border = '2px solid ' + se.accent;
     head.innerHTML =
       '<div style="display:flex;align-items:center;gap:10px;justify-content:center;flex-wrap:wrap">' +
-      '<span style="font-size:28px">' + se.pass.icon + ' ' + se.icon + '</span>' +
-      '<div><h3 style="margin:0;color:' + se.accent + '">' + se.pass.name.toUpperCase() + '</h3>' +
-      '<div style="font-size:12px;color:#dbe7ff">' + se.name + ' ' + DAT.seasonKey() + ' · ' + se.months + '</div></div></div>' +
-      '<div style="font-size:20px;font-weight:900;color:#ffe066;margin:8px 0 4px">' + xp + ' XP' +
-      '<span style="font-size:12px;color:#8aa0cc"> · Gratis nv ' + tier + '/' + tiers.length + ' · ' + pc + ' reclamadas</span></div>' +
-      '<div class="pass-prog-bar"><div class="pass-prog-fill" style="width:' + Math.min(100, Math.round(tier / tiers.length * 100)) + '%"></div></div>' +
+      '<span style="font-size:28px">' +
+      se.pass.icon +
+      ' ' +
+      se.icon +
+      '</span>' +
+      '<div><h3 style="margin:0;color:' +
+      se.accent +
+      '">' +
+      se.pass.name.toUpperCase() +
+      '</h3>' +
+      '<div style="font-size:12px;color:#dbe7ff">' +
+      se.name +
+      ' ' +
+      DAT.seasonKey() +
+      ' · ' +
+      se.months +
+      '</div></div></div>' +
+      '<div style="font-size:20px;font-weight:900;color:#ffe066;margin:8px 0 4px">' +
+      xp +
+      ' XP' +
+      '<span style="font-size:12px;color:#8aa0cc"> · Gratis nv ' +
+      tier +
+      '/' +
+      tiers.length +
+      ' · ' +
+      pc +
+      ' reclamadas</span></div>' +
+      '<div class="pass-prog-bar"><div class="pass-prog-fill" style="width:' +
+      Math.min(100, Math.round((tier / tiers.length) * 100)) +
+      '%"></div></div>' +
       '<div style="font-size:11px;color:#8aa0cc;margin-top:6px">⚡ El Pase y el Prémium rotan cada temporada real.</div>';
     body.appendChild(head);
 
@@ -4020,14 +5763,26 @@ window.UI = (function () {
       prem.innerHTML =
         '<div class="ppc-top"><span class="ppc-ico">💎</span><div>' +
         '<div class="ppc-title">PASE PRÉMIUM ACTIVO</div>' +
-        '<div class="ppc-sub">' + ptier + '/' + ptiers.length + ' niveles · ' + ppc + ' recompensas exclusivas reclamadas</div></div></div>' +
+        '<div class="ppc-sub">' +
+        ptier +
+        '/' +
+        ptiers.length +
+        ' niveles · ' +
+        ppc +
+        ' recompensas exclusivas reclamadas</div></div></div>' +
         '<div class="ppc-note">Las recompensas 💎 solo se consiguen aquí: no se venden en la tienda ni salen en cajas.</div>';
     } else {
       prem.innerHTML =
         '<div class="ppc-top"><span class="ppc-ico">💎</span><div>' +
-        '<div class="ppc-title">PASE PRÉMIUM · ' + se.name + '</div>' +
-        '<div class="ppc-sub">Desbloquea ' + ptiers.length + ' recompensas exclusivas de esta temporada.</div></div></div>' +
-        '<div class="ppc-price"><span class="coin-ico"></span> ' + DAT.PASS_PREMIUM_PRICE + ' 🪙 · dura toda la temporada</div>' +
+        '<div class="ppc-title">PASE PRÉMIUM · ' +
+        se.name +
+        '</div>' +
+        '<div class="ppc-sub">Desbloquea ' +
+        ptiers.length +
+        ' recompensas exclusivas de esta temporada.</div></div></div>' +
+        '<div class="ppc-price"><span class="coin-ico"></span> ' +
+        DAT.PASS_PREMIUM_PRICE +
+        ' 🪙 · dura toda la temporada</div>' +
         '<div class="ppc-note">Aves, sombreros, estelas, herramientas y un mapa exclusivos. Al cambiar de temporada se vuelve a comprar.</div>';
       const buy = document.createElement('button');
       buy.className = 'btn ppc-buy';
@@ -4043,26 +5798,57 @@ window.UI = (function () {
             $('genCoins').textContent = SAVE.get().coins;
           } else if (res.msg === 'no_money') {
             SND.sfx.deny();
-            toast('Necesitas ' + DAT.PASS_PREMIUM_PRICE + ' 🪙 (tienes ' + SAVE.get().coins + ')', '');
+            toast(
+              'Necesitas ' + DAT.PASS_PREMIUM_PRICE + ' 🪙 (tienes ' + SAVE.get().coins + ')',
+              '',
+            );
           } else if (res.msg === 'active') {
             toast('El Pase Prémium ya está activo esta temporada', 'info');
           }
         };
         if (SAVE.get().set.confirmBuy) {
-          confirmAction('Pase Prémium ' + DAT.seasonKey(),
-            'Precio: ' + DAT.PASS_PREMIUM_PRICE + ' 🪙 · Saldo: ' + SAVE.get().coins + ' 🪙\nSe activa para toda la temporada actual.', doBuy);
+          confirmAction(
+            'Pase Prémium ' + DAT.seasonKey(),
+            'Precio: ' +
+              DAT.PASS_PREMIUM_PRICE +
+              ' 🪙 · Saldo: ' +
+              SAVE.get().coins +
+              ' 🪙\nSe activa para toda la temporada actual.',
+            doBuy,
+          );
         } else doBuy();
       };
       prem.appendChild(buy);
     }
     body.appendChild(prem);
 
-    body.appendChild(passTrack('Línea Gratuita', tiers, tier, SAVE.get().passClaimed, SAVE.claimPassTier, false, true));
-    body.appendChild(passTrack('Línea Prémium', ptiers, ptier, SAVE.get().passPremiumClaimed, SAVE.claimPassPremiumTier, true, active));
+    body.appendChild(
+      passTrack(
+        'Línea Gratuita',
+        tiers,
+        tier,
+        SAVE.get().passClaimed,
+        SAVE.claimPassTier,
+        false,
+        true,
+      ),
+    );
+    body.appendChild(
+      passTrack(
+        'Línea Prémium',
+        ptiers,
+        ptier,
+        SAVE.get().passPremiumClaimed,
+        SAVE.claimPassPremiumTier,
+        true,
+        active,
+      ),
+    );
 
     const note = document.createElement('div');
     note.className = 'panel-note';
-    note.textContent = '🎫 Sube de nivel jugador para avanzar en ambas líneas. El Prémium no caduca a mitad de temporada, pero sí al cambiar de estación.';
+    note.textContent =
+      '🎫 Sube de nivel jugador para avanzar en ambas líneas. El Prémium no caduca a mitad de temporada, pero sí al cambiar de estación.';
     body.appendChild(note);
   }
 
@@ -4071,20 +5857,30 @@ window.UI = (function () {
     const body = $('genBody');
     const tabs = document.createElement('div');
     tabs.className = 'tabs shop-tabs';
-    const cats = [['nest', '🪺', 'Nido'], ['eggs', '🥚', 'Huevos'], ['decor', '🎨', 'Decoración']];
-    let activeTab = (initialTab && cats.some(c => c[0] === initialTab)) ? initialTab : 'nest';
+    const cats = [
+      ['nest', '🪺', 'Nido'],
+      ['eggs', '🥚', 'Huevos'],
+      ['decor', '🎨', 'Decoración'],
+    ];
+    let activeTab = initialTab && cats.some((c) => c[0] === initialTab) ? initialTab : 'nest';
     const mkTabs = () => {
       tabs.innerHTML = '';
-      cats.forEach(c => {
+      cats.forEach((c) => {
         const b = document.createElement('button');
         b.className = 'tab' + (c[0] === activeTab ? ' active' : '');
-        b.innerHTML = '<span class="tab-ico">' + c[1] + '</span><span class="tab-t">' + c[2] + '</span>';
-        b.onclick = () => { activeTab = c[0]; SND.sfx.click(); mkTabs(); drawTab(); };
+        b.innerHTML =
+          '<span class="tab-ico">' + c[1] + '</span><span class="tab-t">' + c[2] + '</span>';
+        b.onclick = () => {
+          activeTab = c[0];
+          SND.sfx.click();
+          mkTabs();
+          drawTab();
+        };
         tabs.appendChild(b);
       });
     };
     const drawTab = () => {
-      body.querySelectorAll('.home-tab-body').forEach(x => x.remove());
+      body.querySelectorAll('.home-tab-body').forEach((x) => x.remove());
       const tb = document.createElement('div');
       tb.className = 'home-tab-body';
       if (activeTab === 'nest') drawNestTab(tb);
@@ -4102,7 +5898,8 @@ window.UI = (function () {
     const s = SAVE.get();
     const ni = DAT.nestInfo(s.stats.coinsGot || 0);
     const cv = document.createElement('canvas');
-    cv.width = 360; cv.height = 240;
+    cv.width = 360;
+    cv.height = 240;
     cv.style.cssText = 'width:100%;max-width:360px;margin:0 auto;display:block;border-radius:16px;';
     const c = cv.getContext('2d');
     drawNestScene(c, cv.width, cv.height, Date.now());
@@ -4111,37 +5908,71 @@ window.UI = (function () {
     const info = document.createElement('div');
     info.className = 'panel-note';
     info.innerHTML =
-      '<div class="nest-line"><span class="nest-ico">🪺</span><span class="nest-lvl">Nivel ' + (ni.level + 1) + ': ' + ni.name + '</span></div>' +
-      '<div class="eggbar"><i style="width:' + ni.pct + '%"></i></div>' +
+      '<div class="nest-line"><span class="nest-ico">🪺</span><span class="nest-lvl">Nivel ' +
+      (ni.level + 1) +
+      ': ' +
+      ni.name +
+      '</span></div>' +
+      '<div class="eggbar"><i style="width:' +
+      ni.pct +
+      '%"></i></div>' +
       '<div style="margin-top:6px;font-size:12px;color:#dbe7ff">' +
-      'Cada moneda recogida en vuelo añade un objeto al nido (llevas <b>' + ni.objCount + '</b> de ' + DAT.NEST_MAX_OBJ + ').' +
-      (ni.next ? '<br>Próximo nivel: <b>' + ni.next.name + '</b> con ' + ni.next.coins + ' monedas en vuelo.' : '<br>¡Nido legendario! 🎉') +
+      'Cada moneda recogida en vuelo añade un objeto al nido (llevas <b>' +
+      ni.objCount +
+      '</b> de ' +
+      DAT.NEST_MAX_OBJ +
+      ').' +
+      (ni.next
+        ? '<br>Próximo nivel: <b>' +
+          ni.next.name +
+          '</b> con ' +
+          ni.next.coins +
+          ' monedas en vuelo.'
+        : '<br>¡Nido legendario! 🎉') +
       '</div>';
     tb.appendChild(info);
 
     const note = document.createElement('div');
     note.className = 'panel-note';
-    note.innerHTML = '🪺 El nido crece con tus vuelos y la incubadora funciona con tiempo real: los huevos eclosionan aunque no juegues.';
+    note.innerHTML =
+      '🪺 El nido crece con tus vuelos y la incubadora funciona con tiempo real: los huevos eclosionan aunque no juegues.';
     tb.appendChild(note);
   }
 
   function drawEggsTab(tb) {
-    const eggs = DAT.EGGS.filter(e => !e.adminDisabled);
+    const eggs = DAT.EGGS.filter((e) => !e.adminDisabled);
     const s = SAVE.get();
     // incubadora actual
     const incub = document.createElement('div');
     incub.className = 'panel-note';
-    let html = '<div style="font-weight:900;color:#ffe066">🥚 INCUBADORA · ' + SAVE.eggSlotsFree() + ' hueco' + (SAVE.eggSlotsFree() === 1 ? '' : 's') + ' libre' + (SAVE.eggSlotsFree() === 1 ? '' : 's') + '</div>';
+    let html =
+      '<div style="font-weight:900;color:#ffe066">🥚 INCUBADORA · ' +
+      SAVE.eggSlotsFree() +
+      ' hueco' +
+      (SAVE.eggSlotsFree() === 1 ? '' : 's') +
+      ' libre' +
+      (SAVE.eggSlotsFree() === 1 ? '' : 's') +
+      '</div>';
     const inc = SAVE.eggIncubating();
     if (!inc.length) {
-      html += '<div style="font-size:12px;color:#dbe7ff;margin-top:4px">Sin huevos incubando. Compra uno abajo y vuelve cuando eclosione.</div>';
+      html +=
+        '<div style="font-size:12px;color:#dbe7ff;margin-top:4px">Sin huevos incubando. Compra uno abajo y vuelve cuando eclosione.</div>';
     } else {
       inc.forEach((e, i) => {
         const d = DAT.getEgg(e.id);
-        html += '<div class="eggpill' + (e.done ? ' ready' : '') + '">' +
-          '<span class="eggpill-ico">' + (e.done ? '🐣' : '🥚') + '</span>' +
-          '<span class="eggpill-name">' + (d ? d.name : 'Huevo') + '</span>' +
-          '<span class="eggbar sm"><i style="width:' + e.pct + '%"></i></span>' +
+        html +=
+          '<div class="eggpill' +
+          (e.done ? ' ready' : '') +
+          '">' +
+          '<span class="eggpill-ico">' +
+          (e.done ? '🐣' : '🥚') +
+          '</span>' +
+          '<span class="eggpill-name">' +
+          (d ? d.name : 'Huevo') +
+          '</span>' +
+          '<span class="eggbar sm"><i style="width:' +
+          e.pct +
+          '%"></i></span>' +
           (e.done
             ? '<button class="eggpill-btn" data-hatch="' + i + '">Eclosionar</button>'
             : '<span class="eggpill-time">' + fmtLeft(e.leftMs) + '</span>') +
@@ -4149,7 +5980,7 @@ window.UI = (function () {
       });
     }
     incub.innerHTML = html;
-    incub.querySelectorAll('[data-hatch]').forEach(b => {
+    incub.querySelectorAll('[data-hatch]').forEach((b) => {
       b.onclick = () => {
         SND.sfx.click();
         hatchEggAction(parseInt(b.getAttribute('data-hatch'), 10));
@@ -4161,23 +5992,44 @@ window.UI = (function () {
     // huevos a comprar
     const grid = document.createElement('div');
     grid.className = 'items';
-    eggs.forEach(e => {
+    eggs.forEach((e) => {
       const card = document.createElement('div');
       card.className = 'item';
       const can = s.coins >= e.price && SAVE.eggSlotsFree() > 0;
       card.innerHTML =
-        '<div class="i-art" style="font-size:40px">' + e.icon + '</div>' +
-        '<div class="i-name">' + e.name + '</div>' +
-        '<div class="i-desc">' + e.desc + '</div>' +
-        '<button class="i-price" style="' + (can ? '' : 'opacity:.5') + '">🥚 ' + e.price + ' 🪙</button>';
+        '<div class="i-art" style="font-size:40px">' +
+        e.icon +
+        '</div>' +
+        '<div class="i-name">' +
+        e.name +
+        '</div>' +
+        '<div class="i-desc">' +
+        e.desc +
+        '</div>' +
+        '<button class="i-price" style="' +
+        (can ? '' : 'opacity:.5') +
+        '">🥚 ' +
+        e.price +
+        ' 🪙</button>';
       card.querySelector('.i-price').onclick = () => {
         SND.sfx.click();
-        if (SAVE.eggSlotsFree() <= 0) { SND.sfx.deny(); toast('Incubadora llena: eclosiona un huevo antes de comprar otro 🥚', 'info'); return; }
-        if (s.coins < e.price) { SND.sfx.deny(); toast('No tienes suficientes monedas 💤', ''); return; }
+        if (SAVE.eggSlotsFree() <= 0) {
+          SND.sfx.deny();
+          toast('Incubadora llena: eclosiona un huevo antes de comprar otro 🥚', 'info');
+          return;
+        }
+        if (s.coins < e.price) {
+          SND.sfx.deny();
+          toast('No tienes suficientes monedas 💤', '');
+          return;
+        }
         const doBuy = () => {
           const r = SAVE.buyEgg(e.id);
           if (r.ok) {
-            toast('🥚 ' + e.name + ' incubando (' + e.mins + ' min) — vuelve luego para eclosionarlo', 'good');
+            toast(
+              '🥚 ' + e.name + ' incubando (' + e.mins + ' min) — vuelve luego para eclosionarlo',
+              'good',
+            );
             renderHome('eggs');
           } else {
             SND.sfx.deny();
@@ -4185,8 +6037,17 @@ window.UI = (function () {
           }
         };
         if (s.set.confirmBuy) {
-          confirmAction('Comprar ' + e.name,
-            'Precio: ' + e.price + ' 🪙 · Saldo: ' + s.coins + ' 🪙\nIncubará durante ' + e.mins + ' min.', doBuy);
+          confirmAction(
+            'Comprar ' + e.name,
+            'Precio: ' +
+              e.price +
+              ' 🪙 · Saldo: ' +
+              s.coins +
+              ' 🪙\nIncubará durante ' +
+              e.mins +
+              ' min.',
+            doBuy,
+          );
         } else doBuy();
       };
       grid.appendChild(card);
@@ -4194,67 +6055,122 @@ window.UI = (function () {
     tb.appendChild(grid);
     const note = document.createElement('div');
     note.className = 'panel-note';
-    note.textContent = 'Los huevos eclosionan en un ave o una estela que aún no tengas. Cuanto mejor sea el huevo, más tiempo incuba.';
+    note.textContent =
+      'Los huevos eclosionan en un ave o una estela que aún no tengas. Cuanto mejor sea el huevo, más tiempo incuba.';
     tb.appendChild(note);
   }
 
   function drawDecorTab(tb) {
     const s = SAVE.get();
-    const cats = [['bg', '🖼️ Fondo'], ['floor', '🧺 Suelo'], ['poster', '🪧 Póster'], ['rug', '🧵 Alfombra']];
-    cats.forEach(cat => {
+    const cats = [
+      ['bg', '🖼️ Fondo'],
+      ['floor', '🧺 Suelo'],
+      ['poster', '🪧 Póster'],
+      ['rug', '🧵 Alfombra'],
+    ];
+    cats.forEach((cat) => {
       const sec = document.createElement('div');
       sec.className = 'shop-sec';
       sec.textContent = cat[1];
       tb.appendChild(sec);
       const grid = document.createElement('div');
       grid.className = 'items';
-      DAT.decorsByCat(cat[0]).filter(d => !d.adminDisabled).forEach(d => {
-        const owned = SAVE.isDecorOwned(d.id);
-        const equipped = s.nest.decor[cat[0]] === d.id;
-        const card = document.createElement('div');
-        card.className = 'item';
-        card.innerHTML =
-          '<div class="i-art" style="background:linear-gradient(165deg,' + d.bg1 + ', ' + d.bg2 + ')">' +
-          '<span style="font-size:30px">' + (d.art || '⬜') + '</span></div>' +
-          '<div class="i-name">' + d.name + '</div>' +
-          '<button class="i-price" style="' + (owned ? '' : 'opacity:.85') + '">' +
-          (equipped ? '✔ En uso' : owned ? 'Equipar' : d.price === 0 ? 'Gratis' : d.price + ' 🪙') +
-          '</button>';
-        card.querySelector('.i-price').onclick = () => {
-          SND.sfx.click();
-          const doBuy = () => {
-            if (!owned) {
-              if (s.coins < d.price) { SND.sfx.deny(); toast('No tienes suficientes monedas 💤', ''); return; }
-              const r = SAVE.buyDecor(d.id);
-              if (!r.ok) { SND.sfx.deny(); toast(r.msg === 'no_money' ? 'No tienes suficientes monedas 💤' : r.msg, ''); return; }
-              toast('🎨 ¡Decoración comprada!', 'good');
-            }
-            SAVE.equipDecor(cat[0], d.id);
-            refreshHome();
-            renderHome('decor');
+      DAT.decorsByCat(cat[0])
+        .filter((d) => !d.adminDisabled)
+        .forEach((d) => {
+          const owned = SAVE.isDecorOwned(d.id);
+          const equipped = s.nest.decor[cat[0]] === d.id;
+          const card = document.createElement('div');
+          card.className = 'item';
+          card.innerHTML =
+            '<div class="i-art" style="background:linear-gradient(165deg,' +
+            d.bg1 +
+            ', ' +
+            d.bg2 +
+            ')">' +
+            '<span style="font-size:30px">' +
+            (d.art || '⬜') +
+            '</span></div>' +
+            '<div class="i-name">' +
+            d.name +
+            '</div>' +
+            '<button class="i-price" style="' +
+            (owned ? '' : 'opacity:.85') +
+            '">' +
+            (equipped
+              ? '✔ En uso'
+              : owned
+                ? 'Equipar'
+                : d.price === 0
+                  ? 'Gratis'
+                  : d.price + ' 🪙') +
+            '</button>';
+          card.querySelector('.i-price').onclick = () => {
+            SND.sfx.click();
+            const doBuy = () => {
+              if (!owned) {
+                if (s.coins < d.price) {
+                  SND.sfx.deny();
+                  toast('No tienes suficientes monedas 💤', '');
+                  return;
+                }
+                const r = SAVE.buyDecor(d.id);
+                if (!r.ok) {
+                  SND.sfx.deny();
+                  toast(r.msg === 'no_money' ? 'No tienes suficientes monedas 💤' : r.msg, '');
+                  return;
+                }
+                toast('🎨 ¡Decoración comprada!', 'good');
+              }
+              SAVE.equipDecor(cat[0], d.id);
+              refreshHome();
+              renderHome('decor');
+            };
+            if (!owned && d.price > 0 && s.set.confirmBuy) {
+              confirmAction(
+                'Comprar ' + d.name,
+                'Precio: ' + d.price + ' 🪙 · Saldo: ' + s.coins + ' 🪙\nSe equipará en el nido.',
+                doBuy,
+              );
+            } else doBuy();
           };
-          if (!owned && d.price > 0 && s.set.confirmBuy) {
-            confirmAction('Comprar ' + d.name,
-              'Precio: ' + d.price + ' 🪙 · Saldo: ' + s.coins + ' 🪙\nSe equipará en el nido.', doBuy);
-          } else doBuy();
-        };
-        grid.appendChild(card);
-      });
+          grid.appendChild(card);
+        });
       tb.appendChild(grid);
     });
   }
 
   return {
-    hideAllScreens, showLoading, showHome, refreshHome,
-    setHudVisible, showStartHint, setPaused, setResumeCountdown, refreshHudTools, updateEffectTimers,
-    showGameOver, showModeClear, toast, confirm, openGeneric, closeGeneric,
-    showModePick, closeModePick, isModePickOpen,
-    openMultiplayer, leaveMultiplayer: mpLeaveRoom, refreshMultiplayer: renderMultiplayer,
+    hideAllScreens,
+    showLoading,
+    showHome,
+    refreshHome,
+    setHudVisible,
+    showStartHint,
+    setPaused,
+    setResumeCountdown,
+    refreshHudTools,
+    updateEffectTimers,
+    showGameOver,
+    showModeClear,
+    toast,
+    confirm,
+    openGeneric,
+    closeGeneric,
+    showModePick,
+    closeModePick,
+    isModePickOpen,
+    openMultiplayer,
+    leaveMultiplayer: mpLeaveRoom,
+    refreshMultiplayer: renderMultiplayer,
     openGoalMode,
     accountChoice,
     popAch,
-    setRemoteState, getRemoteConfig, getRemoteBan, activeRemoteEvents, renderEvents,
-    current: () => currentGeneric
+    setRemoteState,
+    getRemoteConfig,
+    getRemoteBan,
+    activeRemoteEvents,
+    renderEvents,
+    current: () => currentGeneric,
   };
 })();
-
