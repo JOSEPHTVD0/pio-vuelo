@@ -233,6 +233,7 @@ window.SAVE = (function () {
         confirmBuy: false,
         goalPipes: 12,
         radar: radarDefaults(),
+        artStyle: 'classic', // 'classic' (vectorial) o 'pixel' (retro pixel-art HD)
       },
       tutorialDone: false,
       registrationPrompted: false, // ya se ofreció crear cuenta en el primer vuelo
@@ -474,6 +475,7 @@ window.SAVE = (function () {
         if (!Array.isArray(data.specialM.claimed)) data.specialM.claimed = [];
         if (!data.specialBase || typeof data.specialBase !== 'object') data.specialBase = {};
         if (!Array.isArray(data.eventsClaimed)) data.eventsClaimed = [];
+        if (data.set && !data.set.artStyle) data.set.artStyle = 'classic';
         // Panel de administración local: rol, auditoría, sanciones y eventos.
         if (!data.admin || typeof data.admin !== 'object')
           data.admin = { role: 'admin', log: [], sanctions: [], events: [] };

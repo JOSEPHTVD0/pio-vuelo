@@ -4,17 +4,18 @@ window.G = (function () {
 
   const canvas = document.getElementById('game');
   const ctx = canvas.getContext('2d');
-  let W = 0, H = 0;
+  let W = 0,
+    H = 0;
   let groundH = 0;
 
-  let state = 'load';           // load | menu | play | over
+  let state = 'load'; // load | menu | play | over
   let paused = false;
-  let resumeLeft = 0;       // cuenta atrás de 3 s al salir de pausa (0 = jugando)
+  let resumeLeft = 0; // cuenta atrás de 3 s al salir de pausa (0 = jugando)
   let t = 0;
   let lastTime = 0;
   let rafId = 0;
-  let halted = false;       // suspendido (pantalla apagada / app en segundo plano)
-  let autoPaused = false;   // el juego se pausó SOLO al apagar la pantalla
+  let halted = false; // suspendido (pantalla apagada / app en segundo plano)
+  let autoPaused = false; // el juego se pausó SOLO al apagar la pantalla
   let loopActive = false;
 
   let bird = null;
@@ -31,22 +32,58 @@ window.G = (function () {
   let spawnMegaDist = 0;
   let spawnChDist = 0;
   let nextMile = 1; // próximo hito de distancia (cada 100 m)
-  let oasisLast = 0;   // metros contados por la herramienta Oasis (cada 10 m)
+  let oasisLast = 0; // metros contados por la herramienta Oasis (cada 10 m)
   let totalDist = 0;
   let powers = [];
-  let eff = { magnet: 0, slow: 0, x2: 0, xc: 0, gem: 0, clock: 0, turbo: 0, combo: 0, shield: 0, ghost: 0, frenzy: 0, bomb: 0, aura: 0, twin: 0, ferro: 0, rescueNext: 0 }; // hasta qué instante (t) dura cada efecto
-  let effDur = {};      // duración total de cada efecto (para la barra de tiempo del HUD)
-  let invulnT = 0;      // fin de invulnerabilidad breve tras romper el escudo
-  let runShields = 0;   // escudos recogidos en ESTA partida (acumulativos, no persisten)
+  let eff = {
+    magnet: 0,
+    slow: 0,
+    x2: 0,
+    xc: 0,
+    gem: 0,
+    clock: 0,
+    turbo: 0,
+    combo: 0,
+    shield: 0,
+    ghost: 0,
+    frenzy: 0,
+    bomb: 0,
+    aura: 0,
+    twin: 0,
+    ferro: 0,
+    rescueNext: 0,
+  }; // hasta qué instante (t) dura cada efecto
+  let effDur = {}; // duración total de cada efecto (para la barra de tiempo del HUD)
+  let invulnT = 0; // fin de invulnerabilidad breve tras romper el escudo
+  let runShields = 0; // escudos recogidos en ESTA partida (acumulativos, no persisten)
   let usedStockShield = false; // ya se gastó el máximo de 1 escudo guardado en esta partida
-  let clockFreeze = -1;    // dificultad congelada por el Reloj Estelar (puntuación congelada)
-  let rt = { slow: false, magnet: false, coins: false, boost: false, luck: false, hype: false, oasis: false, doble: false, para: false, zoom: false, mirilla: false, amuleto: false, rescate: false, ticket: false, radar: false, bala: false, flot: false, legend: false }; // herramientas de la bolsa activas esta partida
-  let runSpawnWorth = 0;   // valor ponderado de las monedas que han salido esta partida (ticket)
-  let runColWorth = 0;     // valor ponderado de las monedas recogidas esta partida (ticket)
+  let clockFreeze = -1; // dificultad congelada por el Reloj Estelar (puntuación congelada)
+  let rt = {
+    slow: false,
+    magnet: false,
+    coins: false,
+    boost: false,
+    luck: false,
+    hype: false,
+    oasis: false,
+    doble: false,
+    para: false,
+    zoom: false,
+    mirilla: false,
+    amuleto: false,
+    rescate: false,
+    ticket: false,
+    radar: false,
+    bala: false,
+    flot: false,
+    legend: false,
+  }; // herramientas de la bolsa activas esta partida
+  let runSpawnWorth = 0; // valor ponderado de las monedas que han salido esta partida (ticket)
+  let runColWorth = 0; // valor ponderado de las monedas recogidas esta partida (ticket)
   let worldSpeed = 0;
-  let challengeMap = null;   // escenario fijo del desafío diario
-  let lastCy = null;         // último hueco generado (para acotar el salto entre tuberías)
-  let lastPipeX = -1;        // posición x del último tubo generado
+  let challengeMap = null; // escenario fijo del desafío diario
+  let lastCy = null; // último hueco generado (para acotar el salto entre tuberías)
+  let lastPipeX = -1; // posición x del último tubo generado
   let combo = 0;
   let readyTap = false;
   let airborne = false;
@@ -54,24 +91,33 @@ window.G = (function () {
   // Modos retirados del juego: se conservan en el código para no romper guardados antiguos,
   // pero ningún acceso puede volver a iniciarlos.
   const BLOCKED_MODES = new Set(['goal', 'record', 'duel', 'pvp']);
-  function blockedMode(m) { return BLOCKED_MODES.has(m); }
+  function blockedMode(m) {
+    return BLOCKED_MODES.has(m);
+  }
 
   let diff = null;
-  let mapCfgCur = { speedMul: 1, gravMul: 1, gapMul: 1, spawnMul: 1, coinMul: 1, wind: false }; // mecánicas del mapa activo
+  let mapCfgCur = {
+    speedMul: 1,
+    gravMul: 1,
+    gapMul: 1,
+    spawnMul: 1,
+    coinMul: 1,
+    wind: false,
+  }; // mecánicas del mapa activo
   let lvl = 1;
-  let mode = 'free';       // free | goal | challenge | duel | zen | boss | wind | record | replay | pvp
+  let mode = 'free'; // free | goal | challenge | duel | zen | boss | wind | record | replay | pvp
   let clearedFlag = false; // evita disparar la superación de un modo 2 veces
-  let goalTarget = 0;      // meta de tubos del modo 'Con metas' (0 = sin meta)
-  let radarTick = 0;       // acumulador para refrescar el mapa táctico a ~8 fps
-  let runMap = 'day';      // escenario con el que se empezó la carrera (para los récords)
+  let goalTarget = 0; // meta de tubos del modo 'Con metas' (0 = sin meta)
+  let radarTick = 0; // acumulador para refrescar el mapa táctico a ~8 fps
+  let runMap = 'day'; // escenario con el que se empezó la carrera (para los récords)
 
   // Multijugador online (sala privada 1v1)
-  let pvp = null;          // { code, side, cfg, rival, done, stopWatch, lastReport, room, result }
-  let pvpGoal = 0;         // tubos necesarios para completar la carrera
-  let pvpTimeLimit = 0;    // segundos de límite (0 = sin límite)
-  let pvpKills = 0;        // enemigos eliminados en Rompe récords / sala
-  let pvpSelfDeath = false;// mi ave ya cayó y estoy en modo espectador
-  let pvpDeathAt = 0;      // segundo exacto de mi caída (supervivencia)
+  let pvp = null; // { code, side, cfg, rival, done, stopWatch, lastReport, room, result }
+  let pvpGoal = 0; // tubos necesarios para completar la carrera
+  let pvpTimeLimit = 0; // segundos de límite (0 = sin límite)
+  let pvpKills = 0; // enemigos eliminados en Rompe récords / sala
+  let pvpSelfDeath = false; // mi ave ya cayó y estoy en modo espectador
+  let pvpDeathAt = 0; // segundo exacto de mi caída (supervivencia)
   let pvpRivalSeenDead = false;
   // Rompe récords: proyectiles reales que eliminan enemigos
   let shots = [];
@@ -84,60 +130,71 @@ window.G = (function () {
   // RNG determinado por semilla (partida idéntica para todos: Semilla diaria + Replay fiel)
   let rng = Math.random;
   let curSeed = 0;
-  let replayTaps = [];       // tiempos (ms) de cada aleteo de la partida actual (modo free)
-  let replayMode = false;    // reproduciendo un Replay
+  let replayTaps = []; // tiempos (ms) de cada aleteo de la partida actual (modo free)
+  let replayMode = false; // reproduciendo un Replay
   let replayIdx = 0;
-  let replayRec = null;      // MediaRecorder del export de video
-  let hitHappened = false;   // ¿hubo contacto en esta partida? (logro "sin tocar")
-  let rival = null;          // IA del Duelo de Aves
+  let replayRec = null; // MediaRecorder del export de video
+  let hitHappened = false; // ¿hubo contacto en esta partida? (logro "sin tocar")
+  let rival = null; // IA del Duelo de Aves
   let wind = { on: false, t0: 0, dur: 0, dir: 0 };
   let windZoneLast = 0;
-  let windArrows = false;    // flechas grandes de viento (modo Viento)
-  let giantsMade = 0;        // tuberías generadas (cada 6 -> gigante)
+  let windArrows = false; // flechas grandes de viento (modo Viento)
+  let giantsMade = 0; // tuberías generadas (cada 6 -> gigante)
   let nextWindPts = 150;
-  let birds = [];            // BIRDS: el ave de la partida (siempre una)
-  let bossGroup = null;      // jefe activo (tubería gigante con vida)
-  let bossNext = false;      // el siguiente tubo a generar es la fase de jefe
-  let bossPendAt = 20;       // cada cuántos tubos aparece el jefe (20)
-  let zenLast = 0;           // metros ya contados como puntos en Zen
+  let birds = []; // BIRDS: el ave de la partida (siempre una)
+  let bossGroup = null; // jefe activo (tubería gigante con vida)
+  let bossNext = false; // el siguiente tubo a generar es la fase de jefe
+  let bossPendAt = 20; // cada cuántos tubos aparece el jefe (20)
+  let zenLast = 0; // metros ya contados como puntos en Zen
 
   const PHYS = { gravity: 1500, flapVel: -460, maxFall: 820 };
   const SKIN_DEF_STATS = { spd: 1, flap: 1, grav: 1, gap: 1 };
   let skinStats = SKIN_DEF_STATS; // multiplicadores de vuelo del ave equipada (data.js SKIN_STATS)
   const ip = { width: 78 };
-  const MIN_PIPE_PAD = 30;      // separación horizontal mínima entre cuerpos de tubos
-  const SPAWN_PAD = 26;         // margen extra para validar posiciones de objetos
+  const MIN_PIPE_PAD = 30; // separación horizontal mínima entre cuerpos de tubos
+  const SPAWN_PAD = 26; // margen extra para validar posiciones de objetos
   const LEVEL_STEP = 8;
-  const DUEL_PIPES = 12;         // Tubos que hay que pasar en el Duelo de Aves
+  const DUEL_PIPES = 12; // Tubos que hay que pasar en el Duelo de Aves
   const TUBO_MAX_LEVEL = 50; // Las tuberías fijan su dificultad al alcanzar el nivel 50
 
   function mulberry32(a) {
     return function () {
-      a |= 0; a = a + 0x6D2B79F5 | 0;
-      let t = Math.imul(a ^ a >>> 15, 1 | a);
-      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+      a |= 0;
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
   }
   function hashSeed(str) {
     let h = 1779033703;
-    for (let i = 0; i < str.length; i++) { h = Math.imul(h ^ str.charCodeAt(i), 3432918353); h = h << 13 | h >>> 19; }
+    for (let i = 0; i < str.length; i++) {
+      h = Math.imul(h ^ str.charCodeAt(i), 3432918353);
+      h = (h << 13) | (h >>> 19);
+    }
     return h >>> 0;
   }
   function dayKey() {
     const n = new Date();
-    const p = v => (v < 10 ? '0' : '') + v;
+    const p = (v) => (v < 10 ? '0' : '') + v;
     return n.getFullYear() + '-' + p(n.getMonth() + 1) + '-' + p(n.getDate());
   }
-  function daySeed() { return hashSeed(dayKey()); }
+  function daySeed() {
+    return hashSeed(dayKey());
+  }
   const POWERS = [
-    { type: 'x2',    color: '#ffe066', icon: '✨' },
-    { type: 'xc',    color: '#b2ff59', icon: '💰' },
+    { type: 'x2', color: '#ffe066', icon: '✨' },
+    { type: 'xc', color: '#b2ff59', icon: '💰' },
     { type: 'magnet', color: '#ff7043', icon: '🧲' },
-    { type: 'slow',   color: '#ffd54f', icon: '⏳' },
-    { type: 'gem',    color: '#e1bee7', icon: '💎' },
+    { type: 'slow', color: '#ffd54f', icon: '⏳' },
+    { type: 'gem', color: '#e1bee7', icon: '💎' },
     { type: 'shield', color: '#29b6f6', icon: '🛡️' },
-    { type: 'ghost',  color: '#b388ff', icon: '👻' }
+    { type: 'ghost', color: '#b388ff', icon: '👻' },
+    // Nuevos: reutilizan el mismo sistema de efectos que ya usan las
+    // herramientas manuales (combo/aura), ahora también se pueden recoger
+    // al azar durante el vuelo.
+    { type: 'combo', color: '#ff9100', icon: '🔥' },
+    { type: 'aura', color: '#b388ff', icon: '🕉️' },
   ];
 
   // Puntuación "equivalente" que marca la dificultad (congelada por el Reloj Estelar).
@@ -146,12 +203,14 @@ window.G = (function () {
     return score;
   }
 
-  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function clamp(v, a, b) {
+    return Math.max(a, Math.min(b, v));
+  }
 
   function dprCap() {
     // Calidad de render adaptada al dispositivo y al ajuste de gráficos:
     // menos píxeles = menos batería y menos cierres en móviles modestos.
-    const gfx = (window.SAVE && SAVE.get && SAVE.get().set) ? SAVE.get().set.gfx : 'high';
+    const gfx = window.SAVE && SAVE.get && SAVE.get().set ? SAVE.get().set.gfx : 'high';
     let cap = gfx === 'low' ? 1 : gfx === 'medium' ? 1.5 : 2;
     const mem = navigator.deviceMemory || 4;
     const cores = navigator.hardwareConcurrency || 4;
@@ -164,8 +223,15 @@ window.G = (function () {
     const dpr = Math.min(window.devicePixelRatio || 1, dprCap());
     const nw = Math.max(320, window.innerWidth);
     const nh = Math.max(320, window.innerHeight);
-    if (nw === W && nh === H && canvas.width === Math.floor(nw * dpr) && canvas.height === Math.floor(nh * dpr)) return;
-    W = nw; H = nh;
+    if (
+      nw === W &&
+      nh === H &&
+      canvas.width === Math.floor(nw * dpr) &&
+      canvas.height === Math.floor(nh * dpr)
+    )
+      return;
+    W = nw;
+    H = nh;
     canvas.width = Math.floor(W * dpr);
     canvas.height = Math.floor(H * dpr);
     canvas.style.width = W + 'px';
@@ -173,19 +239,20 @@ window.G = (function () {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     groundH = Math.max(64, H * 0.11);
     ip.width = clamp(Math.round(W * 0.085), 62, 84);
-    clampPipesToScreen();   // al girar/redimensionar los huecos existentes siguen siendo válidos
+    clampPipesToScreen(); // al girar/redimensionar los huecos existentes siguen siendo válidos
     BG.resize(W, H);
   }
 
   // Calidad automática: si los FPS bajan, se recorta el presupuesto de partículas.
-  let fpsEma = 60, qualityTick = 0;
+  let fpsEma = 60,
+    qualityTick = 0;
   function autoQuality(rawDt) {
     if (!(rawDt > 0)) return;
     fpsEma = fpsEma * 0.94 + (1 / rawDt) * 0.06;
     qualityTick += rawDt;
     if (qualityTick < 2 || !window.FX || !FX.setBudget) return;
     qualityTick = 0;
-    const gfx = (window.SAVE && SAVE.get && SAVE.get().set) ? SAVE.get().set.gfx : 'high';
+    const gfx = window.SAVE && SAVE.get && SAVE.get().set ? SAVE.get().set.gfx : 'high';
     const base = gfx === 'high' ? 420 : gfx === 'medium' ? 280 : 160;
     const b = fpsEma < 40 ? Math.round(base * 0.55) : fpsEma < 52 ? Math.round(base * 0.78) : base;
     FX.setBudget(b);
@@ -198,7 +265,7 @@ window.G = (function () {
     const playTop = 70;
     const playBot = H - groundH - 8;
     const free = Math.max(90, playBot - playTop);
-    pipes.forEach(p => {
+    pipes.forEach((p) => {
       p.w = clamp(p.w, 46, Math.max(46, W * 0.5));
       p.gapHalf = clamp(p.gapHalf, 40, Math.max(40, free / 2 - 30));
       let minCy = playTop + p.gapHalf;
@@ -218,7 +285,7 @@ window.G = (function () {
     });
   }
 
-function difficultyFor(sc, diffc) {
+  function difficultyFor(sc, diffc) {
     const d = diffc || diff || DAT.getDiff(SAVE.get().set.diff);
     // Suavizado: crece más lento, tope más bajo y conserva margen jugable.
     // Las tuberías alcanzan su nivel de dificultad máximo en el nivel 50 y ahí se quedan.
@@ -231,12 +298,14 @@ function difficultyFor(sc, diffc) {
     return {
       speed: Math.min(speed, 340 * d.speedMul * (mcfg.speedMul || 1)),
       gap: gap,
-      spawnEvery: Math.max(195, ip.width * 4.25) * d.spawnMul * (mcfg.spawnMul || 1) - Math.min(scTubo * 0.85, 88),
+      spawnEvery:
+        Math.max(195, ip.width * 4.25) * d.spawnMul * (mcfg.spawnMul || 1) -
+        Math.min(scTubo * 0.85, 88),
       enemyEvery: Math.max(1150, 1980 - sc * 28) * d.spawnMul * (mcfg.spawnMul || 1),
       powerEvery: Math.max(1400, 3000 - sc * 15),
       megaEvery: Math.max(300, 430 - sc * 3),
       chainEvery: Math.max(900, 2200 - sc * 9),
-      level: Math.min(Math.floor(sc / LEVEL_STEP) + 1, TUBO_MAX_LEVEL)
+      level: Math.min(Math.floor(sc / LEVEL_STEP) + 1, TUBO_MAX_LEVEL),
     };
   }
 
@@ -249,65 +318,164 @@ function difficultyFor(sc, diffc) {
     if (!SAVE.get()) SAVE.load();
     clearResumeCountdown();
     bird = {
-      x: W * 0.28, y: H * 0.42, y0: H * 0.42,
-      vy: 0, r: clamp(Math.min(W, H) * 0.05, 18, 25),
-      rot: 0, squish: 1, wingPhase: 0, dead: false, pipes: 0
+      x: W * 0.28,
+      y: H * 0.42,
+      y0: H * 0.42,
+      vy: 0,
+      r: clamp(Math.min(W, H) * 0.05, 18, 25),
+      rot: 0,
+      squish: 1,
+      wingPhase: 0,
+      dead: false,
+      pipes: 0,
     };
     birds = [bird];
-    pipes = []; coins = []; enemies = []; powers = [];
-    score = 0; pipesDone = 0; coinCount = 0;
-    pvpKills = 0; pvpSelfDeath = false; pvpDeathAt = 0; pvpRivalSeenDead = false;
-    shots = []; shotCooldown = 0; runKills = 0;
-    const rec = (mode === 'record' && SAVE.killRecord) ? SAVE.killRecord() : { best: 0, name: '' };
-    recordPrev = rec.best || 0; recordNew = recordPrev; recordName = rec.name || '';
-    runSpawnWorth = 0; runColWorth = 0;
-    runSeconds = 0; spawnDist = 0; spawnEDist = 0; spawnPwDist = 0;
-    spawnMegaDist = 0; spawnChDist = 0; nextMile = 1;
-    totalDist = 0; combo = 0; lvl = 1; oasisLast = 0;
-    eff.magnet = 0; eff.slow = 0; eff.x2 = 0; eff.xc = 0; eff.gem = 0; eff.clock = 0; eff.turbo = 0; eff.combo = 0;
-    eff.shield = 0; eff.ghost = 0; eff.frenzy = 0; eff.bomb = 0; eff.aura = 0; eff.twin = 0; eff.ferro = 0; eff.rescueNext = 0; invulnT = 0;
-    effDur = {};   // los cronómetros del HUD arrancan limpios en cada vuelo
+    pipes = [];
+    coins = [];
+    enemies = [];
+    powers = [];
+    score = 0;
+    pipesDone = 0;
+    coinCount = 0;
+    pvpKills = 0;
+    pvpSelfDeath = false;
+    pvpDeathAt = 0;
+    pvpRivalSeenDead = false;
+    shots = [];
+    shotCooldown = 0;
+    runKills = 0;
+    const rec = mode === 'record' && SAVE.killRecord ? SAVE.killRecord() : { best: 0, name: '' };
+    recordPrev = rec.best || 0;
+    recordNew = recordPrev;
+    recordName = rec.name || '';
+    runSpawnWorth = 0;
+    runColWorth = 0;
+    runSeconds = 0;
+    spawnDist = 0;
+    spawnEDist = 0;
+    spawnPwDist = 0;
+    spawnMegaDist = 0;
+    spawnChDist = 0;
+    nextMile = 1;
+    totalDist = 0;
+    combo = 0;
+    lvl = 1;
+    oasisLast = 0;
+    eff.magnet = 0;
+    eff.slow = 0;
+    eff.x2 = 0;
+    eff.xc = 0;
+    eff.gem = 0;
+    eff.clock = 0;
+    eff.turbo = 0;
+    eff.combo = 0;
+    eff.shield = 0;
+    eff.ghost = 0;
+    eff.frenzy = 0;
+    eff.bomb = 0;
+    eff.aura = 0;
+    eff.twin = 0;
+    eff.ferro = 0;
+    eff.rescueNext = 0;
+    invulnT = 0;
+    effDur = {}; // los cronómetros del HUD arrancan limpios en cada vuelo
     // Los escudos recogidos en vuelo son de esta partida. Los comprados se
     // guardan en SAVE.shields, pero solo se puede gastar uno por partida.
     runShields = 0;
     usedStockShield = false;
     clockFreeze = -1;
-    rt.slow = false; rt.magnet = false; rt.coins = false; rt.boost = false; rt.luck = false; rt.score = false; rt.sprint = false; rt.hype = false; rt.oasis = false; rt.doble = false; rt.titan = false; rt.fenix = false; rt.para = false; rt.zoom = false; rt.mirilla = false; rt.amuleto = false; rt.rescate = false; rt.ticket = false; rt.radar = false; rt.bala = false; rt.flot = false; rt.legend = false;
+    rt.slow = false;
+    rt.magnet = false;
+    rt.coins = false;
+    rt.boost = false;
+    rt.luck = false;
+    rt.score = false;
+    rt.sprint = false;
+    rt.hype = false;
+    rt.oasis = false;
+    rt.doble = false;
+    rt.titan = false;
+    rt.fenix = false;
+    rt.para = false;
+    rt.zoom = false;
+    rt.mirilla = false;
+    rt.amuleto = false;
+    rt.rescate = false;
+    rt.ticket = false;
+    rt.radar = false;
+    rt.bala = false;
+    rt.flot = false;
+    rt.legend = false;
     oasisLast = 0;
     clearedFlag = false;
-    readyTap = true; airborne = false; pendingAutoTools = false;
-    replayTaps = []; replayIdx = 0; hitHappened = false;
-    lastCy = null; lastPipeX = -1;
-    wind.on = false; windZoneLast = 0; giantsMade = 0; nextWindPts = 150;
+    readyTap = true;
+    airborne = false;
+    pendingAutoTools = false;
+    replayTaps = [];
+    replayIdx = 0;
+    hitHappened = false;
+    lastCy = null;
+    lastPipeX = -1;
+    wind.on = false;
+    windZoneLast = 0;
+    giantsMade = 0;
+    nextWindPts = 150;
     windArrows = mode === 'wind';
-    bossGroup = null; bossNext = false; bossPendAt = 20; zenLast = 0;
+    bossGroup = null;
+    bossNext = false;
+    bossPendAt = 20;
+    zenLast = 0;
     goalTarget = mode === 'goal' ? SAVE.getGoalPipes() : 0;
     radarTick = 0;
     if (window.RADAR) RADAR.resetTrail();
-    if (mode === 'pvp' && pvp) { curSeed = pvp.cfg.seed; rng = mulberry32(curSeed); }
-    else if (mode === 'challenge') { curSeed = daySeed(); rng = mulberry32(curSeed); }
-    else if (mode === 'replay') {
+    if (mode === 'pvp' && pvp) {
+      curSeed = pvp.cfg.seed;
+      rng = mulberry32(curSeed);
+    } else if (mode === 'challenge') {
+      curSeed = daySeed();
+      rng = mulberry32(curSeed);
+    } else if (mode === 'replay') {
       const rp = SAVE.getReplay();
       replayMode = !!rp;
-      if (rp) { curSeed = rp.seed || 0; rng = mulberry32(curSeed); replayTaps = Array.isArray(rp.taps) ? rp.taps : []; replayIdx = 0; }
-      else { curSeed = 0; rng = Math.random; }
+      if (rp) {
+        curSeed = rp.seed || 0;
+        rng = mulberry32(curSeed);
+        replayTaps = Array.isArray(rp.taps) ? rp.taps : [];
+        replayIdx = 0;
+      } else {
+        curSeed = 0;
+        rng = Math.random;
+      }
     } else {
       curSeed = ((Date.now() ^ SAVE.get().stats.flights) % 0x7fffffff) ^ 0x9e3779b9;
       rng = mulberry32(curSeed);
     }
     const rp = SAVE.getReplay();
-    rival = mode === 'duel'
-      ? { prog: 0, strength: clamp(0.6 + SAVE.get().level * 0.02, 0.55, 1.3) }
-      : null;
-    const mapId = mode === 'pvp' && pvp ? pvp.cfg.map : (mode === 'challenge' ? challengeMap : (mode === 'replay' && replayMode && rp ? rp.map : SAVE.get().map));
+    rival =
+      mode === 'duel'
+        ? { prog: 0, strength: clamp(0.6 + SAVE.get().level * 0.02, 0.55, 1.3) }
+        : null;
+    const mapId =
+      mode === 'pvp' && pvp
+        ? pvp.cfg.map
+        : mode === 'challenge'
+          ? challengeMap
+          : mode === 'replay' && replayMode && rp
+            ? rp.map
+            : SAVE.get().map;
     runMap = mapId;
     mapCfgCur = DAT.mapCfg(mapId); // cada mapa altera velocidad, gravedad, huecos, monedas y viento
-    diff = DAT.getDiff(mode === 'pvp' && pvp ? pvp.cfg.diff : (mode === 'challenge' ? 'normal' : SAVE.get().set.diff));
+    diff = DAT.getDiff(
+      mode === 'pvp' && pvp ? pvp.cfg.diff : mode === 'challenge' ? 'normal' : SAVE.get().set.diff,
+    );
     ENTS.setHC(!!SAVE.get().set.hc);
+    if (ENTS.setArtStyle) ENTS.setArtStyle(SAVE.get().set.artStyle || 'classic');
     skinStats = DAT.skinStats(SAVE.get().skin);
     worldSpeed = 0;
-    FX.clear(); FX.shake(0);
-    BG.init(mapId); BG.reset();
+    FX.clear();
+    FX.shake(0);
+    BG.init(mapId);
+    BG.reset();
     if (SND.setMapTheme) SND.setMapTheme(mapId); // música propia del escenario
     if (mode !== 'zen') preSpawnPipes(); // Zen: sin tubos, solo vuelo libre
   }
@@ -329,7 +497,10 @@ function difficultyFor(sc, diffc) {
       let hit = null;
       for (let i = 0; i < pipes.length; i++) {
         const p = pipes[i];
-        if (nx < p.x + p.w + gap && nx + w > p.x - gap) { hit = p; break; }
+        if (nx < p.x + p.w + gap && nx + w > p.x - gap) {
+          hit = p;
+          break;
+        }
       }
       if (!hit) break;
       nx = hit.x + hit.w + gap;
@@ -343,7 +514,11 @@ function difficultyFor(sc, diffc) {
     const w = big ? ip.width * 1.7 : ip.width;
     x = safePipeX(x, w, MIN_PIPE_PAD); // raíz: nunca dos tubos encima
     // Fase de jefe: el siguiente tubo se sustituye por la tubería gigante con vida
-    if (mode === 'boss' && bossNext && !bossGroup) { bossNext = false; mkBoss(x, D); return; }
+    if (mode === 'boss' && bossNext && !bossGroup) {
+      bossNext = false;
+      mkBoss(x, D);
+      return;
+    }
     // El hueco mínimo siempre deja espacio real para el pajarito
     const minGap = bird.r * 2 + 36;
     const gap = Math.max(minGap, D.gap * (big ? 0.8 : 1) * skinStats.gap);
@@ -352,15 +527,24 @@ function difficultyFor(sc, diffc) {
     const maxCy = H - groundH - gapHalf - margin;
     // Salto vertical acotado por la distancia horizontal real hasta el tubo anterior:
     // nunca más de ~55% de esa distancia para que siempre haya sitio para cruzar
-    const dxPrev = (lastPipeX >= 0) ? Math.max(40, x - lastPipeX) : D.spawnEvery;
-    const maxStep = clamp(dxPrev * 0.55, 56, H * 0.30);
-    const lo = Math.min(minCy, maxCy), hi = Math.max(minCy, maxCy);
-    const low = (lastCy === null) ? lo : Math.max(lo, lastCy - maxStep);
-    const high = (lastCy === null) ? hi : Math.min(hi, lastCy + maxStep);
-    const cy = (low < high) ? low + rng() * (high - low) : clamp((H - groundH) / 2, lo, hi);
+    const dxPrev = lastPipeX >= 0 ? Math.max(40, x - lastPipeX) : D.spawnEvery;
+    const maxStep = clamp(dxPrev * 0.55, 56, H * 0.3);
+    const lo = Math.min(minCy, maxCy),
+      hi = Math.max(minCy, maxCy);
+    const low = lastCy === null ? lo : Math.max(lo, lastCy - maxStep);
+    const high = lastCy === null ? hi : Math.min(hi, lastCy + maxStep);
+    const cy = low < high ? low + rng() * (high - low) : clamp((H - groundH) / 2, lo, hi);
     // Movimiento suave y acotado: nunca roba espacio de reacción al hueco.
     const mvAmpMax = Math.max(18, Math.min(gap * 0.28, 48));
-    const mv = !big && rng() < 0.18 ? { ph: rng() * Math.PI * 2, amp: Math.min(mvAmpMax, 48), spd: 0.75 + rng() * 0.9, base: cy } : null;
+    const mv =
+      !big && rng() < 0.18
+        ? {
+            ph: rng() * Math.PI * 2,
+            amp: Math.min(mvAmpMax, 48),
+            spd: 0.75 + rng() * 0.9,
+            base: cy,
+          }
+        : null;
     pipes.push({ x: x, w: w, gap: cy, gapHalf, passed: false, big, mv });
     giantsMade++;
     lastCy = cy;
@@ -373,7 +557,15 @@ function difficultyFor(sc, diffc) {
       const cy2 = clamp(cy + off, lo, hi);
       const w2 = ip.width;
       const x2 = safePipeX(x + w + sep, w2, MIN_PIPE_PAD);
-      pipes.push({ x: x2, w: w2, gap: cy2, gapHalf, passed: false, big: false, mv: null });
+      pipes.push({
+        x: x2,
+        w: w2,
+        gap: cy2,
+        gapHalf,
+        passed: false,
+        big: false,
+        mv: null,
+      });
       lastCy = cy2; // el siguiente hueco parte del segundo
       lastPipeX = x2;
     }
@@ -405,7 +597,8 @@ function difficultyFor(sc, diffc) {
     const margin = 80;
     const minCy = margin + gapHalf;
     const maxCy = H - groundH - gapHalf - margin;
-    const lo = Math.min(minCy, maxCy), hi = Math.max(minCy, maxCy);
+    const lo = Math.min(minCy, maxCy),
+      hi = Math.max(minCy, maxCy);
     const segW = ip.width * 1.25;
     for (let seg = 0; seg < 3; seg++) {
       const gx = safePipeX(x + seg * (ip.width + 150), segW, MIN_PIPE_PAD);
@@ -413,11 +606,18 @@ function difficultyFor(sc, diffc) {
       pipes.push({
         x: gx,
         w: segW,
-        gap: cy, gapHalf,
+        gap: cy,
+        gapHalf,
         passed: false,
         big: true,
-        boss: true, seg,
-        mv: { ph: rng() * Math.PI * 2, amp: Math.min(gap * 0.62, 78), spd: 1.7 + rng() * 0.9, base: cy }
+        boss: true,
+        seg,
+        mv: {
+          ph: rng() * Math.PI * 2,
+          amp: Math.min(gap * 0.62, 78),
+          spd: 1.7 + rng() * 0.9,
+          base: cy,
+        },
       });
       lastCy = cy;
       lastPipeX = gx;
@@ -449,15 +649,24 @@ function difficultyFor(sc, diffc) {
 
   function overlapsEntity(x, y, r) {
     for (let i = 0; i < enemies.length; i++) {
-      const e = enemies[i], dx = x - e.x, dy = y - e.y, rr = e.r + r + 8;
+      const e = enemies[i],
+        dx = x - e.x,
+        dy = y - e.y,
+        rr = e.r + r + 8;
       if (dx * dx + dy * dy < rr * rr) return true;
     }
     for (let i = 0; i < coins.length; i++) {
-      const c = coins[i], dx = x - c.x, dy = y - c.y, rr = c.r + r * 0.9;
+      const c = coins[i],
+        dx = x - c.x,
+        dy = y - c.y,
+        rr = c.r + r * 0.9;
       if (dx * dx + dy * dy < rr * rr) return true;
     }
     for (let i = 0; i < powers.length; i++) {
-      const p = powers[i], dx = x - p.x, dy = y - p.y, rr = p.r + r + 8;
+      const p = powers[i],
+        dx = x - p.x,
+        dy = y - p.y,
+        rr = p.r + r + 8;
       if (dx * dx + dy * dy < rr * rr) return true;
     }
     return false;
@@ -476,7 +685,7 @@ function difficultyFor(sc, diffc) {
   // Reubica (o retira) monedas/power-ups que un tubo nuevo haya dejado dentro
   // de su cuerpo. Se ejecuta al crear cada tubo, no cada frame.
   function revalidateCollectibles() {
-    [coins, powers].forEach(list => {
+    [coins, powers].forEach((list) => {
       for (let i = list.length - 1; i >= 0; i--) {
         const o = list[i];
         if (!pipeBlockedAt(o.x, o.y, o.r + 2)) continue;
@@ -486,7 +695,9 @@ function difficultyFor(sc, diffc) {
           for (let k = 0; k < 12; k++) {
             const y = band.a + rng() * (band.b - band.a);
             if (!pipeBlockedAt(o.x, y, o.r + 2) && y - o.r >= 0 && y + o.r <= H - groundH) {
-              o.y = y; moved = true; break;
+              o.y = y;
+              moved = true;
+              break;
             }
           }
         }
@@ -500,7 +711,9 @@ function difficultyFor(sc, diffc) {
     const top = r + 14;
     const bottom = H - groundH - r - 14;
     if (bottom <= top) return null;
-    let a = top, b = bottom, inPipe = false;
+    let a = top,
+      b = bottom,
+      inPipe = false;
     for (let i = 0; i < pipes.length; i++) {
       const p = pipes[i];
       if (x + span + r < p.x || x - r > p.x + p.w) continue;
@@ -530,7 +743,10 @@ function difficultyFor(sc, diffc) {
       if (band) {
         for (let i = 0; i < 10; i++) {
           const yy = band.a + rng() * (band.b - band.a);
-          if (isSpotFree(x, yy, r)) { y = yy; break; }
+          if (isSpotFree(x, yy, r)) {
+            y = yy;
+            break;
+          }
         }
       }
     }
@@ -541,8 +757,8 @@ function difficultyFor(sc, diffc) {
 
   // Compatibilidad: elige una Y válida para x/span (nunca dentro de un tubo).
   function spawnCorridorY(r, x, span) {
-    const px = (typeof x === 'number') ? x : W + 50;
-    const sp = (typeof span === 'number') ? span : r * 2;
+    const px = typeof x === 'number' ? x : W + 50;
+    const sp = typeof span === 'number' ? span : r * 2;
     return freeY(px, sp, r);
   }
 
@@ -553,18 +769,23 @@ function difficultyFor(sc, diffc) {
     const tier = lv <= 4 ? 1 : lv <= 9 ? 2 : 3;
     const roll = rng();
     const type = roll < 0.45 ? 'bat' : 'imp';
-    const r = type === 'bat' ? 15 : (tier === 3 ? 18 : tier === 2 ? 16 : 14);
+    const r = type === 'bat' ? 15 : tier === 3 ? 18 : tier === 2 ? 16 : 14;
     // Se crea fuera de pantalla: debe caber en el hueco del tubo que esté allí.
     const baseY = spawnCorridorY(r, W + 60, r * 2);
     if (baseY === null) return false;
     const sp = (40 + score * 1.5) * (0.65 + tier * 0.3);
     enemies.push({
-      x: W + 60, baseY: baseY, y: baseY, r: r, tier: tier, type: type,
+      x: W + 60,
+      baseY: baseY,
+      y: baseY,
+      r: r,
+      tier: tier,
+      type: type,
       speed: Math.min(sp * (type === 'bat' ? 1.55 : 1), 115 + tier * 22),
       wf: tier === 3 ? 2.4 : tier === 2 ? 1.9 : 1.5,
       ph: rng() * Math.PI * 2,
       amp: Math.min(42 + lv * 3.5, 120),
-      passed: false
+      passed: false,
     });
     return true;
   }
@@ -584,12 +805,21 @@ function difficultyFor(sc, diffc) {
       let ok = true;
       for (let i = 0; i < 5; i++) {
         const y = mid + dir * Math.sin((i / 4) * Math.PI) * amp;
-        if (!isSpotFree(x0 + i * 26, y, r)) { ok = false; break; }
+        if (!isSpotFree(x0 + i * 26, y, r)) {
+          ok = false;
+          break;
+        }
         pts.push(y);
       }
       if (!ok) continue;
       for (let i = 0; i < 5; i++) {
-        coins.push({ x: x0 + i * 26, y: pts[i], r: r, ph: i * 1.1, chain: true });
+        coins.push({
+          x: x0 + i * 26,
+          y: pts[i],
+          r: r,
+          ph: i * 1.1,
+          chain: true,
+        });
       }
       runSpawnWorth += 5;
       return true;
@@ -603,7 +833,15 @@ function difficultyFor(sc, diffc) {
     const r = 16;
     const y = spawnCorridorY(r, W + 40, r * 2);
     if (y === null) return false;
-    powers.push({ x: W + 40, y: y, r: r, ph: rng() * Math.PI * 2, type: pf.type, color: pf.color, icon: pf.icon });
+    powers.push({
+      x: W + 40,
+      y: y,
+      r: r,
+      ph: rng() * Math.PI * 2,
+      type: pf.type,
+      color: pf.color,
+      icon: pf.icon,
+    });
     return true;
   }
 
@@ -623,16 +861,49 @@ function difficultyFor(sc, diffc) {
       FX.text(bird.x, bird.y - bird.r - 44, eff.frenzy > t ? '🎇 +1' : '🔥 +2', 12, '#ff8a65');
       updateHUD();
     }
-    const labels = { x2: '✨ ¡Doble puntos!', xc: '💰 ¡Monedas al doble!', magnet: '🧲 ¡Imán!', slow: '⏳ ¡Cámara lenta!', gem: '💎 +3 🪙 ¡Diamante!', shield: '🛡️ ¡Escudo de partida +1!', ghost: '👻 ¡Modo fantasma!' };
-    const colors = { x2: '#ffe066', xc: '#b2ff59', magnet: '#ff7043', slow: '#ffd54f', gem: '#e1bee7', shield: '#29b6f6', ghost: '#b388ff' };
-    const dur = type === 'xc' ? 10 : type === 'magnet' ? 7 : type === 'slow' ? 5 : 8;
+    const labels = {
+      x2: '✨ ¡Doble puntos!',
+      xc: '💰 ¡Monedas al doble!',
+      magnet: '🧲 ¡Imán!',
+      slow: '⏳ ¡Cámara lenta!',
+      gem: '💎 +3 🪙 ¡Diamante!',
+      shield: '🛡️ ¡Escudo de partida +1!',
+      ghost: '👻 ¡Modo fantasma!',
+      combo: '🔥 ¡Racha de combo!',
+      aura: '🕉️ ¡Aura protectora!',
+    };
+    const colors = {
+      x2: '#ffe066',
+      xc: '#b2ff59',
+      magnet: '#ff7043',
+      slow: '#ffd54f',
+      gem: '#e1bee7',
+      shield: '#29b6f6',
+      ghost: '#b388ff',
+      combo: '#ff9100',
+      aura: '#b388ff',
+    };
+    const dur =
+      type === 'xc'
+        ? 10
+        : type === 'magnet'
+          ? 7
+          : type === 'slow'
+            ? 5
+            : type === 'combo'
+              ? 10
+              : type === 'aura'
+                ? 15
+                : 8;
     if (type === 'shield') {
       // Recogido en pleno vuelo: se acumula solo para esta partida.
       runShields++;
     } else if (type === 'ghost') {
-      eff.ghost = t + 3; effDur.ghost = 3;
+      eff.ghost = t + 3;
+      effDur.ghost = 3;
     } else {
-      eff[type] = t + dur; effDur[type] = dur;
+      eff[type] = t + dur;
+      effDur[type] = dur;
     }
     if (SAVE.get().stats) {
       SAVE.get().stats.powersGot = (SAVE.get().stats.powersGot || 0) + 1;
@@ -657,7 +928,9 @@ function difficultyFor(sc, diffc) {
     ctx.strokeStyle = col;
     ctx.lineWidth = 3;
     ctx.setLineDash([8, 6]);
-    ctx.beginPath(); ctx.arc(x, y, r + 7, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x, y, r + 7, 0, Math.PI * 2);
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -676,13 +949,20 @@ function difficultyFor(sc, diffc) {
       } else {
         c.x -= spd * dt;
       }
-      if (c.x < -30) { coins.splice(i, 1); continue; }
+      if (c.x < -30) {
+        coins.splice(i, 1);
+        continue;
+      }
       let pick = null;
       for (const b of birds) {
         if (b.dead) continue;
-        const dx = c.x - b.x, dy = c.y - b.y;
+        const dx = c.x - b.x,
+          dy = c.y - b.y;
         const rr = c.r + b.r * (magnetOn ? 1.0 : 0.8);
-        if (dx * dx + dy * dy < rr * rr) { pick = b; break; }
+        if (dx * dx + dy * dy < rr * rr) {
+          pick = b;
+          break;
+        }
       }
       if (pick) {
         coins.splice(i, 1);
@@ -695,12 +975,24 @@ function difficultyFor(sc, diffc) {
           SAVE.get().stats.chainGot = (SAVE.get().stats.chainGot || 0) + 1;
           SAVE.save();
         }
-        let val = c.big ? 10 : Math.max(1, Math.round((1 + Math.floor(lvl / 5)) * (diff && diff.coinMul ? diff.coinMul : 1) * (mapCfgCur.coinMul || 1))) + (rt.luck ? (1 + toolLv('luck')) : 0);
+        let val = c.big
+          ? 10
+          : Math.max(
+              1,
+              Math.round(
+                (1 + Math.floor(lvl / 5)) *
+                  (diff && diff.coinMul ? diff.coinMul : 1) *
+                  (mapCfgCur.coinMul || 1),
+              ),
+            ) + (rt.luck ? 1 + toolLv('luck') : 0);
         if (!c.big && (eff.xc > t || rt.coins)) val = val * 2 + toolLv('coins');
         if (eff.ferro > t) val += 2;
         if (rt.legend) val = Math.ceil(val * 1.25);
         SAVE.addCoins(val);
-        if (eff.bomb > t) { score += 1; FX.text(c.x, c.y - 34, '🧨 +1', 11, '#ffab91'); }
+        if (eff.bomb > t) {
+          score += 1;
+          FX.text(c.x, c.y - 34, '🧨 +1', 11, '#ffab91');
+        }
         if (c.big) {
           SND.sfx.power();
           FX.burst(c.x, c.y, '#ffca28', 18, 260);
@@ -731,16 +1023,19 @@ function difficultyFor(sc, diffc) {
     if (!window.RADAR || !bird) return;
     const h = Math.max(1, H - groundH);
     const mine = {
-      x: (mode === 'pvp' && pvpGoal > 0) ? Math.min(1, pipesDone / pvpGoal)
-        : (mode === 'goal' && goalTarget > 0) ? Math.min(1, pipesDone / goalTarget)
-        : Math.min(1, pipesDone / (pipesDone + 10)),
+      x:
+        mode === 'pvp' && pvpGoal > 0
+          ? Math.min(1, pipesDone / pvpGoal)
+          : mode === 'goal' && goalTarget > 0
+            ? Math.min(1, pipesDone / goalTarget)
+            : Math.min(1, pipesDone / (pipesDone + 10)),
       y: Math.max(0, Math.min(1, 1 - bird.y / h)),
       name: (SAVE.getProfile() || {}).name || 'Tú',
       pipes: pipesDone,
       score: score,
       kills: runKills,
       alive: !(bird.dead || pvpSelfDeath),
-      time: Math.round(runSeconds * 10) / 10
+      time: Math.round(runSeconds * 10) / 10,
     };
     let foe = null;
     if (mode === 'pvp' && pvp) {
@@ -749,34 +1044,49 @@ function difficultyFor(sc, diffc) {
         const done = Math.max(0, o.pipes || 0);
         foe = {
           x: pvpGoal > 0 ? Math.min(1, done / pvpGoal) : Math.min(1, done / (done + 10)),
-          y: (typeof o.alt === 'number') ? Math.max(0, Math.min(1, o.alt)) : 0.5,
+          y: typeof o.alt === 'number' ? Math.max(0, Math.min(1, o.alt)) : 0.5,
           name: o.name || 'Rival',
           pipes: done,
           kills: o.kills || 0,
           alive: o.alive !== false,
-          time: Number(o.time) || Number(o.deathAt) || 0
+          time: Number(o.time) || Number(o.deathAt) || 0,
         };
       }
     }
     const cfg = SAVE.getRadar ? SAVE.getRadar() : null;
-    RADAR.update({ me: mine, rival: foe, pipes: (cfg && cfg.pipes) ? radarMarks() : [], goal: goalTarget, mode: mode });
+    RADAR.update({
+      me: mine,
+      rival: foe,
+      pipes: cfg && cfg.pipes ? radarMarks() : [],
+      goal: goalTarget,
+      mode: mode,
+    });
   }
 
   function loop(ms) {
     loopActive = true;
-    if (halted || document.hidden) { halted = true; loopActive = false; lastTime = ms; return; } // no sigue tras apagar pantalla
+    if (halted || document.hidden) {
+      halted = true;
+      loopActive = false;
+      lastTime = ms;
+      return;
+    } // no sigue tras apagar pantalla
     const rawDt = Math.max(0, Math.min((ms - lastTime) / 1000, 1)); // tiempo real (sin el límite de física)
     const dt = Math.min(rawDt, 0.033);
     // Límite de FPS opcional: se salta el frame de lógica sin tocar lastTime,
     // así el tiempo acumulado se aplica en el siguiente frame (no se pierde).
-    const fpsCap = (window.SAVE && SAVE.get && SAVE.get() && SAVE.get().set ? SAVE.get().set.fps : 0) | 0;
-    if (fpsCap > 0 && !paused && (ms - lastTime) < (1000 / fpsCap - 1.5)) {
+    const fpsCap =
+      (window.SAVE && SAVE.get && SAVE.get() && SAVE.get().set ? SAVE.get().set.fps : 0) | 0;
+    if (fpsCap > 0 && !paused && ms - lastTime < 1000 / fpsCap - 1.5) {
       rafId = requestAnimationFrame(loop);
       return;
     }
     lastTime = ms;
     autoQuality(rawDt);
-    if (paused || state === 'load') { rafId = requestAnimationFrame(loop); return; }
+    if (paused || state === 'load') {
+      rafId = requestAnimationFrame(loop);
+      return;
+    }
     if (resumeLeft > 0) {
       // La cuenta atrás corre con tiempo real aunque el navegador vaya a pocos FPS.
       updateResumeCountdown(rawDt);
@@ -790,13 +1100,20 @@ function difficultyFor(sc, diffc) {
       BG.update(dt, 70);
       if (bird) {
         bird.wingPhase = (bird.wingPhase + dt * 1.4) % 1;
-        if (state === 'menu' || state === 'cleared') { bird.y = bird.y0 + Math.sin(t * 2.2) * 9; }
-        else { bird.y += bird.vy * dt; bird.vy += PHYS.gravity * dt; bird.rot = Math.min(1.4, bird.rot + dt * 5); }
+        if (state === 'menu' || state === 'cleared') {
+          bird.y = bird.y0 + Math.sin(t * 2.2) * 9;
+        } else {
+          bird.y += bird.vy * dt;
+          bird.vy += PHYS.gravity * dt;
+          bird.rot = Math.min(1.4, bird.rot + dt * 5);
+        }
         if (state !== 'cleared') {
-          pipes.forEach(p => { p.x -= 60 * dt; });
-          pipes = pipes.filter(p => p.x > -ip.width - 30);
-          enemies.forEach(e => e.x -= 60 * dt);
-          enemies = enemies.filter(e => e.x > -120);
+          pipes.forEach((p) => {
+            p.x -= 60 * dt;
+          });
+          pipes = pipes.filter((p) => p.x > -ip.width - 30);
+          enemies.forEach((e) => (e.x -= 60 * dt));
+          enemies = enemies.filter((e) => e.x > -120);
         }
       }
       FX.update(dt);
@@ -809,7 +1126,8 @@ function difficultyFor(sc, diffc) {
     if (readyTap) {
       if (replayMode) {
         // En el Replay la fase de "listo" se salta: los aleteos grabados (incluido el primero) se reproducen al instante
-        readyTap = false; airborne = true;
+        readyTap = false;
+        airborne = true;
         UI.showStartHint(false);
         activatePendingAutoTools();
       } else {
@@ -822,13 +1140,21 @@ function difficultyFor(sc, diffc) {
       runSeconds += dt;
       if (mode === 'pvp' && pvp && !pvp.done) {
         pvp.reportT = (pvp.reportT || 0) + dt;
-        if (pvp.reportT >= 0.75) { pvp.reportT = 0; pvpReport(false); }
+        if (pvp.reportT >= 0.75) {
+          pvp.reportT = 0;
+          pvpReport(false);
+        }
         if (pvpTimeLimit > 0 && runSeconds >= pvpTimeLimit) pvpFinish('time');
       }
       const D = curD(mode === 'zen' ? 0 : effScore()); // Zen: dificultad congelada, sin tubos ni enemigos
       lvl = D.level;
       worldSpeed += (D.speed * skinStats.spd - worldSpeed) * Math.min(1, dt * 1.6);
-      const spd = worldSpeed * (eff.slow > t ? 0.5 : 1) * (rt.slow ? 0.75 : 1) * (eff.turbo > t ? 1.85 : 1) * (rt.zoom ? 0.75 : 1);
+      const spd =
+        worldSpeed *
+        (eff.slow > t ? 0.5 : 1) *
+        (rt.slow ? 0.75 : 1) *
+        (eff.turbo > t ? 1.85 : 1) *
+        (rt.zoom ? 0.75 : 1);
       totalDist += spd * dt;
       // Replay: los aleteos grabados se reproducen en su momento exacto
       if (replayMode) {
@@ -841,13 +1167,16 @@ function difficultyFor(sc, diffc) {
       // (totalDist está en píxeles y 30 px = 1 m)
       if (mode !== 'zen') {
         // El mapa puede activar viento propio (p. ej. Tormenta o Cielo Prémium).
-        const windSpan = mode === 'wind' ? 260 : (mapCfgCur.wind ? 300 : 99999);
+        const windSpan = mode === 'wind' ? 260 : mapCfgCur.wind ? 300 : 99999;
         const wz = Math.floor(totalDist / (30 * windSpan));
         if (wz > windZoneLast) {
           windZoneLast = wz;
           SAVE.get().stats.windZones = (SAVE.get().stats.windZones || 0) + 1;
           SAVE.save();
-          wind.on = true; wind.t0 = t; wind.dur = mode === 'wind' ? 6.5 : 5; wind.dir = rng() < 0.5 ? -1 : 1;
+          wind.on = true;
+          wind.t0 = t;
+          wind.dur = mode === 'wind' ? 6.5 : 5;
+          wind.dir = rng() < 0.5 ? -1 : 1;
           FX.text(bird.x, bird.y - bird.r - 70, '💨 ¡Viento lateral!', 15, '#81d4fa');
           UI.toast('💨 ¡Tramo de viento lateral!', 'warning');
         }
@@ -855,7 +1184,7 @@ function difficultyFor(sc, diffc) {
       if (wind.on && t > wind.t0 + wind.dur) wind.on = false;
       if (wind.on) {
         const wstr = mode === 'wind' ? 0.6 : 0.32;
-        birds.forEach(b => {
+        birds.forEach((b) => {
           if (b.dead) return;
           b.x += wind.dir * spd * wstr * dt;
           b.x = clamp(b.x, b.r + 6, W * 0.74);
@@ -863,25 +1192,44 @@ function difficultyFor(sc, diffc) {
       }
       const dm = Math.floor(totalDist / 30);
       // Zen: cada metro volado suma 1 punto (no hay tubos ni enemigos)
-      if (mode === 'zen' && dm > zenLast) { score += dm - zenLast; zenLast = dm; updateHUD(); }
+      if (mode === 'zen' && dm > zenLast) {
+        score += dm - zenLast;
+        zenLast = dm;
+        updateHUD();
+      }
       if (rt.oasis) {
         const om = Math.floor(dm / 10);
-        if (om > oasisLast) { score += om - oasisLast; oasisLast = om; updateHUD(); }
+        if (om > oasisLast) {
+          score += om - oasisLast;
+          oasisLast = om;
+          updateHUD();
+        }
       }
       if (dm >= nextMile * 100) {
         nextMile++;
         SAVE.addCoins(5);
         SND.sfx.level();
         FX.burst(bird.x, bird.y, '#69f0ae', 18, 240);
-        FX.text(bird.x, bird.y - bird.r - 30, '+' + (nextMile - 1) * 100 + ' m · +5 🪙', 15, '#69f0ae');
+        FX.text(
+          bird.x,
+          bird.y - bird.r - 30,
+          '+' + (nextMile - 1) * 100 + ' m · +5 🪙',
+          15,
+          '#69f0ae',
+        );
         UI.toast('🎉 ¡' + (nextMile - 1) * 100 + ' m! +5 🪙', 'good');
         updateHUD();
       }
       BG.update(dt, spd);
 
       // física de cada pajarito
-      const gravMul = diff.gravityMul * (mapCfgCur.gravMul || 1) * (SAVE.get().set.moon ? 0.72 : 1) * (rt.sprint ? 0.85 : 1) * (rt.para ? 0.6 : 1);
-      birds.forEach(b => {
+      const gravMul =
+        diff.gravityMul *
+        (mapCfgCur.gravMul || 1) *
+        (SAVE.get().set.moon ? 0.72 : 1) *
+        (rt.sprint ? 0.85 : 1) *
+        (rt.para ? 0.6 : 1);
+      birds.forEach((b) => {
         b.vy = Math.min(b.vy + PHYS.gravity * skinStats.grav * gravMul * dt, PHYS.maxFall);
         b.y += b.vy * dt;
         b.squish = 1;
@@ -891,18 +1239,33 @@ function difficultyFor(sc, diffc) {
 
       // generar obstáculos, enemigos y power-ups (Zen no genera nada)
       if (mode !== 'zen') {
-      const allowEnemies = !(mode === 'pvp' && pvp && pvp.cfg.enemies === false);
-      const allowPowers = !(mode === 'pvp' && pvp && pvp.cfg.powers === false);
-      spawnDist += spd * dt;
-      if (spawnDist >= D.spawnEvery) { spawnDist = 0; spawnPipe(D); }
-      spawnEDist += spd * dt;
-      if (allowEnemies && spawnEDist >= D.enemyEvery) { spawnEDist = 0; spawnEnemy(); }
-      spawnPwDist += spd * dt;
-      if (allowPowers && spawnPwDist >= D.powerEvery) { spawnPwDist = 0; spawnPower(); }
-      spawnMegaDist += spd * dt;
-      if (spawnMegaDist >= (rt.radar ? D.megaEvery / 1.6 : D.megaEvery)) { spawnMegaDist = 0; spawnMega(); }
-      spawnChDist += spd * dt;
-      if (spawnChDist >= (rt.radar ? D.chainEvery / 1.6 : D.chainEvery)) { spawnChDist = 0; spawnChain(); }
+        const allowEnemies = !(mode === 'pvp' && pvp && pvp.cfg.enemies === false);
+        const allowPowers = !(mode === 'pvp' && pvp && pvp.cfg.powers === false);
+        spawnDist += spd * dt;
+        if (spawnDist >= D.spawnEvery) {
+          spawnDist = 0;
+          spawnPipe(D);
+        }
+        spawnEDist += spd * dt;
+        if (allowEnemies && spawnEDist >= D.enemyEvery) {
+          spawnEDist = 0;
+          spawnEnemy();
+        }
+        spawnPwDist += spd * dt;
+        if (allowPowers && spawnPwDist >= D.powerEvery) {
+          spawnPwDist = 0;
+          spawnPower();
+        }
+        spawnMegaDist += spd * dt;
+        if (spawnMegaDist >= (rt.radar ? D.megaEvery / 1.6 : D.megaEvery)) {
+          spawnMegaDist = 0;
+          spawnMega();
+        }
+        spawnChDist += spd * dt;
+        if (spawnChDist >= (rt.radar ? D.chainEvery / 1.6 : D.chainEvery)) {
+          spawnChDist = 0;
+          spawnChain();
+        }
       }
 
       // mover tubos
@@ -911,14 +1274,31 @@ function difficultyFor(sc, diffc) {
         p.x -= spd * dt;
         // tubo móvil: el hueco sube y baja
         if (p.mv) {
-          p.gap = clamp(p.mv.base + Math.sin(t * p.mv.spd + p.mv.ph) * p.mv.amp, 80 + p.gapHalf, H - groundH - p.gapHalf - 4);
+          p.gap = clamp(
+            p.mv.base + Math.sin(t * p.mv.spd + p.mv.ph) * p.mv.amp,
+            80 + p.gapHalf,
+            H - groundH - p.gapHalf - 4,
+          );
         }
         if (!p.passed && p.x + p.w < bird.x - bird.r) {
-          p.passed = true; pipesDone++; score += (eff.x2 > t ? 2 : 1) + (rt.score ? 1 : 0) + (eff.combo > t ? 2 : 0) + (eff.aura > t ? 1 : 0) + (rt.doble ? 1 : 0) + (rt.titan ? 2 : 0) + (rt.legend ? 1 : 0); combo++;
+          p.passed = true;
+          pipesDone++;
+          score +=
+            (eff.x2 > t ? 2 : 1) +
+            (rt.score ? 1 : 0) +
+            (eff.combo > t ? 2 : 0) +
+            (eff.aura > t ? 1 : 0) +
+            (rt.doble ? 1 : 0) +
+            (rt.titan ? 2 : 0) +
+            (rt.legend ? 1 : 0);
+          combo++;
           if (rt.bala && pipesDone % 10 === 0) balaShot();
           if (mode === 'pvp' && pvp && !pvp.done) {
             pvpReport(true);
-            if (pvp.cfg.winBy === 'goal' && pvpGoal > 0 && pipesDone >= pvpGoal) { pvpFinish('goal'); break; }
+            if (pvp.cfg.winBy === 'goal' && pvpGoal > 0 && pipesDone >= pvpGoal) {
+              pvpFinish('goal');
+              break;
+            }
           }
           if (mode === 'goal' && !clearedFlag && goalTarget > 0 && pipesDone >= goalTarget) {
             clearedFlag = true;
@@ -934,7 +1314,8 @@ function difficultyFor(sc, diffc) {
             if (rng() < rival.strength) rival.prog++;
             else if (rng() < 0.35) rival.prog++;
           }
-          if (mode === 'boss' && !bossGroup && !bossNext && pipesDone >= bossPendAt) bossNext = true;
+          if (mode === 'boss' && !bossGroup && !bossNext && pipesDone >= bossPendAt)
+            bossNext = true;
           if (p.boss && bossGroup && !bossGroup.dead) {
             bossGroup.hp--;
             SND.sfx.enemy();
@@ -983,7 +1364,8 @@ function difficultyFor(sc, diffc) {
         e.y = e.baseY + Math.sin(t * e.wf + e.ph) * (e.type === 'bat' ? e.amp * 1.25 : e.amp);
         if (!e.passed && e.x + e.r < bird.x - bird.r) {
           e.passed = true;
-          score += eff.x2 > t ? 4 : 2; combo++;
+          score += eff.x2 > t ? 4 : 2;
+          combo++;
           SAVE.get().stats.enemiesGot = (SAVE.get().stats.enemiesGot || 0) + 1;
           if (e.type === 'bat') SAVE.get().stats.batsGot = (SAVE.get().stats.batsGot || 0) + 1;
           SAVE.save();
@@ -1004,13 +1386,20 @@ function difficultyFor(sc, diffc) {
       for (let i = powers.length - 1; i >= 0; i--) {
         const pw = powers[i];
         pw.x -= spd * dt;
-        if (pw.x < -40) { powers.splice(i, 1); continue; }
+        if (pw.x < -40) {
+          powers.splice(i, 1);
+          continue;
+        }
         let pwPick = null;
         for (const b of birds) {
           if (b.dead) continue;
-          const dx = pw.x - b.x, dy = pw.y - b.y;
+          const dx = pw.x - b.x,
+            dy = pw.y - b.y;
           const rr = pw.r + b.r * 0.9;
-          if (dx * dx + dy * dy < rr * rr) { pwPick = b; break; }
+          if (dx * dx + dy * dy < rr * rr) {
+            pwPick = b;
+            break;
+          }
         }
         if (pwPick) {
           const prev = bird;
@@ -1028,32 +1417,59 @@ function difficultyFor(sc, diffc) {
         birds.forEach((b, bi) => {
           if (b.dead) return;
           if (b.y + b.r >= H - groundH) {
-            if (invulnT > t) { b.y = H - groundH - b.r - 1; b.vy = Math.max(b.vy, -1); }
-            else { b.y = H - groundH - b.r; hitObstacleBird(b, bi, 'suelo'); } // el escudo también protege del suelo
+            if (invulnT > t) {
+              b.y = H - groundH - b.r - 1;
+              b.vy = Math.max(b.vy, -1);
+            } else {
+              b.y = H - groundH - b.r;
+              hitObstacleBird(b, bi, 'suelo');
+            } // el escudo también protege del suelo
           }
-          if (b.y - b.r < 2) { b.y = 2 + b.r; b.vy = Math.max(b.vy, 0); }
-          if (!ghostOn && !b.dead) { // el fantasma atraviesa tubos y enemigos sin morir
+          if (b.y - b.r < 2) {
+            b.y = 2 + b.r;
+            b.vy = Math.max(b.vy, 0);
+          }
+          if (!ghostOn && !b.dead) {
+            // el fantasma atraviesa tubos y enemigos sin morir
             for (let i = 0; i < pipes.length && !b.dead; i++) {
               const p = pipes[i];
               if (circleRect(b.x, b.y, b.r * 0.85, p.x, 0, p.w, p.gap - p.gapHalf)) {
-                hitObstacleBird(b, bi, 'tubo'); break;
-              } else if (circleRect(b.x, b.y, b.r * 0.85, p.x, p.gap + p.gapHalf, p.w, H - groundH - p.gap - p.gapHalf)) {
-                hitObstacleBird(b, bi, 'tubo'); break;
+                hitObstacleBird(b, bi, 'tubo');
+                break;
+              } else if (
+                circleRect(
+                  b.x,
+                  b.y,
+                  b.r * 0.85,
+                  p.x,
+                  p.gap + p.gapHalf,
+                  p.w,
+                  H - groundH - p.gap - p.gapHalf,
+                )
+              ) {
+                hitObstacleBird(b, bi, 'tubo');
+                break;
               }
             }
             for (let i = 0; i < enemies.length && !b.dead; i++) {
               const e = enemies[i];
-              const dx = e.x - b.x, dy = e.y - b.y;
+              const dx = e.x - b.x,
+                dy = e.y - b.y;
               const rr = e.r + b.r * 0.76;
-              if (dx * dx + dy * dy < rr * rr) { hitObstacleBird(b, bi, 'enemigo'); break; }
+              if (dx * dx + dy * dy < rr * rr) {
+                hitObstacleBird(b, bi, 'enemigo');
+                break;
+              }
             }
           }
         });
       }
 
       radarTick += dt;
-      if (radarTick >= 0.12) { radarTick = 0; radarUpdate(); }
-
+      if (radarTick >= 0.12) {
+        radarTick = 0;
+        radarUpdate();
+      }
     }
 
     // estela (cantidad segun los efectos visuales)
@@ -1061,7 +1477,7 @@ function difficultyFor(sc, diffc) {
     const gq = SAVE.get().set.gfx;
     const trailChance = gq === 'high' ? 0.5 : gq === 'medium' ? 0.3 : 0.12;
     if (airborne) {
-      birds.forEach(b => {
+      birds.forEach((b) => {
         if (b.dead || !fx.color || Math.random() >= trailChance) return;
         const col = fx.rainbow ? 'hsl(' + ((t * 260) % 360) + ',95%,62%)' : fx.color;
         const tn = gq === 'high' ? 3 : gq === 'medium' ? 2 : 1;
@@ -1095,7 +1511,7 @@ function difficultyFor(sc, diffc) {
     if (loopActive) return;
     halted = false;
     loopActive = true;
-    lastTime = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
+    lastTime = typeof performance !== 'undefined' && performance.now ? performance.now() : 0;
     if (state === 'menu') SND.startMusic();
     requestAnimationFrame(loop);
   }
@@ -1103,7 +1519,8 @@ function difficultyFor(sc, diffc) {
   function circleRect(cx, cy, r, rx, ry, rw, rh) {
     const nx = Math.max(rx, Math.min(cx, rx + rw));
     const ny = Math.max(ry, Math.min(cy, ry + rh));
-    const dx = cx - nx, dy = cy - ny;
+    const dx = cx - nx,
+      dy = cy - ny;
     return dx * dx + dy * dy < r * r;
   }
 
@@ -1136,7 +1553,11 @@ function difficultyFor(sc, diffc) {
     }
     flapPhys(bird);
     if (!replayMode && replayTaps.length < 5000) replayTaps.push(Math.round(runSeconds * 1000));
-    if (SAVE.get().set.vib && navigator.vibrate) { try { navigator.vibrate(16); } catch (e) { } }
+    if (SAVE.get().set.vib && navigator.vibrate) {
+      try {
+        navigator.vibrate(16);
+      } catch (e) {}
+    }
   }
 
   // Aleteo de física (sin sonido): compartido por los jugadores y el Replay
@@ -1146,12 +1567,18 @@ function difficultyFor(sc, diffc) {
     b.squish = 1.18;
     b.wingPhase = 0;
   }
-  function flapNow() { flapPhys(bird); }
+  function flapNow() {
+    flapPhys(bird);
+  }
 
-  function collide() { killBird(bird, 0, 'suelo'); }
+  function collide() {
+    killBird(bird, 0, 'suelo');
+  }
 
   // Choque con un obstáculo: si hay escudo lo consume (sin morir); con i-frames breves
-  function hitObstacle(cause) { hitObstacleBird(bird, 0, cause); }
+  function hitObstacle(cause) {
+    hitObstacleBird(bird, 0, cause);
+  }
 
   function hitObstacleBird(b, bi, cause) {
     if (b.dead) return;
@@ -1165,9 +1592,19 @@ function difficultyFor(sc, diffc) {
       SAVE.save();
       SND.sfx.block();
       FX.burst(b.x, b.y, '#29b6f6', 26, 300, { big: true, grav: 300 });
-      FX.text(b.x, b.y - b.r - 26, '🛡️ ¡Escudo de partida! (' + runShields + ' restantes)', 16, '#29b6f6');
+      FX.text(
+        b.x,
+        b.y - b.r - 26,
+        '🛡️ ¡Escudo de partida! (' + runShields + ' restantes)',
+        16,
+        '#29b6f6',
+      );
       if (SAVE.get().set.shake !== false) FX.shake(8);
-      if (SAVE.get().set.vib && navigator.vibrate) { try { navigator.vibrate(50); } catch (e) { } }
+      if (SAVE.get().set.vib && navigator.vibrate) {
+        try {
+          navigator.vibrate(50);
+        } catch (e) {}
+      }
       updateHUD();
     } else if (!usedStockShield && SAVE.shieldCount() > 0) {
       usedStockShield = true;
@@ -1177,9 +1614,19 @@ function difficultyFor(sc, diffc) {
       SAVE.save();
       SND.sfx.block();
       FX.burst(b.x, b.y, '#29b6f6', 26, 300, { big: true, grav: 300 });
-      FX.text(b.x, b.y - b.r - 26, '🛡️ ¡Escudo guardado! (' + SAVE.shieldCount() + ' en stock)', 16, '#29b6f6');
+      FX.text(
+        b.x,
+        b.y - b.r - 26,
+        '🛡️ ¡Escudo guardado! (' + SAVE.shieldCount() + ' en stock)',
+        16,
+        '#29b6f6',
+      );
       if (SAVE.get().set.shake !== false) FX.shake(8);
-      if (SAVE.get().set.vib && navigator.vibrate) { try { navigator.vibrate(50); } catch (e) { } }
+      if (SAVE.get().set.vib && navigator.vibrate) {
+        try {
+          navigator.vibrate(50);
+        } catch (e) {}
+      }
       updateHUD();
     } else if (rt.rescate && eff.rescueNext <= t) {
       eff.rescueNext = t + 20;
@@ -1191,7 +1638,11 @@ function difficultyFor(sc, diffc) {
       FX.burst(b.x, b.y, '#4dd0e1', 24, 280, { big: true, grav: 300 });
       FX.text(b.x, b.y - b.r - 26, '🚨 ¡Rescate! +20 s', 16, '#4dd0e1');
       if (SAVE.get().set.shake !== false) FX.shake(8);
-      if (SAVE.get().set.vib && navigator.vibrate) { try { navigator.vibrate(50); } catch (e) { } }
+      if (SAVE.get().set.vib && navigator.vibrate) {
+        try {
+          navigator.vibrate(50);
+        } catch (e) {}
+      }
       updateHUD();
     } else {
       killBird(b, bi, cause || 'choque');
@@ -1233,27 +1684,33 @@ function difficultyFor(sc, diffc) {
     bird = b;
     bird.dead = true;
     bird.vy = -300;
-    readyTap = false; airborne = false;
+    readyTap = false;
+    airborne = false;
     SND.sfx.hit();
     SND.stopMusic();
     if (SAVE.get().set.shake !== false) FX.shake(18);
     FX.burst(bird.x, bird.y, '#ffd54f', 26, 320, { big: true, grav: 700 });
     FX.burst(bird.x, bird.y, '#fff', 14, 200);
     FX.puff(bird.x, bird.y, '#fff', 10);
-    if (SAVE.get().set.vib && navigator.vibrate) { try { navigator.vibrate([60, 40, 80]); } catch (e) { } }
+    if (SAVE.get().set.vib && navigator.vibrate) {
+      try {
+        navigator.vibrate([60, 40, 80]);
+      } catch (e) {}
+    }
     UI.setHudVisible(false);
     if (mode === 'pvp' && pvp) pvp.deathCause = cause || 'choque';
     endRun(); // la muerte pasa a espectador en online; en local muestra reintentar
   }
 
-// XP de evolución para el ave equipada (etapas 1 → 2 → 3)
+  // XP de evolución para el ave equipada (etapas 1 → 2 → 3)
   function awardSkinXp(xpGain) {
     const skid = SAVE.get().skin;
     const ups = SAVE.addSkinXp(skid, Math.max(1, Math.round(xpGain * 0.35) + 2));
     if (ups > 0) {
       const st = SAVE.skinStage(skid);
       SND.sfx.level();
-      if (state === 'play') FX.text(bird.x, bird.y - bird.r - 78, '⭐ ¡Etapa ' + st + '!', 15, '#ffe066');
+      if (state === 'play')
+        FX.text(bird.x, bird.y - bird.r - 78, '⭐ ¡Etapa ' + st + '!', 15, '#ffe066');
       UI.toast('⭐ ¡' + DAT.getSkin(skid).name + ' evolucionó a la Etapa ' + st + '!', 'good');
     }
   }
@@ -1261,9 +1718,12 @@ function difficultyFor(sc, diffc) {
   // Metadatos del récord completo por modo (se guarda en SAVE.matchLog)
   function runMeta(completedGoal) {
     const prof = SAVE.getProfile();
-    const target = mode === 'goal' ? (goalTarget || SAVE.getGoalPipes()) : 0;
+    const target = mode === 'goal' ? goalTarget || SAVE.getGoalPipes() : 0;
     let result = mode;
-    if (mode === 'goal') result = completedGoal ? ('Meta ' + target + '/' + target + ' · completada') : ('Meta ' + Math.min(pipesDone, target) + '/' + target);
+    if (mode === 'goal')
+      result = completedGoal
+        ? 'Meta ' + target + '/' + target + ' · completada'
+        : 'Meta ' + Math.min(pipesDone, target) + '/' + target;
     else if (mode === 'free') result = 'Vuelo libre';
     else if (mode === 'challenge') result = 'Semilla ' + dayKey();
     else if (mode === 'duel') result = 'Duelo vs IA';
@@ -1274,21 +1734,23 @@ function difficultyFor(sc, diffc) {
     else if (mode === 'record') result = 'Rompe récords · ' + runKills + ' eliminados';
     return {
       mode: mode,
-      variant: mode === 'goal' ? 'goal' : (mode === 'free' ? 'free' : undefined),
+      variant: mode === 'goal' ? 'goal' : mode === 'free' ? 'free' : undefined,
       map: runMap,
       kills: runKills,
       result: result,
       online: mode === 'pvp',
-      participants: [{
-        name: prof.name || 'Jugador',
-        score: score,
-        pipes: pipesDone,
-        kills: runKills,
-        time: Math.round(runSeconds * 100) / 100,
-        alive: !pvpSelfDeath,
-        finished: !!completedGoal,
-        online: mode === 'pvp'
-      }]
+      participants: [
+        {
+          name: prof.name || 'Jugador',
+          score: score,
+          pipes: pipesDone,
+          kills: runKills,
+          time: Math.round(runSeconds * 100) / 100,
+          alive: !pvpSelfDeath,
+          finished: !!completedGoal,
+          online: mode === 'pvp',
+        },
+      ],
     };
   }
 
@@ -1301,7 +1763,10 @@ function difficultyFor(sc, diffc) {
     const lvUps = SAVE.addXp(xpBase);
     awardSkinXp(xpBase);
     const tune = SAVE.getTuning ? SAVE.getTuning() : { coinMul: 1, rewardMul: 1 };
-    const reward = Math.max(0, Math.round((50 + target * 6) * (tune.rewardMul || 1) * (tune.coinMul || 1)));
+    const reward = Math.max(
+      0,
+      Math.round((50 + target * 6) * (tune.rewardMul || 1) * (tune.coinMul || 1)),
+    );
     SAVE.addCoins(reward);
     SAVE.endRun(score, pipesDone, coinCount, runSeconds, dist, 'goal', runMeta(true));
     SAVE.save();
@@ -1314,11 +1779,16 @@ function difficultyFor(sc, diffc) {
     if (window.RADAR) RADAR.setActive(false);
     UI.showModeClear({
       title: '¡META COMPLETADA!',
-      lvLbl: 'Tubos', lv: pipesDone + '/' + target,
-      tgtLbl: 'Puntuación', tgt: '' + score,
-      reward: reward, xp: xpGain, lvUps: lvUps, ach: ach,
+      lvLbl: 'Tubos',
+      lv: pipesDone + '/' + target,
+      tgtLbl: 'Puntuación',
+      tgt: '' + score,
+      reward: reward,
+      xp: xpGain,
+      lvUps: lvUps,
+      ach: ach,
       stars: '🎯 Meta de ' + target + ' tubos',
-      btn: '🎯 OTRA META'
+      btn: '🎯 OTRA META',
     });
     if (window.ADS) ADS.onRunEnd('goal');
   }
@@ -1332,19 +1802,29 @@ function difficultyFor(sc, diffc) {
     const xpGain = SAVE.xpAmount ? SAVE.xpAmount(xpBase) : xpBase;
     const lvUps = SAVE.addXp(xpBase);
     awardSkinXp(xpBase);
-    const rec = SAVE.recordKillsRun ? SAVE.recordKillsRun(runKills) : { prev: 0, next: runKills, isRecord: false, name: '' };
+    const rec = SAVE.recordKillsRun
+      ? SAVE.recordKillsRun(runKills)
+      : { prev: 0, next: runKills, isRecord: false, name: '' };
     recordPrev = rec.prev;
     recordNew = rec.next;
     recordName = rec.name;
     const tune = SAVE.getTuning ? SAVE.getTuning() : { coinMul: 1, rewardMul: 1 };
-    const reward = Math.max(0, Math.round((30 + runKills * 12 + (rec.isRecord ? 100 : 0)) *
-      (tune.rewardMul || 1) * (tune.coinMul || 1)));
+    const reward = Math.max(
+      0,
+      Math.round(
+        (30 + runKills * 12 + (rec.isRecord ? 100 : 0)) *
+          (tune.rewardMul || 1) *
+          (tune.coinMul || 1),
+      ),
+    );
     SAVE.addCoins(reward);
     SAVE.endRun(score, pipesDone, coinCount, runSeconds, dist, 'record', runMeta(false));
     SAVE.save();
     // Récord global (solo si la cuenta está vinculada) y aviso al jugador superado.
     if (window.CLOUD && CLOUD.submitKillRecord && runKills > 0) {
-      try { CLOUD.submitKillRecord(runKills); } catch (e) { }
+      try {
+        CLOUD.submitKillRecord(runKills);
+      } catch (e) {}
     }
     const ach = SAVE.checkAch();
     SND.sfx.over();
@@ -1356,11 +1836,18 @@ function difficultyFor(sc, diffc) {
     }
     UI.showModeClear({
       title: rec.isRecord ? '¡RÉCORD ROTO!' : 'ROMPE RÉCORDS',
-      lvLbl: 'Eliminados', lv: '' + runKills,
-      tgtLbl: 'Récord ' + (recordName ? '(' + recordName + ')' : ''), tgt: '' + recordNew,
-      reward: reward, xp: xpGain, lvUps: lvUps, ach: ach,
-      stars: rec.isRecord ? ('🎯 Nuevo récord: ' + recordPrev + ' → ' + runKills) : ('🎯 Récord a batir: ' + recordNew),
-      btn: '🎯 OTRA RONDA'
+      lvLbl: 'Eliminados',
+      lv: '' + runKills,
+      tgtLbl: 'Récord ' + (recordName ? '(' + recordName + ')' : ''),
+      tgt: '' + recordNew,
+      reward: reward,
+      xp: xpGain,
+      lvUps: lvUps,
+      ach: ach,
+      stars: rec.isRecord
+        ? '🎯 Nuevo récord: ' + recordPrev + ' → ' + runKills
+        : '🎯 Récord a batir: ' + recordNew,
+      btn: '🎯 OTRA RONDA',
     });
     if (window.ADS) ADS.onRunEnd('record');
   }
@@ -1374,13 +1861,19 @@ function difficultyFor(sc, diffc) {
       state = 'over';
       UI.toast('🎬 Fin del Replay', 'info');
       goMenu(); // detiene y exporta el video grabado
-      ach.forEach(a => UI.popAch(a));
+      ach.forEach((a) => UI.popAch(a));
       return;
     }
     // Multijugador: la muerte no cierra el duelo; el ave pasa a espectador y
     // el superviviente sigue volando hasta caer.
-    if (mode === 'pvp' && pvp && !pvp.done) { pvpDeath(pvp.deathCause || 'choque'); return; }
-    if (mode === 'record') { recordEnd(); return; }
+    if (mode === 'pvp' && pvp && !pvp.done) {
+      pvpDeath(pvp.deathCause || 'choque');
+      return;
+    }
+    if (mode === 'record') {
+      recordEnd();
+      return;
+    }
     state = 'over';
     if (window.RADAR) RADAR.setActive(false);
     const xp = Math.floor(score * 3 + pipesDone * 2 + coinCount * 3);
@@ -1388,7 +1881,15 @@ function difficultyFor(sc, diffc) {
     const levelUps = SAVE.addXp(xpTotal);
     awardSkinXp(xp);
     const dist = Math.floor(totalDist / 30);
-    const isRecord = SAVE.endRun(score, pipesDone, coinCount, runSeconds, dist, mode, runMeta(false));
+    const isRecord = SAVE.endRun(
+      score,
+      pipesDone,
+      coinCount,
+      runSeconds,
+      dist,
+      mode,
+      runMeta(false),
+    );
     const s = SAVE.get();
     if (mode === 'zen') s.stats.zenBest = Math.max(s.stats.zenBest || 0, score);
     // medallas ocultas (condiciones raras)
@@ -1414,7 +1915,10 @@ function difficultyFor(sc, diffc) {
     if (mode === 'duel' && !clearedFlag) {
       const rivP = rival ? rival.prog : 0;
       clearedFlag = true;
-      if (pipesDone > rivP) { duelClear(false); return; }
+      if (pipesDone > rivP) {
+        duelClear(false);
+        return;
+      }
       UI.toast('🆚 Perdiste el duelo (IA: ' + rivP + ' · tú: ' + pipesDone + ')', '');
     }
     mode = SAVE.get().set.mode;
@@ -1428,7 +1932,7 @@ function difficultyFor(sc, diffc) {
   function duelClear(finished) {
     const rivP = rival ? rival.prog : 0;
     const won = finished ? pipesDone >= rivP : pipesDone > rivP;
-    const reward = won ? (60 + Math.max(0, pipesDone - rivP) * 10 + 40) : 0; // al perder no hay premio
+    const reward = won ? 60 + Math.max(0, pipesDone - rivP) * 10 + 40 : 0; // al perder no hay premio
     const xpGain = won ? 45 : 0;
     const lvUps = SAVE.addXp(xpGain);
     awardSkinXp(xpGain);
@@ -1446,11 +1950,16 @@ function difficultyFor(sc, diffc) {
     UI.setHudVisible(false);
     UI.showModeClear({
       title: won ? '¡GANASTE EL DUELO!' : 'DUELO TERMINADO',
-      lvLbl: 'Tus tubos', lv: '' + pipesDone,
-      tgtLbl: 'Tubos de la IA', tgt: '' + rivP,
-      reward: reward, xp: xpGain, lvUps: lvUps, ach: ach,
-      stars: (pipesDone >= rivP ? '🆚 Victoria' : '🆚 Derrota'),
-      btn: '🆚 OTRO DUELO'
+      lvLbl: 'Tus tubos',
+      lv: '' + pipesDone,
+      tgtLbl: 'Tubos de la IA',
+      tgt: '' + rivP,
+      reward: reward,
+      xp: xpGain,
+      lvUps: lvUps,
+      ach: ach,
+      stars: pipesDone >= rivP ? '🆚 Victoria' : '🆚 Derrota',
+      btn: '🆚 OTRO DUELO',
     });
     if (window.ADS) ADS.onRunEnd('duel');
   }
@@ -1472,9 +1981,12 @@ function difficultyFor(sc, diffc) {
       finished: !!finished,
       deathAt: pvpDeathAt || 0,
       deathCause: pvpSelfDeath ? (pvp && pvp.deathCause ? pvp.deathCause : 'choque') : '',
-      goalAt: (pvp && pvp.cfg && pvp.cfg.winBy === 'goal' && pvpGoal > 0 && pipesDone >= pvpGoal) ? Math.round(runSeconds * 100) / 100 : 0,
+      goalAt:
+        pvp && pvp.cfg && pvp.cfg.winBy === 'goal' && pvpGoal > 0 && pipesDone >= pvpGoal
+          ? Math.round(runSeconds * 100) / 100
+          : 0,
       finishedBy: finished ? (pvp && pvp.finishCause ? pvp.finishCause : '') : '',
-      time: Math.round(runSeconds * 100) / 100
+      time: Math.round(runSeconds * 100) / 100,
     };
   }
 
@@ -1487,9 +1999,14 @@ function difficultyFor(sc, diffc) {
     if (!pvp || pvp.done || pvp.reportBusy) return;
     if (!window.CLOUD || !CLOUD.updateDuelProgress) return;
     pvp.reportBusy = true;
-    CLOUD.updateDuelProgress(pvp.code, pvpSelf(false)).then(function () {
-      if (pvp) pvp.reportBusy = false;
-    }, function () { if (pvp) pvp.reportBusy = false; });
+    CLOUD.updateDuelProgress(pvp.code, pvpSelf(false)).then(
+      function () {
+        if (pvp) pvp.reportBusy = false;
+      },
+      function () {
+        if (pvp) pvp.reportBusy = false;
+      },
+    );
   }
 
   function pvpApplyRoom(room) {
@@ -1506,13 +2023,18 @@ function difficultyFor(sc, diffc) {
     if (opp && opp.uid && opp.alive === false && !pvpRivalSeenDead) {
       pvpRivalSeenDead = true;
       if (!pvpSelfDeath && !pvp.done) {
-        UI.toast('💀 ' + (opp.name || 'El rival') + ' cayó. ¡Aguanta para fijar tu tiempo!', 'good');
+        UI.toast(
+          '💀 ' + (opp.name || 'El rival') + ' cayó. ¡Aguanta para fijar tu tiempo!',
+          'good',
+        );
         SND.sfx.achieve();
       }
     }
     if (room.state === 'finished' && !pvp.shown) {
-      const winner = room.winner || (window.MP ? MP.resolveSides(room.host, room.guest, room.config || pvp.cfg) : '');
-      if (winner) pvpForceEnd(winner === pvp.side ? 'win' : (winner === 'draw' ? 'draw' : 'lose'));
+      const winner =
+        room.winner ||
+        (window.MP ? MP.resolveSides(room.host, room.guest, room.config || pvp.cfg) : '');
+      if (winner) pvpForceEnd(winner === pvp.side ? 'win' : winner === 'draw' ? 'draw' : 'lose');
       return;
     }
     // Supervivencia: cuando los dos lados han terminado, se resuelve en local
@@ -1522,7 +2044,7 @@ function difficultyFor(sc, diffc) {
 
   function pvpBothEnded(room) {
     if (!room || !room.host || !room.guest) return false;
-    const ended = s => !!s && (s.alive === false || s.finished === true);
+    const ended = (s) => !!s && (s.alive === false || s.finished === true);
     return ended(room.host) && ended(room.guest);
   }
 
@@ -1571,7 +2093,12 @@ function difficultyFor(sc, diffc) {
     UI.setHudVisible(true);
     UI.showStartHint(false);
     SND.stopMusic();
-    UI.toast('💀 Has caído a los ' + pvpDeathAt.toFixed(1) + ' s. Sigues en espectador hasta que termine el rival.', 'warning');
+    UI.toast(
+      '💀 Has caído a los ' +
+        pvpDeathAt.toFixed(1) +
+        ' s. Sigues en espectador hasta que termine el rival.',
+      'warning',
+    );
     if (window.RADAR) RADAR.setActive(true);
     setTimeout(function () {
       if (!pvp || pvp.shown) return;
@@ -1590,7 +2117,8 @@ function difficultyFor(sc, diffc) {
   // Cierra la carrera propia por meta o tiempo y espera (breve) al rival.
   function pvpFinish(reason) {
     if (!pvp || pvp.done) return;
-    const why = reason === 'time' ? 'time' : (reason === 'goal' || reason === true) ? 'goal' : 'death';
+    const why =
+      reason === 'time' ? 'time' : reason === 'goal' || reason === true ? 'goal' : 'death';
     pvp.done = true;
     pvp.finishCause = why;
     pvp.self = pvpSelf(true);
@@ -1613,7 +2141,10 @@ function difficultyFor(sc, diffc) {
       }
       pvpDecide();
     };
-    setTimeout(decide, (pvpRivalData() && (pvpRivalData().finished || pvpRivalData().alive === false)) ? 150 : 700);
+    setTimeout(
+      decide,
+      pvpRivalData() && (pvpRivalData().finished || pvpRivalData().alive === false) ? 150 : 700,
+    );
   }
 
   // Fin forzado por la sala (rival abandonó o ambos terminaron en el servidor).
@@ -1669,22 +2200,36 @@ function difficultyFor(sc, diffc) {
   function pvpShowResult(verdict) {
     if (!pvp || pvp.shown) return;
     pvp.shown = true;
-    if (pvp.stopWatch) { try { pvp.stopWatch(); } catch (e) { } pvp.stopWatch = null; }
+    if (pvp.stopWatch) {
+      try {
+        pvp.stopWatch();
+      } catch (e) {}
+      pvp.stopWatch = null;
+    }
     if (window.CLOUD && CLOUD.disarmDuelDisconnect) {
-      try { CLOUD.disarmDuelDisconnect(); } catch (e) { }
+      try {
+        CLOUD.disarmDuelDisconnect();
+      } catch (e) {}
     }
     const opp = pvpRivalData() || {};
     const win = verdict === 'win';
     const draw = verdict === 'draw';
-    const survival = (pvp.cfg && pvp.cfg.winBy === 'survival');
+    const survival = pvp.cfg && pvp.cfg.winBy === 'survival';
     const goalMode = !!(pvp.cfg && pvp.cfg.winBy === 'goal');
     const myTime = Math.round(runSeconds * 100) / 100;
     const oppTime = Math.max(0, Number(opp.time) || Number(opp.deathAt) || 0);
     const tune = SAVE.getTuning ? SAVE.getTuning() : { xpMul: 1, coinMul: 1, rewardMul: 1 };
     // Bonus de supervivencia: aguantar vivo paga más (ajustable desde admin).
     const survBonus = survival ? Math.min(90, Math.floor(myTime / 5) * 5) : 0;
-    const baseReward = win ? (95 + Math.min(80, pipesDone * 4) + Math.min(60, runKills * 10)) : draw ? 50 : 20;
-    const reward = Math.max(0, Math.round((baseReward + survBonus) * (tune.rewardMul || 1) * (tune.coinMul || 1)));
+    const baseReward = win
+      ? 95 + Math.min(80, pipesDone * 4) + Math.min(60, runKills * 10)
+      : draw
+        ? 50
+        : 20;
+    const reward = Math.max(
+      0,
+      Math.round((baseReward + survBonus) * (tune.rewardMul || 1) * (tune.coinMul || 1)),
+    );
     const xpBase = win ? 55 : draw ? 32 : 18;
     const xpGain = SAVE.xpAmount ? SAVE.xpAmount(xpBase) : xpBase;
     const lvUps = SAVE.addXp(xpBase);
@@ -1692,7 +2237,7 @@ function difficultyFor(sc, diffc) {
     SAVE.addCoins(reward);
     // Recompensas por nivel: se avisan una a una para que el jugador las vea.
     if (SAVE.lastLevelUps) {
-      SAVE.lastLevelUps().forEach(r => {
+      SAVE.lastLevelUps().forEach((r) => {
         const bits = ['+' + r.coins + ' 🪙'];
         if (r.parts) bits.push('+' + r.parts + ' 🔩');
         if (r.item) {
@@ -1710,7 +2255,11 @@ function difficultyFor(sc, diffc) {
     SAVE.save();
     // Récord completo de la partida online, con ambos participantes y veredicto.
     const verdictTxt = win ? 'Victoria' : draw ? 'Empate' : 'Derrota';
-    const ruleTxt = goalMode ? ' · Meta ' + pvpGoal : survival ? ' · Supervivencia' : ' · Puntuación';
+    const ruleTxt = goalMode
+      ? ' · Meta ' + pvpGoal
+      : survival
+        ? ' · Supervivencia'
+        : ' · Puntuación';
     SAVE.logMatch({
       mode: 'pvp',
       variant: goalMode ? 'goal' : 'free',
@@ -1731,7 +2280,7 @@ function difficultyFor(sc, diffc) {
           kills: runKills,
           alive: !pvpSelfDeath,
           finished: true,
-          online: true
+          online: true,
         },
         {
           name: opp.name || 'Rival',
@@ -1741,33 +2290,51 @@ function difficultyFor(sc, diffc) {
           kills: opp.kills || 0,
           alive: opp.alive !== false,
           finished: !!opp.finished,
-          online: true
-        }
-      ]
+          online: true,
+        },
+      ],
     });
     const ach = SAVE.checkAch();
     SND.sfx.medal();
     if (win) SND.sfx.achieve();
     if (bird) FX.confetti(bird.x, bird.y - 30);
-    const myLabel = survival ? (myTime.toFixed(1) + ' s vivo') : (pipesDone + '/' + (pvpGoal > 0 ? pvpGoal : '∞'));
-    const oppLabel = survival ? (oppTime > 0 ? oppTime.toFixed(1) + ' s' : '—') : ((opp.pipes || 0) + '/' + (pvpGoal > 0 ? pvpGoal : '∞'));
+    const myLabel = survival
+      ? myTime.toFixed(1) + ' s vivo'
+      : pipesDone + '/' + (pvpGoal > 0 ? pvpGoal : '∞');
+    const oppLabel = survival
+      ? oppTime > 0
+        ? oppTime.toFixed(1) + ' s'
+        : '—'
+      : (opp.pipes || 0) + '/' + (pvpGoal > 0 ? pvpGoal : '∞');
     UI.showModeClear({
       title: win ? '¡GANASTE LA CARRERA!' : draw ? 'EMPATE EN LA CARRERA' : 'CARRERA PERDIDA',
-      lvLbl: survival ? 'Tu supervivencia' : 'Tus tubos', lv: myLabel,
-      tgtLbl: (opp.name || 'Rival'), tgt: oppLabel,
-      reward: reward, xp: xpGain, lvUps: lvUps, ach: ach,
+      lvLbl: survival ? 'Tu supervivencia' : 'Tus tubos',
+      lv: myLabel,
+      tgtLbl: opp.name || 'Rival',
+      tgt: oppLabel,
+      reward: reward,
+      xp: xpGain,
+      lvUps: lvUps,
+      ach: ach,
       stars: win ? '🆚 Victoria online' : draw ? '🆚 Empate' : '🆚 Derrota online',
-      btn: '🆚 OTRA SALA'
+      btn: '🆚 OTRA SALA',
     });
     if (window.ADS) ADS.onRunEnd('pvp');
   }
 
   function pvpCleanup() {
     if (!pvp) return;
-    if (pvp.stopWatch) { try { pvp.stopWatch(); } catch (e) { } pvp.stopWatch = null; }
+    if (pvp.stopWatch) {
+      try {
+        pvp.stopWatch();
+      } catch (e) {}
+      pvp.stopWatch = null;
+    }
     if (window.CLOUD && CLOUD.leaveDuel && pvp.code && !pvp.cleaned) {
       pvp.cleaned = true;
-      try { CLOUD.leaveDuel(pvp.code); } catch (e) { }
+      try {
+        CLOUD.leaveDuel(pvp.code);
+      } catch (e) {}
     }
     pvp = null;
     pvpGoal = 0;
@@ -1777,20 +2344,28 @@ function difficultyFor(sc, diffc) {
   // Arranca una carrera ya acordada en la sala (tras la cuenta atrás).
   function startPvp(room) {
     if (blockedMode('pvp')) {
-      if (typeof UI !== 'undefined' && UI.toast) UI.toast('El multijugador ya no está disponible', 'info');
+      if (typeof UI !== 'undefined' && UI.toast)
+        UI.toast('El multijugador ya no está disponible', 'info');
       return;
     }
     if (!room || !room.config || !window.MP) {
       UI.toast('La sala de multijugador no es válida', 'warning');
       return;
     }
-    const maps = DAT.MAPS.map(m => m.id);
-    const diffs = DAT.DIFFS.map(d => d.id);
+    const maps = DAT.MAPS.map((m) => m.id);
+    const diffs = DAT.DIFFS.map((d) => d.id);
     const cfg = MP.normalizeConfig(room.config, { maps: maps, diffs: diffs });
-    const uid = (window.CLOUD && CLOUD.session) ? (CLOUD.session().uid || '') : '';
-    const side = (room.host && room.host.uid === uid) ? 'host'
-      : (room.guest && room.guest.uid === uid) ? 'guest' : '';
-    if (!side) { UI.toast('No perteneces a esta sala', 'warning'); return; }
+    const uid = window.CLOUD && CLOUD.session ? CLOUD.session().uid || '' : '';
+    const side =
+      room.host && room.host.uid === uid
+        ? 'host'
+        : room.guest && room.guest.uid === uid
+          ? 'guest'
+          : '';
+    if (!side) {
+      UI.toast('No perteneces a esta sala', 'warning');
+      return;
+    }
     pvpCleanup();
     pvp = {
       code: room.code,
@@ -1802,9 +2377,9 @@ function difficultyFor(sc, diffc) {
       shown: false,
       reportT: 0,
       reportBusy: false,
-      cleaned: false
+      cleaned: false,
     };
-    pvpGoal = (cfg.mode === 'goal' && cfg.pipes > 0) ? cfg.pipes : 0;
+    pvpGoal = cfg.mode === 'goal' && cfg.pipes > 0 ? cfg.pipes : 0;
     pvpTimeLimit = cfg.time;
     if (window.CLOUD && CLOUD.watchDuel) pvp.stopWatch = CLOUD.watchDuel(room.code, pvpApplyRoom);
     startPlay('pvp');
@@ -1819,13 +2394,28 @@ function difficultyFor(sc, diffc) {
       cfg: Object.assign({}, pvp.cfg),
       goal: pvpGoal,
       timeLimit: pvpTimeLimit,
-      rival: opp ? { name: opp.name || 'Rival', pipes: opp.pipes || 0, score: opp.score || 0, finished: !!opp.finished, alive: opp.alive !== false } : null,
-      done: pvp.done
+      rival: opp
+        ? {
+            name: opp.name || 'Rival',
+            pipes: opp.pipes || 0,
+            score: opp.score || 0,
+            finished: !!opp.finished,
+            alive: opp.alive !== false,
+          }
+        : null,
+      done: pvp.done,
     };
   }
 
   function startPlay(m) {
-    const valid = m === undefined || m === 'free' || m === 'challenge' || m === 'replay' || m === 'zen' || m === 'boss' || m === 'wind';
+    const valid =
+      m === undefined ||
+      m === 'free' ||
+      m === 'challenge' ||
+      m === 'replay' ||
+      m === 'zen' ||
+      m === 'boss' ||
+      m === 'wind';
     if (m !== undefined && !valid) return; // modos no disponibles no inician vuelo
     if (blockedMode(m) || blockedMode(mode)) {
       // Con metas, Rompe récords, Duelo y Multijugador están retirados.
@@ -1842,9 +2432,15 @@ function difficultyFor(sc, diffc) {
     // Las habilidades automáticas se arman al preparar la partida, pero sus
     // efectos (tiempo, puntos, invulnerabilidad…) se activan en el primer
     // aleteo real para que no se consuman antes de empezar a volar.
-    pendingAutoTools = (mode !== 'replay' && !(mode === 'pvp' && pvp && !pvp.cfg.tools));
-    if (mode === 'pvp' && pvp) { pvp.reportT = 0; pvpReport(true); }
-    if (state !== 'play') { SND.startMusic(); return; }
+    pendingAutoTools = mode !== 'replay' && !(mode === 'pvp' && pvp && !pvp.cfg.tools);
+    if (mode === 'pvp' && pvp) {
+      pvp.reportT = 0;
+      pvpReport(true);
+    }
+    if (state !== 'play') {
+      SND.startMusic();
+      return;
+    }
     if (replayMode) startReplayExport();
     paused = false;
     autoPaused = false;
@@ -1865,18 +2461,24 @@ function difficultyFor(sc, diffc) {
         const stream = canvas.captureStream(30);
         const chunks = [];
         replayRec = new MediaRecorder(stream, { mimeType: 'video/webm' });
-        replayRec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
-        replayRec.onstop = () => { exportReplayBlob(new Blob(chunks, { type: 'video/webm' })); };
+        replayRec.ondataavailable = (e) => {
+          if (e.data && e.data.size) chunks.push(e.data);
+        };
+        replayRec.onstop = () => {
+          exportReplayBlob(new Blob(chunks, { type: 'video/webm' }));
+        };
         replayRec.start(250);
       }
-    } catch (e) { }
+    } catch (e) {}
   }
   function exportReplayBlob(blob) {
     try {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = 'piovuelo-replay.webm';
-      document.body.appendChild(a); a.click(); a.remove();
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
       UI.toast('🎬 Video del replay guardado (WebM)', 'good');
     } catch (e) {
       UI.toast('🎬 Replay grabado (compártelo desde Descargas)', 'info');
@@ -1896,20 +2498,46 @@ function difficultyFor(sc, diffc) {
   }
 
   // Nivel de mejora de una herramienta (0..8)
-  function toolLv(k) { return SAVE && SAVE.toolLevel ? SAVE.toolLevel(k) : 0; }
+  function toolLv(k) {
+    return SAVE && SAVE.toolLevel ? SAVE.toolLevel(k) : 0;
+  }
 
   // Herramientas en modo 'auto' se consumen al empezar la partida
   function consumeTools() {
-    rt.slow = false; rt.magnet = false; rt.coins = false; rt.boost = false; rt.luck = false; rt.score = false; rt.sprint = false; rt.hype = false; rt.oasis = false; rt.doble = false; rt.titan = false; rt.fenix = false; rt.para = false; rt.zoom = false; rt.mirilla = false; rt.amuleto = false; rt.rescate = false; rt.ticket = false; rt.radar = false; rt.bala = false; rt.flot = false; rt.legend = false;
+    rt.slow = false;
+    rt.magnet = false;
+    rt.coins = false;
+    rt.boost = false;
+    rt.luck = false;
+    rt.score = false;
+    rt.sprint = false;
+    rt.hype = false;
+    rt.oasis = false;
+    rt.doble = false;
+    rt.titan = false;
+    rt.fenix = false;
+    rt.para = false;
+    rt.zoom = false;
+    rt.mirilla = false;
+    rt.amuleto = false;
+    rt.rescate = false;
+    rt.ticket = false;
+    rt.radar = false;
+    rt.bala = false;
+    rt.flot = false;
+    rt.legend = false;
     oasisLast = 0;
     const s = SAVE.get();
     const used = [];
     const broken = [];
-    DAT.TOOLS.forEach(tool => {
+    DAT.TOOLS.forEach((tool) => {
       if (SAVE.toolModeVal(tool.key) !== 'auto') return;
       if ((s.items[tool.key] || 0) <= 0) return;
       // Una herramienta rota no se gasta ni se pierde: hay que repararla.
-      if (!SAVE.toolUsable(tool.key)) { broken.push(tool.icon); return; }
+      if (!SAVE.toolUsable(tool.key)) {
+        broken.push(tool.icon);
+        return;
+      }
       // Las herramientas permanentes (Reliquia del Pase) no gastan stock:
       // solo se desgastan y se reparan.
       if (!tool.permanent) s.items[tool.key]--;
@@ -1931,18 +2559,28 @@ function difficultyFor(sc, diffc) {
 
   // La Bala de Jade 🎯: cada 10 tubos, el ave lanza un proyectil a la moneda más cercana
   function balaShot() {
-    const ahead = coins.filter(c => c.x > bird.x);
+    const ahead = coins.filter((c) => c.x > bird.x);
     if (!ahead.length) return;
     const c = ahead.reduce((a, b) => (a.x < b.x ? a : b));
     coins.splice(coins.indexOf(c), 1);
     coinCount++;
     runColWorth += c.big ? 10 : 1;
-    let val = c.big ? 10 : Math.max(1, Math.round((1 + Math.floor(lvl / 5)) * (diff && diff.coinMul ? diff.coinMul : 1) * (mapCfgCur.coinMul || 1))) + (rt.luck ? (1 + toolLv('luck')) : 0);
+    let val = c.big
+      ? 10
+      : Math.max(
+          1,
+          Math.round(
+            (1 + Math.floor(lvl / 5)) *
+              (diff && diff.coinMul ? diff.coinMul : 1) *
+              (mapCfgCur.coinMul || 1),
+          ),
+        ) + (rt.luck ? 1 + toolLv('luck') : 0);
     if (!c.big && (eff.xc > t || rt.coins)) val = val * 2 + toolLv('coins');
     if (eff.ferro > t) val += 2;
     if (rt.legend) val = Math.ceil(val * 1.25); // la Reliquia también mejora el botín de la Bala
     SAVE.addCoins(val);
-    if (c.big) SND.sfx.power(); else SND.sfx.coin();
+    if (c.big) SND.sfx.power();
+    else SND.sfx.coin();
     if (mode === 'zen') {
       // sin monedas en modo Zen, pero la bala recompensa el reflejo
       score += 1;
@@ -1976,11 +2614,15 @@ function difficultyFor(sc, diffc) {
       const s = shots[i];
       s.x += s.vx * dt;
       s.life -= dt;
-      if (s.x > W + 20 || s.life <= 0) { shots.splice(i, 1); continue; }
+      if (s.x > W + 20 || s.life <= 0) {
+        shots.splice(i, 1);
+        continue;
+      }
       for (let j = enemies.length - 1; j >= 0; j--) {
         const e = enemies[j];
         const rr = s.r + e.r;
-        const dx = e.x - s.x, dy = e.y - s.y;
+        const dx = e.x - s.x,
+          dy = e.y - s.y;
         if (dx * dx + dy * dy > rr * rr) continue;
         enemies.splice(j, 1);
         shots.splice(i, 1);
@@ -1992,7 +2634,11 @@ function difficultyFor(sc, diffc) {
         SND.sfx.enemy();
         FX.text(e.x, e.y - 20, '🎯 ¡Eliminado!', 15, '#ffd54f');
         FX.burst(e.x, e.y, '#ffd54f', 16, 240, { big: true });
-        if (SAVE.get().set.vib && navigator.vibrate) { try { navigator.vibrate(28); } catch (err) { } }
+        if (SAVE.get().set.vib && navigator.vibrate) {
+          try {
+            navigator.vibrate(28);
+          } catch (err) {}
+        }
         updateHUD();
         break;
       }
@@ -2001,7 +2647,9 @@ function difficultyFor(sc, diffc) {
 
   // Dibuja la vista del Telescopio 🔭: silueta de los 2 próximos obstáculos
   function drawMirilla(ctx) {
-    const next = pipes.filter(p => !p.passed && (p.x + p.w > bird.x || (bird.x - bird.r < p.x + p.w))).slice(0, 2);
+    const next = pipes
+      .filter((p) => !p.passed && (p.x + p.w > bird.x || bird.x - bird.r < p.x + p.w))
+      .slice(0, 2);
     if (!next.length) return;
     ctx.save();
     ctx.strokeStyle = 'rgba(80, 232, 200, 0.75)';
@@ -2018,7 +2666,12 @@ function difficultyFor(sc, diffc) {
       ctx.moveTo(px, bot);
       ctx.lineTo(px, H - groundH);
       ctx.stroke();
-      ctx.fillRect(px + 4, top - 8 > 0 ? top - 56 : top, 3, Math.min(56, Math.max(0, bot - top - 16)));
+      ctx.fillRect(
+        px + 4,
+        top - 8 > 0 ? top - 56 : top,
+        3,
+        Math.min(56, Math.max(0, bot - top - 16)),
+      );
     }
     ctx.setLineDash([]);
     ctx.restore();
@@ -2026,15 +2679,37 @@ function difficultyFor(sc, diffc) {
 
   function applyToolEffect(key, curMode) {
     const lv = toolLv(key);
-    if (key === 'slow') { eff.slow = t + 5 + lv * 1.2; effDur.slow = 5 + lv * 1.2; }
-    else if (key === 'magnet') { eff.magnet = t + 7 + lv * 1.5; effDur.magnet = 7 + lv * 1.5; }
-    else if (key === 'coins') { eff.xc = t + 8 + lv * 1.5; effDur.xc = 8 + lv * 1.5; }
-    else if (key === 'luck') rt.luck = true;
+    if (key === 'slow') {
+      eff.slow = t + 5 + lv * 1.2;
+      effDur.slow = 5 + lv * 1.2;
+    } else if (key === 'magnet') {
+      eff.magnet = t + 7 + lv * 1.5;
+      effDur.magnet = 7 + lv * 1.5;
+    } else if (key === 'coins') {
+      eff.xc = t + 8 + lv * 1.5;
+      effDur.xc = 8 + lv * 1.5;
+    } else if (key === 'luck') rt.luck = true;
     else if (key === 'score') rt.score = true;
     else if (key === 'sprint') rt.sprint = true;
-    else if (key === 'boost') { score += 3 + toolLv('boost') * 2; FX.text(bird.x, bird.y - bird.r - 60, '🚀 ¡Empuje Turbo! +' + (3 + toolLv('boost') * 2), 14, '#a5d6ff'); }
-    else if (key === 'start' && curMode === 'free') { score += 5 + toolLv('start') * 3; FX.text(bird.x, bird.y - bird.r - 44, '✨ ¡Arranque Estelar! +' + (5 + toolLv('start') * 3), 14, '#ffe066'); }
-    else if (key === 'treasure') {
+    else if (key === 'boost') {
+      score += 3 + toolLv('boost') * 2;
+      FX.text(
+        bird.x,
+        bird.y - bird.r - 60,
+        '🚀 ¡Empuje Turbo! +' + (3 + toolLv('boost') * 2),
+        14,
+        '#a5d6ff',
+      );
+    } else if (key === 'start' && curMode === 'free') {
+      score += 5 + toolLv('start') * 3;
+      FX.text(
+        bird.x,
+        bird.y - bird.r - 44,
+        '✨ ¡Arranque Estelar! +' + (5 + toolLv('start') * 3),
+        14,
+        '#ffe066',
+      );
+    } else if (key === 'treasure') {
       const mv = 6 + toolLv('treasure');
       SAVE.addCoins(mv);
       score += 1;
@@ -2054,7 +2729,13 @@ function difficultyFor(sc, diffc) {
       FX.text(bird.x, bird.y - bird.r - 60, '🔥 ¡Racha Extra! +2/tubo', 14, '#ff9100');
     } else if (key === 'shield') {
       SAVE.addShield(1); // herramienta de la bolsa: suma al stock guardado
-      FX.text(bird.x, bird.y - bird.r - 60, '🛡️ ¡Escudo guardado +1! (' + SAVE.shieldCount() + ')', 14, '#29b6f6');
+      FX.text(
+        bird.x,
+        bird.y - bird.r - 60,
+        '🛡️ ¡Escudo guardado +1! (' + SAVE.shieldCount() + ')',
+        14,
+        '#29b6f6',
+      );
     } else if (key === 'ghost') {
       eff.ghost = t + 4 + toolLv('ghost');
       effDur.ghost = 4 + toolLv('ghost');
@@ -2159,7 +2840,13 @@ function difficultyFor(sc, diffc) {
       updateHUD();
     } else if (key === 'shieldx') {
       SAVE.addShield(2);
-      FX.text(bird.x, bird.y - bird.r - 60, '🛡️ ¡Doble Escudo! (' + SAVE.shieldCount() + ')', 14, '#29b6f6');
+      FX.text(
+        bird.x,
+        bird.y - bird.r - 60,
+        '🛡️ ¡Doble Escudo! (' + SAVE.shieldCount() + ')',
+        14,
+        '#29b6f6',
+      );
       updateHUD();
     } else if (key === 'ghostx') {
       eff.ghost = t + 7 + lv * 1.2;
@@ -2183,7 +2870,13 @@ function difficultyFor(sc, diffc) {
       updateHUD();
     } else if (key === 'escudox') {
       SAVE.addShield(3);
-      FX.text(bird.x, bird.y - bird.r - 60, '🛡️ ¡Triple Escudo! (' + SAVE.shieldCount() + ')', 14, '#29b6f6');
+      FX.text(
+        bird.x,
+        bird.y - bird.r - 60,
+        '🛡️ ¡Triple Escudo! (' + SAVE.shieldCount() + ')',
+        14,
+        '#29b6f6',
+      );
       updateHUD();
     } else if (key === 'saber') {
       const xp = 30 + toolLv('saber') * 6;
@@ -2198,18 +2891,74 @@ function difficultyFor(sc, diffc) {
       updateHUD();
     } else if (key === 'legend') {
       rt.legend = true;
-      FX.text(bird.x, bird.y - bird.r - 60, '🏆 ¡Reliquia del Pase! +1 por tubo y +25% monedas', 14, '#ffe066');
+      FX.text(
+        bird.x,
+        bird.y - bird.r - 60,
+        '🏆 ¡Reliquia del Pase! +1 por tubo y +25% monedas',
+        14,
+        '#ffe066',
+      );
       updateHUD();
     }
   }
 
-  const MANUAL_ORDER = ['magnet', 'coins', 'slow', 'luck', 'boost', 'score', 'sprint', 'start', 'treasure', 'clock', 'turbo', 'combo', 'shield', 'ghost', 'frenzy', 'eco', 'hype', 'bomb', 'aura', 'twin', 'oasis', 'doble', 'runa', 'titan', 'fenix', 'bateria', 'cris', 'ferro', 'para', 'zoom', 'mirilla', 'amuleto', 'rescate', 'ticket', 'radar', 'bala', 'flot', 'magnetx', 'slowx', 'coinsx', 'shieldx', 'ghostx', 'frenzyx', 'aurax', 'turbox', 'escudox', 'saber', 'tesorox', 'legend'];
+  const MANUAL_ORDER = [
+    'magnet',
+    'coins',
+    'slow',
+    'luck',
+    'boost',
+    'score',
+    'sprint',
+    'start',
+    'treasure',
+    'clock',
+    'turbo',
+    'combo',
+    'shield',
+    'ghost',
+    'frenzy',
+    'eco',
+    'hype',
+    'bomb',
+    'aura',
+    'twin',
+    'oasis',
+    'doble',
+    'runa',
+    'titan',
+    'fenix',
+    'bateria',
+    'cris',
+    'ferro',
+    'para',
+    'zoom',
+    'mirilla',
+    'amuleto',
+    'rescate',
+    'ticket',
+    'radar',
+    'bala',
+    'flot',
+    'magnetx',
+    'slowx',
+    'coinsx',
+    'shieldx',
+    'ghostx',
+    'frenzyx',
+    'aurax',
+    'turbox',
+    'escudox',
+    'saber',
+    'tesorox',
+    'legend',
+  ];
 
   // Herramientas armadas como 'manual': disponibles en la barra de vuelo
   function manualToolList() {
     const s = SAVE.get();
     const out = [];
-    DAT.TOOLS.forEach(t => {
+    DAT.TOOLS.forEach((t) => {
       if (SAVE.toolModeVal(t.key) === 'manual' && (s.items[t.key] || 0) > 0) out.push(t);
     });
     return out;
@@ -2226,7 +2975,7 @@ function difficultyFor(sc, diffc) {
       UI.toast('Las herramientas están desactivadas en esta sala', 'info');
       return;
     }
-    const tool = DAT.TOOLS.find(t => t.key === key);
+    const tool = DAT.TOOLS.find((t) => t.key === key);
     if (!tool || !SAVE.get() || (SAVE.get().items[key] || 0) < 1) return;
     if (!SAVE.toolUsable(key)) {
       SND.sfx.deny();
@@ -2242,8 +2991,10 @@ function difficultyFor(sc, diffc) {
     SND.sfx.power();
     FX.burst(bird.x, bird.y, '#cdefff', 12, 180);
     const info = SAVE.toolDurInfo(key);
-    UI.toast('👆 ' + tool.icon + ' ' + tool.name + ' activada · 🔧 ' + Math.round(left) + '/' + info.max,
-      left <= 0.0001 ? 'warning' : 'info');
+    UI.toast(
+      '👆 ' + tool.icon + ' ' + tool.name + ' activada · 🔧 ' + Math.round(left) + '/' + info.max,
+      left <= 0.0001 ? 'warning' : 'info',
+    );
     if (left <= 0.0001) UI.toast('🔧 ' + tool.name + ' se ha quedado sin durabilidad', 'warning');
     updateHUD();
   }
@@ -2308,33 +3059,55 @@ function difficultyFor(sc, diffc) {
     if (!p) autoPaused = false;
     UI.setPaused(p);
     UI.setHudVisible(!p);
-    if (p) SND.stopMusic(); else SND.startMusic();
+    if (p) SND.stopMusic();
+    else SND.startMusic();
   }
 
   function goMenu() {
     state = 'menu';
     paused = false;
     clearResumeCountdown();
-    for (const k in eff) eff[k] = 0;   // ningún cronómetro queda visible en el menú
+    for (const k in eff) eff[k] = 0; // ningún cronómetro queda visible en el menú
     effDur = {};
-    runShields = 0;        // los escudos recogidos no pasan al menú
+    runShields = 0; // los escudos recogidos no pasan al menú
     usedStockShield = false;
     if (typeof UI !== 'undefined' && UI.updateEffectTimers) UI.updateEffectTimers([]);
     pvpCleanup(); // salir del multijugador cierra/libera la sala
     if (window.RADAR) RADAR.setActive(false);
     if (mode === 'challenge' || mode === 'replay') {
       const saved = SAVE.get().set.mode;
-      mode = blockedMode(saved) || !['free', 'challenge', 'zen', 'boss', 'wind'].includes(saved) ? 'free' : saved;
+      mode =
+        blockedMode(saved) || !['free', 'challenge', 'zen', 'boss', 'wind'].includes(saved)
+          ? 'free'
+          : saved;
     } // salir del modo especial libera el modo
     if (blockedMode(mode)) mode = 'free';
     replayMode = false;
-    if (replayRec) { try { replayRec.stop(); } catch (e) { } replayRec = null; }
+    if (replayRec) {
+      try {
+        replayRec.stop();
+      } catch (e) {}
+      replayRec = null;
+    }
     challengeMap = null;
-    if (!bird) bird = { x: 0, y: 0, r: 17, vy: 0, wingPhase: 0, y0: 0, rot: 0, squish: 1, dead: false };
+    if (!bird)
+      bird = {
+        x: 0,
+        y: 0,
+        r: 17,
+        vy: 0,
+        wingPhase: 0,
+        y0: 0,
+        rot: 0,
+        squish: 1,
+        dead: false,
+      };
     bird.x = W * 0.5;
     bird.y0 = H * 0.34;
     bird.y = bird.y0;
-    bird.rot = 0; bird.vy = 0; bird.dead = false;
+    bird.rot = 0;
+    bird.vy = 0;
+    bird.dead = false;
     enemies = [];
     BG.init(SAVE.get().map);
     BG.reset();
@@ -2356,11 +3129,11 @@ function difficultyFor(sc, diffc) {
     const birdStage = SAVE.skinStage(S.skin);
     const birdGolden = !!skin.golden;
 
-    pipes.forEach(p => ENTS.drawPipe(ctx, p, BG.getMap(), groundH, W, H));
+    pipes.forEach((p) => ENTS.drawPipe(ctx, p, BG.getMap(), groundH, W, H));
     if (rt.mirilla && state === 'play') drawMirilla(ctx);
-    coins.forEach(c => ENTS.drawCoin(ctx, c, t));
-    enemies.forEach(e => ENTS.drawEnemy(ctx, e, t));
-    powers.forEach(pw => ENTS.drawPower(ctx, pw, t));
+    coins.forEach((c) => ENTS.drawCoin(ctx, c, t));
+    enemies.forEach((e) => ENTS.drawEnemy(ctx, e, t));
+    powers.forEach((pw) => ENTS.drawPower(ctx, pw, t));
     drawShots();
 
     birds.forEach((b) => {
@@ -2372,7 +3145,8 @@ function difficultyFor(sc, diffc) {
         if (eff.turbo > t) drawAura(ctx, b.x, b.y, b.r, '#ff5252');
         if (eff.combo > t) drawAura(ctx, b.x, b.y, b.r, '#ff9100');
         if (eff.clock > t) drawAura(ctx, b.x, b.y, b.r, '#4dd0e1');
-        if (runShields > 0 || (SAVE.shieldCount() > 0 && !usedStockShield)) drawAura(ctx, b.x, b.y, b.r, '#29b6f6');
+        if (runShields > 0 || (SAVE.shieldCount() > 0 && !usedStockShield))
+          drawAura(ctx, b.x, b.y, b.r, '#29b6f6');
         if (eff.ghost > t) drawAura(ctx, b.x, b.y, b.r, '#b388ff');
         if (eff.frenzy > t) drawAura(ctx, b.x, b.y, b.r, '#ff8a65');
         if (eff.bomb > t) drawAura(ctx, b.x, b.y, b.r, '#ffab91');
@@ -2384,10 +3158,16 @@ function difficultyFor(sc, diffc) {
         if (rt.fenix) drawAura(ctx, b.x, b.y, b.r, '#ffb74d');
       }
       ENTS.drawBird(ctx, b.x, b.y, {
-        skin, hat, t, wingPhase: b.wingPhase, squash: b.squish, rot: b.rot, r: b.r,
+        skin,
+        hat,
+        t,
+        wingPhase: b.wingPhase,
+        squash: b.squish,
+        rot: b.rot,
+        r: b.r,
         ghost: eff.ghost > t,
         stage: b === bird ? birdStage : 0,
-        golden: b === bird ? birdGolden : false
+        golden: b === bird ? birdGolden : false,
       });
     });
     if (mode === 'pvp' && pvp) drawPvpRival();
@@ -2444,15 +3224,27 @@ function difficultyFor(sc, diffc) {
     } else {
       const skin = DAT.getSkin(SAVE.get().skin);
       ENTS.drawBird(ctx, rx, ry, {
-        skin, hat: null, t, wingPhase: (o.time || 0) * 3, squash: 1, rot: 0, r: 20,
-        ghost: true, stage: 0, golden: false
+        skin,
+        hat: null,
+        t,
+        wingPhase: (o.time || 0) * 3,
+        squash: 1,
+        rot: 0,
+        r: 20,
+        ghost: true,
+        stage: 0,
+        golden: false,
       });
     }
     ctx.globalAlpha = 0.92;
     ctx.font = '900 11px "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
     ctx.fillStyle = dead ? '#ff8a80' : '#b3e5fc';
-    ctx.fillText(String(o.name || 'Rival').slice(0, 12) + (dead ? ' · 💀' : ''), rx, Math.max(14, ry - 28));
+    ctx.fillText(
+      String(o.name || 'Rival').slice(0, 12) + (dead ? ' · 💀' : ''),
+      rx,
+      Math.max(14, ry - 28),
+    );
     ctx.restore();
   }
 
@@ -2523,7 +3315,13 @@ function difficultyFor(sc, diffc) {
     const ry = H * 0.42 + Math.sin(t * 0.9) * 46 + lead * 8;
     const skin = DAT.getSkin('koi');
     ENTS.drawBird(ctx, rx, ry, {
-      skin, hat: null, t, wingPhase: Math.sin(t * 7) * 0.5 + 0.5, squash: 1, rot: 0, r: bird.r * 0.85
+      skin,
+      hat: null,
+      t,
+      wingPhase: Math.sin(t * 7) * 0.5 + 0.5,
+      squash: 1,
+      rot: 0,
+      r: bird.r * 0.85,
     });
     ctx.globalAlpha = 0.9;
     ctx.font = '700 11px "Segoe UI", sans-serif';
@@ -2537,9 +3335,10 @@ function difficultyFor(sc, diffc) {
   function armedLine() {
     const s = SAVE.get();
     const mine = [];
-    DAT.TOOLS.forEach(t => {
+    DAT.TOOLS.forEach((t) => {
       if (SAVE.toolModeVal(t.key) === 'auto' && (s.items[t.key] || 0) > 0) mine.push(t.icon);
-      else if (SAVE.toolModeVal(t.key) === 'manual' && (s.items[t.key] || 0) > 0) mine.push(t.icon + '?');
+      else if (SAVE.toolModeVal(t.key) === 'manual' && (s.items[t.key] || 0) > 0)
+        mine.push(t.icon + '?');
     });
     return mine.join(' ');
   }
@@ -2548,26 +3347,28 @@ function difficultyFor(sc, diffc) {
     ctx.globalAlpha = 0.95;
     ctx.font = '900 ' + Math.max(16, Math.min(20, W * 0.045)) + 'px "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
-    ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+    ctx.lineWidth = 4;
     ctx.strokeText('¡TOCA PARA VOLAR!', W / 2, H * 0.74);
     ctx.fillStyle = '#fff';
     ctx.fillText('¡TOCA PARA VOLAR!', W / 2, H * 0.74);
     ctx.font = '700 12px "Segoe UI", sans-serif';
-    const sub = mode === 'challenge'
-      ? '🌱 Semilla del día ' + dayKey() + ' · misma partida para todos · ¡Suma puntos!'
-      : mode === 'goal'
-        ? '🎯 Con metas · cruza ' + goalTarget + ' tubos para completar la carrera'
-        : mode === 'duel'
-        ? '🆚 Duelo de Aves · Pasa ' + DUEL_PIPES + ' tubos antes que la IA'
-        : mode === 'replay'
-          ? '🎬 Replay de tu mejor vuelo (se grabará un video)'
-          : mode === 'zen'
-            ? '🧘 Zen · sin tubos, solo vuelo, música y paisaje'
-            : mode === 'boss'
-              ? '👹 Boss cada ' + bossPendAt + ' tubos · ¡cruza sus huecos!'
-              : mode === 'wind'
-                ? '💨 Viento · tramos con ráfagas laterales y flechas'
-                : 'Esquiva tubos, monedas y enemigos';
+    const sub =
+      mode === 'challenge'
+        ? '🌱 Semilla del día ' + dayKey() + ' · misma partida para todos · ¡Suma puntos!'
+        : mode === 'goal'
+          ? '🎯 Con metas · cruza ' + goalTarget + ' tubos para completar la carrera'
+          : mode === 'duel'
+            ? '🆚 Duelo de Aves · Pasa ' + DUEL_PIPES + ' tubos antes que la IA'
+            : mode === 'replay'
+              ? '🎬 Replay de tu mejor vuelo (se grabará un video)'
+              : mode === 'zen'
+                ? '🧘 Zen · sin tubos, solo vuelo, música y paisaje'
+                : mode === 'boss'
+                  ? '👹 Boss cada ' + bossPendAt + ' tubos · ¡cruza sus huecos!'
+                  : mode === 'wind'
+                    ? '💨 Viento · tramos con ráfagas laterales y flechas'
+                    : 'Esquiva tubos, monedas y enemigos';
     const tools = armedLine();
     const line = (tools ? '🛠 ' + tools.trim() + ' · ' : '') + sub;
     ctx.strokeText(line, W / 2, H * 0.74 + 20);
@@ -2587,7 +3388,7 @@ function difficultyFor(sc, diffc) {
     ['frenzy', '🎇', 'Frenesí', '#ff8a65'],
     ['bomb', '🧨', 'Cosecha', '#ffab91'],
     ['aura', '🕉️', 'Aura', '#b388ff'],
-    ['ferro', '🧲', 'Ferro', '#ffb74d']
+    ['ferro', '🧲', 'Ferro', '#ffb74d'],
   ];
 
   // Lista única de cronómetros activos (misma fuente que dibuja el HUD).
@@ -2600,9 +3401,14 @@ function difficultyFor(sc, diffc) {
       const total = Math.max(0.1, effDur[key] || 1);
       const left = Math.max(0, until - t);
       out.push({
-        key: key, icon: EFFECT_META[i][1], label: EFFECT_META[i][2], color: EFFECT_META[i][3],
-        left: left, total: total, pct: Math.max(0, Math.min(1, left / total)),
-        state: left <= 2 ? 'expiring' : 'active'
+        key: key,
+        icon: EFFECT_META[i][1],
+        label: EFFECT_META[i][2],
+        color: EFFECT_META[i][3],
+        left: left,
+        total: total,
+        pct: Math.max(0, Math.min(1, left / total)),
+        state: left <= 2 ? 'expiring' : 'active',
       });
     }
     return out;
@@ -2629,7 +3435,11 @@ function difficultyFor(sc, diffc) {
     else if (stockAvail > 0) text = '🛡️ ' + stockAvail;
     else if (stock > 0) text = '🛡️ 0 +' + stock + '🔒';
     else text = '🛡️ 0';
-    let title = 'Escudos de la partida: ' + runShields + ' · Guardados: ' + stock +
+    let title =
+      'Escudos de la partida: ' +
+      runShields +
+      ' · Guardados: ' +
+      stock +
       ' · Máximo 1 guardado por partida';
     if (usedStockShield) title += ' (ya usaste 1 guardado en este vuelo)';
     return { text: text, title: title };
@@ -2648,11 +3458,13 @@ function difficultyFor(sc, diffc) {
     const timers = effectTimers();
     if (typeof UI !== 'undefined' && UI.updateEffectTimers) UI.updateEffectTimers(timers);
     const pf = document.getElementById('hudProgFill');
-    let prog = null, grad = '', levelText = '';
+    let prog = null,
+      grad = '',
+      levelText = '';
     if (mode === 'challenge') {
       levelText = '🌱 Semilla ' + dayKey();
       grad = 'linear-gradient(90deg,#b39ddb,#7c4dff)';
-      prog = Math.max(0, Math.min(100, score / 60 * 100));
+      prog = Math.max(0, Math.min(100, (score / 60) * 100));
     } else if (mode === 'goal') {
       levelText = '🎯 Meta ' + pipesDone + '/' + (goalTarget || SAVE.getGoalPipes());
       grad = 'linear-gradient(90deg,#ffe066,#ff9800)';
@@ -2663,8 +3475,11 @@ function difficultyFor(sc, diffc) {
       const Dx = curD(score);
       prog = fracTo(pipesDone, DUEL_PIPES, Dx);
     } else if (mode === 'pvp') {
-      const goalTxt = pvpGoal > 0 ? (pipesDone + '/' + pvpGoal) : ('∞ · ' + pipesDone + ' tubos');
-      levelText = '🌐 ' + goalTxt + (pvpTimeLimit > 0 ? ' · ⏱ ' + Math.max(0, Math.ceil(pvpTimeLimit - runSeconds)) + 's' : '');
+      const goalTxt = pvpGoal > 0 ? pipesDone + '/' + pvpGoal : '∞ · ' + pipesDone + ' tubos';
+      levelText =
+        '🌐 ' +
+        goalTxt +
+        (pvpTimeLimit > 0 ? ' · ⏱ ' + Math.max(0, Math.ceil(pvpTimeLimit - runSeconds)) + 's' : '');
       grad = 'linear-gradient(90deg,#4fc3f7,#1565c0)';
       prog = pvpGoal > 0 ? fracTo(pipesDone, pvpGoal, curD(effScore())) : null;
     } else if (mode === 'zen') {
@@ -2672,9 +3487,16 @@ function difficultyFor(sc, diffc) {
       grad = 'linear-gradient(90deg,#69f0ae,#00bfa5)';
       prog = (Math.floor(totalDist / 30) % 100) * 1;
     } else if (mode === 'boss') {
-      levelText = '👹 Boss · ' + pipesDone + ' tubos' + (bossGroup && !bossGroup.dead ? ' · ❤️ ' + bossGroup.hp : '');
+      levelText =
+        '👹 Boss · ' +
+        pipesDone +
+        ' tubos' +
+        (bossGroup && !bossGroup.dead ? ' · ❤️ ' + bossGroup.hp : '');
       grad = 'linear-gradient(90deg,#ff7043,#d32f2f)';
-      prog = bossGroup && !bossGroup.dead ? Math.max(0, Math.min(100, bossGroup.hp / 3 * 100)) : (pipesDone % bossPendAt) / bossPendAt * 100;
+      prog =
+        bossGroup && !bossGroup.dead
+          ? Math.max(0, Math.min(100, (bossGroup.hp / 3) * 100))
+          : ((pipesDone % bossPendAt) / bossPendAt) * 100;
     } else if (mode === 'wind') {
       levelText = '💨 Viento · ' + score;
       grad = 'linear-gradient(90deg,#81d4fa,#0277bd)';
@@ -2682,7 +3504,12 @@ function difficultyFor(sc, diffc) {
     } else if (mode === 'record') {
       levelText = '🎯 ' + runKills + ' eliminados · récord ' + Math.max(recordPrev, runKills);
       grad = 'linear-gradient(90deg,#ffd54f,#ff7043)';
-      prog = recordPrev > 0 ? Math.max(0, Math.min(100, runKills / recordPrev * 100)) : (runKills > 0 ? 100 : 0);
+      prog =
+        recordPrev > 0
+          ? Math.max(0, Math.min(100, (runKills / recordPrev) * 100))
+          : runKills > 0
+            ? 100
+            : 0;
     } else if (mode === 'replay') {
       levelText = '🎬 Replay';
       grad = 'linear-gradient(90deg,#b39ddb,#7c4dff)';
@@ -2692,14 +3519,24 @@ function difficultyFor(sc, diffc) {
     }
     setHudText('hudLevel', levelText);
     if (pf) {
-      if (hudCache.pfGrad !== grad) { pf.style.background = grad; hudCache.pfGrad = grad; }
-      const cp = prog === null
-        ? Math.max(0, Math.min(100, (score % LEVEL_STEP) / LEVEL_STEP * 100))
-        : Math.max(0, Math.min(100, prog));
+      if (hudCache.pfGrad !== grad) {
+        pf.style.background = grad;
+        hudCache.pfGrad = grad;
+      }
+      const cp =
+        prog === null
+          ? Math.max(0, Math.min(100, ((score % LEVEL_STEP) / LEVEL_STEP) * 100))
+          : Math.max(0, Math.min(100, prog));
       const w = cp + '%';
-      if (hudCache.pfW !== w) { pf.style.width = w; hudCache.pfW = w; }
+      if (hudCache.pfW !== w) {
+        pf.style.width = w;
+        hudCache.pfW = w;
+      }
       const full = cp >= 99.5;
-      if (hudCache.pfFull !== full) { pf.classList.toggle('full', full); hudCache.pfFull = full; }
+      if (hudCache.pfFull !== full) {
+        pf.classList.toggle('full', full);
+        hudCache.pfFull = full;
+      }
     }
     const rvEl = document.getElementById('hudRival');
     if (rvEl) {
@@ -2709,11 +3546,13 @@ function difficultyFor(sc, diffc) {
         if (o && o.uid) {
           const alive = o.alive !== false;
           const tSec = Math.max(0, Number(o.time) || Number(o.deathAt) || 0);
-          const detail = pvpGoal > 0
-            ? ((o.pipes || 0) + '/' + pvpGoal + ' tubos')
-            : (tSec.toFixed(1) + ' s');
-          rvEl.textContent = '🆚 ' + String(o.name || 'Rival').slice(0, 10) +
-            (alive ? ' · 🟢 ' : ' · 💀 ') + detail +
+          const detail =
+            pvpGoal > 0 ? (o.pipes || 0) + '/' + pvpGoal + ' tubos' : tSec.toFixed(1) + ' s';
+          rvEl.textContent =
+            '🆚 ' +
+            String(o.name || 'Rival').slice(0, 10) +
+            (alive ? ' · 🟢 ' : ' · 💀 ') +
+            detail +
             (pvpSelfDeath ? ' · 👁 espectador' : '');
           rvEl.style.color = alive ? '#b3e5fc' : '#ff8a80';
         } else {
@@ -2725,7 +3564,8 @@ function difficultyFor(sc, diffc) {
     }
     const shootBtn = document.getElementById('btnShoot');
     if (shootBtn) {
-      const canShoot = (mode === 'record' || (mode === 'pvp' && !!pvp)) && !pvpSelfDeath && !(bird && bird.dead);
+      const canShoot =
+        (mode === 'record' || (mode === 'pvp' && !!pvp)) && !pvpSelfDeath && !(bird && bird.dead);
       shootBtn.classList.toggle('hidden', !canShoot);
       shootBtn.disabled = !canShoot;
     }
@@ -2733,22 +3573,33 @@ function difficultyFor(sc, diffc) {
 
   // Progreso fraccionado de la barra del modo (sube sin saltos entre tubo y tubo)
   function fracTo(done, total, Dx) {
-    const base = done / total * 100;
+    const base = (done / total) * 100;
     if (bird.dead || clearedFlag || !pipes.length) return base;
     let ahead = null;
     for (let i = 0; i < pipes.length; i++) {
-      if (pipes[i].x + pipes[i].w > bird.x - bird.r) { ahead = pipes[i]; break; }
+      if (pipes[i].x + pipes[i].w > bird.x - bird.r) {
+        ahead = pipes[i];
+        break;
+      }
     }
     if (!ahead) return base;
-    const d = Math.max(0, (ahead.x - ahead.w) - (bird.x + bird.r));
+    const d = Math.max(0, ahead.x - ahead.w - (bird.x + bird.r));
     const frac = 1 - Math.min(1, d / (ahead.w + (Dx.spawnEvery || 200)));
-    return (done + Math.max(0, frac)) / total * 100;
+    return ((done + Math.max(0, frac)) / total) * 100;
   }
 
   return {
-    resize, loop, flap, startPlay, togglePause, setPaused, goMenu,
+    resize,
+    loop,
+    flap,
+    startPlay,
+    togglePause,
+    setPaused,
+    goMenu,
     setMode,
-    startPvp, getPvp: pvpInfo, leavePvp: pvpCleanup,
+    startPvp,
+    getPvp: pvpInfo,
+    leavePvp: pvpCleanup,
     getState: () => state,
     isPlay: () => state === 'play',
     waitingFly: () => state === 'play' && readyTap,
@@ -2757,11 +3608,21 @@ function difficultyFor(sc, diffc) {
     getResumeLeft: () => resumeLeft,
     getMode: () => mode,
     getBirds: () => birds,
-    getPipes: () => pipes.map(p => ({ x: p.x, w: p.w, gap: p.gap, gapHalf: p.gapHalf, big: !!p.big, boss: !!p.boss, seg: p.seg || 0 })),
-    getBoss: () => bossGroup ? { hp: bossGroup.hp, left: bossGroup.left, dead: !!bossGroup.dead } : null,
+    getPipes: () =>
+      pipes.map((p) => ({
+        x: p.x,
+        w: p.w,
+        gap: p.gap,
+        gapHalf: p.gapHalf,
+        big: !!p.big,
+        boss: !!p.boss,
+        seg: p.seg || 0,
+      })),
+    getBoss: () =>
+      bossGroup ? { hp: bossGroup.hp, left: bossGroup.left, dead: !!bossGroup.dead } : null,
     getEnemies: () => enemies,
-    getCoins: () => coins.map(c => ({ x: c.x, y: c.y, r: c.r, big: !!c.big })),
-    getPowers: () => powers.map(pw => ({ x: pw.x, y: pw.y, r: pw.r, type: pw.type })),
+    getCoins: () => coins.map((c) => ({ x: c.x, y: c.y, r: c.r, big: !!c.big })),
+    getPowers: () => powers.map((pw) => ({ x: pw.x, y: pw.y, r: pw.r, type: pw.type })),
     getEnv: () => ({ H, W, groundH, pipesDone, D: curD(effScore()) }),
     getEffectTimers: effectTimers,
     getShields: () => SAVE.shieldCount(), // stock guardado (compatibilidad)
@@ -2769,19 +3630,24 @@ function difficultyFor(sc, diffc) {
       run: runShields,
       stock: SAVE.shieldCount(),
       usedStock: usedStockShield,
-      stockUsable: usedStockShield ? 0 : SAVE.shieldCount()
+      stockUsable: usedStockShield ? 0 : SAVE.shieldCount(),
     }),
-    useBagTool, manualToolList, shoot,
+    useBagTool,
+    manualToolList,
+    shoot,
     getShots: () => shots,
     getKillRecord: () => SAVE.killRecord(),
     getScore: () => score,
     getGoal: () => goalTarget,
     getSeed: () => curSeed,
     getDist: () => Math.floor(totalDist / 30),
-    getW: () => W, getH: () => H,
-    canvas, ctx,
+    getW: () => W,
+    getH: () => H,
+    canvas,
+    ctx,
     forceRestart: newRun,
-    suspend, resumeLoop,
+    suspend,
+    resumeLoop,
     updateHudTools: updateHudTools,
     // Superficie interna para pruebas automáticas (no la usa la interfaz).
     __test: {
@@ -2807,7 +3673,9 @@ function difficultyFor(sc, diffc) {
       getEffDur: () => Object.assign({}, effDur),
       getRt: () => Object.assign({}, rt),
       getMapCfg: () => Object.assign({}, mapCfgCur),
-      setT: v => { t = v; },
+      setT: (v) => {
+        t = v;
+      },
       getT: () => t,
       tickResume: updateResumeCountdown,
       getRunShields: () => runShields,
@@ -2822,10 +3690,12 @@ function difficultyFor(sc, diffc) {
       recordEnd: recordEnd,
       shoot: shoot,
       getShots: () => shots,
-      setPvp: v => { pvp = v; },
+      setPvp: (v) => {
+        pvp = v;
+      },
       pvpGoal: () => pvpGoal,
       pipes: () => pipes,
-      bird: () => bird
-    }
+      bird: () => bird,
+    },
   };
 })();

@@ -5021,6 +5021,31 @@ window.UI = (function () {
     gfxRow.appendChild(pick2);
     gGame.appendChild(gfxRow);
 
+    // Estilo artístico del ave/escenario: vectorial clásico o retro pixel-art HD
+    const styleRow = document.createElement('div');
+    styleRow.className = 'set-row';
+    styleRow.innerHTML = '<span>🎨 Estilo visual</span>';
+    const stylePick = document.createElement('div');
+    stylePick.className = 'set-pick';
+    [
+      ['classic', 'Clásico'],
+      ['pixel', 'Pixel-art'],
+    ].forEach((st) => {
+      const b = document.createElement('button');
+      b.textContent = st[1];
+      b.className = (s.set.artStyle || 'classic') === st[0] ? 'active' : '';
+      b.onclick = () => {
+        SAVE.setSetting('artStyle', st[0]);
+        if (ENTS.setArtStyle) ENTS.setArtStyle(st[0]);
+        renderSettings();
+        SND.sfx.click();
+        toast('Estilo visual: ' + st[1], 'info');
+      };
+      stylePick.appendChild(b);
+    });
+    styleRow.appendChild(stylePick);
+    gGame.appendChild(styleRow);
+
     // Límite de FPS (0 = automático). Se aplica en el bucle real del juego.
     const fpsRow = document.createElement('div');
     fpsRow.className = 'set-row';
@@ -5295,6 +5320,7 @@ window.UI = (function () {
           if (SND.setMasterVol) SND.setMasterVol(st.volG);
           FX.setReduced(!!st.reduced);
           ENTS.setHC(!!st.hc);
+          if (ENTS.setArtStyle) ENTS.setArtStyle(st.artStyle || 'classic');
           document.body.classList.toggle('no-ui-anim', st.uiAnim === false);
           renderSettings();
           toast('↩ Ajustes restaurados', 'good');

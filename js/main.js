@@ -236,6 +236,7 @@ window.APP = (function () {
     SND.setVolumes(st.volS, st.volM, st.volG);
     FX.setReduced(!!st.reduced);
     ENTS.setHC(!!st.hc);
+    if (ENTS.setArtStyle) ENTS.setArtStyle(st.artStyle || 'classic');
     document.body.classList.toggle('no-ui-anim', st.uiAnim === false);
     G.setMode(st.mode || 'free');
     G.resize();
