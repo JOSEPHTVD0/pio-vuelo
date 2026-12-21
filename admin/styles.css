@@ -498,3 +498,107 @@ tbody tr:hover {
     font-size: 12px;
   }
 }
+
+/* ---------- Selector múltiple de recompensas (catálogo) ---------- */
+.btn.active {
+  background: linear-gradient(180deg, #2fbd76, #168a52);
+  border-color: #39d98a;
+  color: #04160c;
+}
+.reward-field {
+  background: #0a1326;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin: 8px 0;
+}
+.reward-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.reward-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #15213c;
+  border: 1px solid var(--line);
+  color: var(--txt);
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.reward-chip button {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--mut);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 0;
+  line-height: 1;
+}
+.reward-chip button:hover {
+  color: var(--danger);
+}
+.reward-chip .rw-qty {
+  width: 46px;
+  padding: 2px 4px;
+  text-align: center;
+  font-size: 11px;
+  border-radius: 6px;
+}
+.reward-card {
+  width: min(560px, 100%);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+}
+.reward-card #rewardTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0;
+}
+.reward-selected {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 30px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #0a1326;
+}
+.reward-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+  overflow-y: auto;
+  max-height: 40vh;
+  margin: 10px 0;
+  padding-right: 2px;
+}
+.reward-opt {
+  appearance: none;
+  border: 1.5px solid var(--line);
+  background: #15213c;
+  color: var(--txt);
+  padding: 8px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+  transition: 0.12s;
+}
+.reward-opt:hover {
+  border-color: var(--blue);
+}
+.reward-opt.on {
+  border-color: var(--acc);
+  background: #12331f;
+  color: #c8ffe0;
+}

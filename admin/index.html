@@ -826,6 +826,18 @@
                 >Fin (vacío = sin fin)<input id="evEnd" type="datetime-local"
               /></label>
             </div>
+            <div class="reward-field">
+              <div class="row">
+                <span class="muted grow"
+                  >🎁 Recompensas de catálogo (además de monedas/XP)</span
+                ><button class="btn small" id="evPickRewards" type="button">
+                  Elegir del catálogo
+                </button>
+              </div>
+              <div class="reward-chips" id="evRewardChips">
+                <span class="muted">Ninguna seleccionada</span>
+              </div>
+            </div>
             <div class="row wrap">
               <button class="btn primary" id="evSave">Publicar evento</button
               ><button class="btn ghost" id="evClear">Limpiar formulario</button
@@ -1400,6 +1412,36 @@
         <div class="row end">
           <button class="btn ghost" id="modalCancel">Cancelar</button
           ><button class="btn danger" id="modalOk">Confirmar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Selector múltiple de recompensas: catálogo enorme (skins, sombreros,
+         estelas, herramientas) para combinar y agregar a Eventos y Pases. -->
+    <div id="rewardModal" class="modal hidden">
+      <div class="modal-card reward-card">
+        <h3 id="rewardModalTitle">Elegir recompensas</h3>
+        <p class="muted">
+          Toca para seleccionar. Puedes combinar varios objetos del catálogo.
+        </p>
+        <div class="row">
+          <input
+            id="rewardSearch"
+            class="grow"
+            placeholder="Buscar por nombre o ID…"
+          />
+        </div>
+        <div class="tabs" id="rewardTabs">
+          <button class="btn small active" data-rw-tab="skins">🐤 Aves</button>
+          <button class="btn small" data-rw-tab="hats">🎩 Sombreros</button>
+          <button class="btn small" data-rw-tab="fx">💫 Estelas</button>
+          <button class="btn small" data-rw-tab="tools">🎒 Herramientas</button>
+        </div>
+        <div class="reward-selected" id="rewardSelected"></div>
+        <div class="reward-list" id="rewardList"></div>
+        <div class="row end">
+          <button class="btn ghost" id="rewardCancel">Cancelar</button
+          ><button class="btn primary" id="rewardOk">Usar selección</button>
         </div>
       </div>
     </div>

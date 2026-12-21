@@ -2289,16 +2289,24 @@ window.UI = (function () {
       grid.appendChild(h);
     }
 
+    // Orden de entrada escalonado: cada tarjeta aparece un pelín después que
+    // la anterior, para que la tienda se sienta viva en vez de estática.
+    let animIdx = 0;
+
     function addItem(item) {
       const isEquipped = equals === item.id;
       const locked = lockedByWeek[item.week];
       const div = document.createElement('div');
+      const rk = DAT.rarityKey ? DAT.rarityKey(item) : 'common';
       div.className =
-        'item' +
+        'item rarity-' +
+        rk +
         (isEquipped ? ' equipped' : '') +
         (locked ? ' locked-week' : '') +
         (DAT.isExclusive(item) ? ' exclusive-item' : '') +
+        (DAT.isNewThisWeek && DAT.isNewThisWeek(item) ? ' new-item' : '') +
         (!SAVE.owns(ownedList, item.id) && s.coins < item.price ? ' cant-afford' : '');
+      div.style.animationDelay = Math.min(animIdx++, 14) * 0.035 + 's';
       const art = document.createElement('div');
       art.className = 'i-art';
       const cv = document.createElement('canvas');
@@ -2397,6 +2405,7 @@ window.UI = (function () {
           const isEq = s.skin === g.id;
           const dv = document.createElement('div');
           dv.className = 'item gold-item' + (isEq ? ' equipped' : '');
+          dv.style.animationDelay = Math.min(animIdx++, 14) * 0.035 + 's';
           const art2 = document.createElement('div');
           art2.className = 'i-art';
           const cv2 = document.createElement('canvas');
@@ -2551,10 +2560,12 @@ window.UI = (function () {
     const grid = $('shopGrid');
     grid.innerHTML = ''; // la grilla se rellena de cero (compra/mejora re-invocan esto)
     const s = SAVE.get();
+    let animIdx = 0;
     // Las herramientas exclusivas del Pase no se venden: solo se ven en el inventario.
     DAT.TOOLS.filter((t) => !t.adminDisabled && !DAT.isExclusive(t)).forEach((tool) => {
       const div = document.createElement('div');
       div.className = 'item item-tool';
+      div.style.animationDelay = Math.min(animIdx++, 14) * 0.035 + 's';
       const art = document.createElement('div');
       art.className = 'i-art i-art-tool';
       art.textContent = tool.icon;
@@ -4707,7 +4718,26 @@ window.UI = (function () {
         if (ev.xp) reward.push('+' + ev.xp + ' XP');
         const mult = Math.max(1, Number(ev.mult) || 1);
         if (mult > 1) reward.push('x' + mult + ' monedas en partidas');
-        const hasReward = !!(ev.coins || ev.xp);
+        // Recompensas de catálogo (skins/sombreros/estelas/herramientas) elegidas
+        // con el selector múltiple del panel de admin.
+        const rewardItems = Array.isArray(ev.rewards) ? ev.rewards : [];
+        rewardItems.forEach((r) => {
+          const ico =
+            r.type === 'hat' ? '🎩' : r.type === 'fx' ? '💫' : r.type === 'tool' ? '🎒' : '🐤';
+          const def =
+            r.type === 'skin'
+              ? DAT.getSkin(r.id)
+              : r.type === 'hat'
+                ? DAT.getHat(r.id)
+                : r.type === 'fx'
+                  ? DAT.getFx(r.id)
+                  : DAT.getTool(r.id);
+          if (def)
+            reward.push(
+              ico + ' ' + def.name + (r.type === 'tool' && r.qty > 1 ? ' x' + r.qty : ''),
+            );
+        });
+        const hasReward = !!(ev.coins || ev.xp || rewardItems.length);
         const claimed = hasReward && SAVE.eventClaimed && SAVE.eventClaimed(ev.id);
         h +=
           '<div class="map-card active">' +
@@ -4755,7 +4785,8 @@ window.UI = (function () {
         const parts = [];
         if (r.coins) parts.push('+' + r.coins + ' 🪙');
         if (r.xp) parts.push('+' + r.xp + ' XP');
-        toast('🎉 ' + (parts.join(' ') || 'Recompensa reclamada'));
+        if (Array.isArray(r.items)) parts.push.apply(parts, r.items);
+        toast('🎉 ' + (parts.join(' · ') || 'Recompensa reclamada'));
         renderEvents();
         refreshHome();
       };

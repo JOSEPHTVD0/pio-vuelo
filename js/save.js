@@ -1679,19 +1679,56 @@ window.SAVE = (function () {
     if (!Array.isArray(data.eventsClaimed)) data.eventsClaimed = [];
     return data.eventsClaimed.indexOf(id) !== -1;
   }
+  // Recompensas de catálogo elegidas en el panel (selección múltiple de
+  // Eventos/Pases): cada entrada es { type: 'skin'|'hat'|'fx'|'tool', id, qty }.
+  // Se conceden una sola vez junto con las monedas/XP del evento.
+  function grantCatalogReward(r) {
+    if (!r || !r.type) return null;
+    if (r.type === 'skin' && r.id) {
+      if (owns(data.skinsOwned, r.id)) return null;
+      data.skinsOwned.push({ id: r.id });
+      const sk = DAT.getSkin ? DAT.getSkin(r.id) : null;
+      return sk ? sk.name : r.id;
+    }
+    if (r.type === 'hat' && r.id) {
+      if (owns(data.hatsOwned, r.id)) return null;
+      data.hatsOwned.push({ id: r.id });
+      const h = DAT.getHat ? DAT.getHat(r.id) : null;
+      return h ? h.name : r.id;
+    }
+    if (r.type === 'fx' && r.id) {
+      if (owns(data.fxOwned, r.id)) return null;
+      data.fxOwned.push({ id: r.id });
+      const f = DAT.getFx ? DAT.getFx(r.id) : null;
+      return f ? f.name : r.id;
+    }
+    if (r.type === 'tool' && r.id) {
+      const qty = Math.max(1, Math.min(20, Number(r.qty) || 1));
+      data.items[r.id] = (data.items[r.id] || 0) + qty;
+      const t = DAT.getTool ? DAT.getTool(r.id) : null;
+      return (t ? t.name : r.id) + ' x' + qty;
+    }
+    return null;
+  }
   function claimEvent(ev) {
     if (!ev || !ev.id) return null;
     if (!Array.isArray(data.eventsClaimed)) data.eventsClaimed = [];
     if (data.eventsClaimed.indexOf(ev.id) !== -1) return null;
     const coins = Math.max(0, Number(ev.coins) || 0);
     const xp = Math.max(0, Number(ev.xp) || 0);
-    if (!coins && !xp) return null;
+    const rewardsIn = Array.isArray(ev.rewards) ? ev.rewards : [];
+    if (!coins && !xp && !rewardsIn.length) return null;
     data.eventsClaimed.push(ev.id);
     if (data.eventsClaimed.length > 200) data.eventsClaimed.shift();
     if (coins) addCoins(coins);
     if (xp) addXp(xp);
+    const granted = [];
+    rewardsIn.forEach((r) => {
+      const label = grantCatalogReward(r);
+      if (label) granted.push(label);
+    });
     save();
-    return { coins: coins, xp: xp };
+    return { coins: coins, xp: xp, items: granted };
   }
   function adminSetStreak() {
     const now = new Date();

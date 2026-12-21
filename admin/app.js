@@ -1,4 +1,5 @@
 import { PIO_ADMIN_FIREBASE } from './firebase-config.js';
+import { MASTER_CATALOG } from './catalog-master.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js';
 import {
   getAuth,
@@ -133,6 +134,135 @@ function confirmAsk(title, body) {
     $('modalOk').onclick = () => done(true);
     $('modalCancel').onclick = () => done(false);
   });
+}
+
+/* ---------- Selector múltiple de recompensas (catálogo enorme) ----------
+   Un solo componente reutilizable para Eventos y Pases: el admin elige
+   tantos objetos como quiera (skins, sombreros, estelas, herramientas o
+   recompensas genéricas de monedas/XP) y los combina en una sola llamada.
+   openRewardPicker(selecciónInicial, onConfirm) abre el modal; onConfirm
+   recibe el array final [{type,id,qty}] cuando el admin confirma. */
+function rewardCatalogFor(tab) {
+  const type = tab === 'fx' ? 'fx' : tab === 'hats' ? 'hat' : tab === 'tools' ? 'tool' : 'skin';
+  const list = MASTER_CATALOG[tab] || [];
+  return list.map((o) => ({ ...o, type }));
+}
+// Busca la definición (nombre/ícono) de una recompensa elegida, por su type+id.
+function findCatalogDef(type, id) {
+  const key = type === 'hat' ? 'hats' : type === 'tool' ? 'tools' : type === 'fx' ? 'fx' : 'skins';
+  return (MASTER_CATALOG[key] || []).find((o) => o.id === id) || null;
+}
+function openRewardPicker(initial, onConfirm) {
+  let selection = (initial || []).map((r) => ({
+    type: r.type,
+    id: r.id,
+    qty: r.qty || 1,
+  }));
+  let tab = 'skins';
+  let q = '';
+  const modal = $('rewardModal');
+  const listEl = $('rewardList');
+  const selEl = $('rewardSelected');
+  function isSel(type, id) {
+    return selection.some((s) => s.type === type && s.id === id);
+  }
+  function toggle(type, id) {
+    const i = selection.findIndex((s) => s.type === type && s.id === id);
+    if (i === -1) selection.push({ type, id, qty: 1 });
+    else selection.splice(i, 1);
+    renderList();
+    renderSelected();
+  }
+  function renderSelected() {
+    if (!selection.length) {
+      selEl.innerHTML = '<span class="muted">Nada seleccionado todavía</span>';
+      return;
+    }
+    selEl.innerHTML = selection
+      .map((s, i) => {
+        const def = findCatalogDef(s.type, s.id);
+        const name = def ? def.name : s.id;
+        const icon = def ? def.icon : '🎁';
+        const qtyBox =
+          s.type === 'tool'
+            ? `<input type="number" min="1" max="20" value="${s.qty || 1}" class="rw-qty" data-rw-qty="${i}">`
+            : '';
+        return `<span class="reward-chip">${icon} ${esc(name)}${qtyBox}<button type="button" data-rw-rm="${i}">✕</button></span>`;
+      })
+      .join('');
+    selEl.querySelectorAll('[data-rw-rm]').forEach((b) => {
+      b.onclick = () => {
+        selection.splice(Number(b.dataset.rwRm), 1);
+        renderList();
+        renderSelected();
+      };
+    });
+    selEl.querySelectorAll('[data-rw-qty]').forEach((inp) => {
+      inp.oninput = () => {
+        const idx = Number(inp.dataset.rwQty);
+        selection[idx].qty = Math.max(1, Math.min(20, num(inp.value, 1)));
+      };
+    });
+  }
+  function renderList() {
+    const items = rewardCatalogFor(tab).filter(
+      (o) => !q || o.name.toLowerCase().includes(q) || o.id.toLowerCase().includes(q),
+    );
+    listEl.innerHTML =
+      items
+        .map(
+          (o) =>
+            `<button type="button" class="reward-opt${isSel(o.type, o.id) ? ' on' : ''}" data-rw-pick="${o.type}|${esc(o.id)}">${o.icon} ${esc(o.name)}</button>`,
+        )
+        .join('') || '<span class="muted">Sin resultados</span>';
+    listEl.querySelectorAll('[data-rw-pick]').forEach((b) => {
+      b.onclick = () => {
+        const [type, id] = b.dataset.rwPick.split('|');
+        toggle(type, id);
+      };
+    });
+  }
+  $('rewardTabs')
+    .querySelectorAll('[data-rw-tab]')
+    .forEach((b) => {
+      b.onclick = () => {
+        tab = b.dataset.rwTab;
+        $('rewardTabs')
+          .querySelectorAll('[data-rw-tab]')
+          .forEach((x) => x.classList.toggle('active', x === b));
+        renderList();
+      };
+    });
+  $('rewardSearch').value = '';
+  $('rewardSearch').oninput = () => {
+    q = $('rewardSearch').value.trim().toLowerCase();
+    renderList();
+  };
+  tab = 'skins';
+  $('rewardTabs')
+    .querySelectorAll('[data-rw-tab]')
+    .forEach((x) => x.classList.toggle('active', x.dataset.rwTab === 'skins'));
+  renderList();
+  renderSelected();
+  modal.classList.remove('hidden');
+  const close = () => modal.classList.add('hidden');
+  $('rewardCancel').onclick = () => {
+    close();
+  };
+  $('rewardOk').onclick = () => {
+    close();
+    onConfirm(selection.slice());
+  };
+}
+function rewardChipsHtml(rewards) {
+  if (!Array.isArray(rewards) || !rewards.length) return '';
+  return rewards
+    .map((r) => {
+      const def = findCatalogDef(r.type, r.id);
+      if (!def) return '';
+      return ` · ${def.icon} ${esc(def.name)}${r.type === 'tool' && r.qty > 1 ? ' x' + r.qty : ''}`;
+    })
+    .join('');
 }
 
 async function audit(action, targetType, targetId, summary, details = '', severity = 'info') {
@@ -1670,6 +1800,24 @@ async function loadAudit() {
    EVENTOS
    ================================================================== */
 let evEditing = null;
+let evRewards = [];
+function renderEvRewardChips() {
+  $('evRewardChips').innerHTML = evRewards.length
+    ? evRewards
+        .map((r) => {
+          const def = findCatalogDef(r.type, r.id);
+          if (!def) return '';
+          return `<span class="reward-chip">${def.icon} ${esc(def.name)}${r.type === 'tool' && r.qty > 1 ? ' x' + r.qty : ''}</span>`;
+        })
+        .join('')
+    : '<span class="muted">Ninguna seleccionada</span>';
+}
+$('evPickRewards').onclick = () => {
+  openRewardPicker(evRewards, (sel) => {
+    evRewards = sel;
+    renderEvRewardChips();
+  });
+};
 async function loadEvents() {
   try {
     const snap = await getDocs(collection(db, 'adminEvents'));
@@ -1685,7 +1833,7 @@ async function loadEvents() {
             (!e.end || num(e.end) >= now);
           const mult = Math.max(1, num(e.mult, 1));
           return `<tr><td>${esc(e.icon || '🎉')} ${esc(e.name)}</td><td>${esc(e.kind || 'reto')}</td><td>${esc(e.desc || '')}</td>
-        <td>+${num(e.coins)} 🪙 · +${num(e.xp)} XP${mult > 1 ? ' · x' + mult + ' monedas en partidas' : ''}</td>
+        <td>+${num(e.coins)} 🪙 · +${num(e.xp)} XP${mult > 1 ? ' · x' + mult + ' monedas en partidas' : ''}${rewardChipsHtml(e.rewards)}</td>
         <td>${live ? '<span class="pill">Activo</span>' : 'Inactivo'} · ${e.start ? fmt(num(e.start)) : 'ahora'} → ${e.end ? fmt(num(e.end)) : 'sin fin'}</td>
         <td><button class="btn small" data-ev-edit="${esc(e.id)}">✏️</button>
         <button class="btn small" data-ev-notify="${esc(e.id)}">Avisar</button>
@@ -1709,6 +1857,8 @@ async function loadEvents() {
             $('evActive').checked = e.active !== false;
             $('evStart').value = msToLocalInput(num(e.start));
             $('evEnd').value = msToLocalInput(num(e.end));
+            evRewards = Array.isArray(e.rewards) ? e.rewards.slice() : [];
+            renderEvRewardChips();
             toast('Evento cargado para editar');
           }),
       );
@@ -1778,6 +1928,11 @@ $('evSave').onclick = async () => {
     active: $('evActive').checked,
     start: localInputToMs($('evStart').value),
     end: localInputToMs($('evEnd').value),
+    rewards: evRewards.map((r) => ({
+      type: r.type,
+      id: r.id,
+      qty: r.qty || 1,
+    })),
     updatedAt: Date.now(),
     createdBy: me.uid,
   };
@@ -1814,6 +1969,8 @@ $('evClear').onclick = () => {
   $('evMult').value = 1;
   $('evKind').value = 'reto';
   $('evActive').checked = true;
+  evRewards = [];
+  renderEvRewardChips();
 };
 $('evDup').onclick = () => {
   evEditing = null;

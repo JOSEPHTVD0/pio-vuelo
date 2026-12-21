@@ -2376,6 +2376,21 @@ window.CLOUD = (function () {
       return snap.docs
         .map(function (d) {
           const e = d.data() || {};
+          // Recompensas de catálogo elegidas con el selector múltiple del panel
+          // (skins/sombreros/estelas/herramientas concretos, no solo monedas/XP).
+          const rewardsRaw = Array.isArray(e.rewards) ? e.rewards : [];
+          const rewards = rewardsRaw
+            .filter(function (r) {
+              return r && ['skin', 'hat', 'fx', 'tool'].indexOf(r.type) !== -1 && r.id;
+            })
+            .slice(0, 12)
+            .map(function (r) {
+              return {
+                type: String(r.type),
+                id: String(r.id).slice(0, 64),
+                qty: clampInt(r.qty, 1, 20) || 1,
+              };
+            });
           return {
             id: d.id,
             name: String(e.name || 'Evento').slice(0, 48),
@@ -2385,6 +2400,7 @@ window.CLOUD = (function () {
             coins: clampInt(e.coins, 0, 999999),
             xp: clampInt(e.xp, 0, 999999),
             mult: Math.max(1, Math.min(5, Number(e.mult) || 1)),
+            rewards: rewards,
             active: e.active !== false,
             start: Math.max(0, Number(e.start) || 0),
             end: Math.max(0, Number(e.end) || 0),

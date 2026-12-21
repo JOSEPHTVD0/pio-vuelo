@@ -3108,7 +3108,19 @@ window.G = (function () {
     bird.rot = 0;
     bird.vy = 0;
     bird.dead = false;
+    // La partida recién terminada deja tubos, monedas, power-ups y disparos
+    // "congelados" en pantalla (solo los tubos/enemigos se desplazaban en el
+    // bucle de fondo). Sin esto, la pantalla de inicio se veía "bugueada" con
+    // restos de la última ronda hasta que el navegador recargaba.
+    pipes = [];
+    coins = [];
+    powers = [];
     enemies = [];
+    shots = [];
+    bossGroup = null;
+    rival = null;
+    FX.clear();
+    FX.shake(0);
     BG.init(SAVE.get().map);
     BG.reset();
     if (SND.setMapTheme) SND.setMapTheme(SAVE.get().map);
