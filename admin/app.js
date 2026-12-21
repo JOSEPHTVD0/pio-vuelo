@@ -484,6 +484,7 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
     const titles = {
       guide: 'Guía: qué puedo editar',
       players: 'Jugadores',
+      analytics: 'Analíticas y estadísticas',
       rankings: 'Rankings y récords',
       economy: 'Economía y recompensas',
       events: 'Eventos',
@@ -523,6 +524,7 @@ function refreshAll() {
 function loadSection() {
   if (currentSection === 'guide') return; // sección estática, no carga datos
   if (currentSection === 'players') loadPlayers($('playerSearch').value.trim());
+  if (currentSection === 'analytics') loadAnalytics();
   if (currentSection === 'rankings') loadRankings();
   if (currentSection === 'economy') loadConfig();
   if (currentSection === 'events') {
@@ -587,6 +589,157 @@ async function loadDashboard() {
     $('backendPill').textContent = 'Firebase conectado';
   } catch (e) {
     $('backendPill').textContent = 'Sin acceso a Firebase';
+    toast(e.message, true);
+  }
+}
+
+// Hora de la última actividad de un jugador: puede venir como Timestamp de
+// Firestore (serverTimestamp, tiene .toMillis()) o como número crudo
+// (Date.now(), que es lo que escriben algunas herramientas del panel).
+function toMillis(v) {
+  if (v && typeof v.toMillis === 'function') return v.toMillis();
+  return num(v, 0);
+}
+const ANALYTICS_CATALOG_TYPES = [
+  'skins',
+  'hats',
+  'effects',
+  'maps',
+  'tools',
+  'eggs',
+  'decor',
+  'achievements',
+  'missions',
+  'difficulties',
+];
+// Todo lo que se ve aquí se calcula al vuelo a partir de las mismas
+// colecciones que ya usan el resto de secciones (jugadores, catálogo,
+// eventos, sanciones): no hay ninguna colección nueva ni se escribe nada.
+async function loadAnalytics() {
+  try {
+    const now = Date.now();
+    const DAY = 86400000;
+    const playersSnap = await getDocs(collection(db, 'players'));
+    let active24 = 0,
+      active7 = 0,
+      active30 = 0,
+      sumLevel = 0,
+      sumBest = 0,
+      sumCoins = 0,
+      sumParts = 0,
+      sumShields = 0;
+    const total = playersSnap.size;
+    playersSnap.forEach((d) => {
+      const p = d.data() || {};
+      const age = now - toMillis(p.updatedAt);
+      if (age >= 0 && age <= DAY) active24++;
+      if (age >= 0 && age <= 7 * DAY) active7++;
+      if (age >= 0 && age <= 30 * DAY) active30++;
+      sumLevel += num(p.level, 1);
+      sumBest += num(p.best);
+      sumCoins += num(p.coins);
+      sumParts += num(p.parts);
+      sumShields += num(p.shields);
+    });
+    $('anTotal').textContent = total;
+    $('an24h').textContent = active24;
+    $('an7d').textContent = active7;
+    $('an30d').textContent = active30;
+    $('anAvgLevel').textContent = total ? (sumLevel / total).toFixed(1) : '0';
+    $('anAvgBest').textContent = total ? Math.round(sumBest / total) : '0';
+    $('anCoins').textContent = sumCoins.toLocaleString('es');
+    $('anParts').textContent = sumParts.toLocaleString('es');
+    $('anShields').textContent = sumShields.toLocaleString('es');
+    $('anCoinsAvg').textContent = total ? Math.round(sumCoins / total).toLocaleString('es') : '0';
+
+    const catRows = await Promise.all(
+      ANALYTICS_CATALOG_TYPES.map(async (type) => {
+        const snap = await getDocs(collection(db, 'catalog', type, 'items')).catch(() => ({
+          docs: [],
+        }));
+        let activeN = 0,
+          inactiveN = 0,
+          priceSum = 0,
+          priceN = 0;
+        snap.docs.forEach((d) => {
+          const v = d.data() || {};
+          if (v.enabled === false) inactiveN++;
+          else activeN++;
+          if (typeof v.price === 'number') {
+            priceSum += v.price;
+            priceN++;
+          }
+        });
+        return {
+          type,
+          total: snap.docs.length,
+          active: activeN,
+          inactive: inactiveN,
+          avgPrice: priceN ? Math.round(priceSum / priceN) : null,
+        };
+      }),
+    );
+    $('anCatalogTable').querySelector('tbody').innerHTML =
+      catRows
+        .map(
+          (r) =>
+            `<tr><td>${esc(r.type)}</td><td>${r.total}</td><td>${r.active}</td><td>${r.inactive}</td><td>${r.avgPrice == null ? '—' : r.avgPrice + ' 🪙'}</td></tr>`,
+        )
+        .join('') || '<tr><td colspan="5" class="muted">Sin datos</td></tr>';
+
+    const eventsSnap = await getDocs(collection(db, 'adminEvents'));
+    const cgEvents = eventsSnap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .filter((e) => e.communityGoal && Array.isArray(e.communityGoal.tiers));
+    const cgRows = await Promise.all(
+      cgEvents.map(async (e) => {
+        const snap = await getDoc(doc(db, 'adminEvents', e.id, 'community', 'counter')).catch(
+          () => null,
+        );
+        const progress = snap && snap.exists() ? num(snap.data().progress) : 0;
+        const live =
+          e.active !== false && (!e.start || num(e.start) <= now) && (!e.end || num(e.end) >= now);
+        return {
+          name: e.name || e.id,
+          progress,
+          metric: e.communityGoal.metric,
+          tiers: e.communityGoal.tiers.length,
+          live,
+        };
+      }),
+    );
+    cgRows.sort((a, b) => b.progress - a.progress);
+    $('anEventsTable').querySelector('tbody').innerHTML =
+      cgRows
+        .map(
+          (r) =>
+            `<tr><td>${esc(r.name)}</td><td>${r.progress.toLocaleString('es')}</td><td>${esc(r.metric)}</td><td>${r.tiers}</td><td>${r.live ? '<span class="pill">Activo</span>' : 'Inactivo'}</td></tr>`,
+        )
+        .join('') ||
+      '<tr><td colspan="5" class="muted">Ningún evento tiene meta comunitaria</td></tr>';
+
+    const sanSnap = await getDocs(collection(db, 'adminSanctions')).catch(() => ({ docs: [] }));
+    const byType = {};
+    sanSnap.docs.forEach((d) => {
+      const s = d.data() || {};
+      if (s.until && num(s.until) < now) return; // expirada
+      const t = s.type || 'aviso';
+      byType[t] = (byType[t] || 0) + 1;
+    });
+    const sanTypeLabels = {
+      aviso: 'Aviso',
+      silencio: 'Silencio',
+      suspension: 'Suspensión',
+    };
+    const sanKeys = Object.keys(sanTypeLabels).concat(
+      Object.keys(byType).filter((k) => !sanTypeLabels[k]),
+    );
+    $('anSanctionsTable').querySelector('tbody').innerHTML =
+      sanKeys
+        .filter((k) => byType[k])
+        .map((k) => `<tr><td>${esc(sanTypeLabels[k] || k)}</td><td>${byType[k]}</td></tr>`)
+        .join('') || '<tr><td colspan="2" class="muted">Sin sanciones activas</td></tr>';
+  } catch (e) {
     toast(e.message, true);
   }
 }
@@ -698,6 +851,9 @@ function openPlayer(p) {
     $(id).value = v;
   });
   $('progUid').textContent = p.uid;
+  $('itemGrantUid').textContent = p.uid;
+  itemGrantPending = [];
+  renderItemGrantSelected();
   $('runsWrap').classList.add('hidden');
   $('rawSave').value = '';
   $('rawSave').classList.add('hidden');
@@ -1171,6 +1327,82 @@ $('progResetAll').onclick = async () => {
     );
     toast('Progreso reiniciado');
     loadPlayers($('playerSearch').value.trim());
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+
+/* Entregar un objeto concreto del catálogo (skin/sombrero/estela/herramienta)
+   a un jugador puntual, reutilizando el mismo selector múltiple que ya usan
+   eventos y temporadas, pero escribiendo directo en su copia de progreso. */
+let itemGrantPending = [];
+function renderItemGrantSelected() {
+  const el = $('itemGrantSelected');
+  if (!el) return;
+  if (!itemGrantPending.length) {
+    el.innerHTML = '<span class="muted">Nada seleccionado todavía</span>';
+    return;
+  }
+  el.innerHTML = itemGrantPending
+    .map((s) => {
+      const def = findCatalogDef(s.type, s.id);
+      const name = def ? def.name : s.id;
+      const icon = def ? def.icon : '🎁';
+      const qty = s.type === 'tool' ? ` x${s.qty || 1}` : '';
+      return `<span class="reward-chip">${icon} ${esc(name)}${qty}</span>`;
+    })
+    .join('');
+}
+$('itemGrantPick').onclick = () => {
+  if (!currentPlayer) {
+    toast('Selecciona un jugador', true);
+    return;
+  }
+  openRewardPicker(itemGrantPending, (sel) => {
+    itemGrantPending = sel;
+    renderItemGrantSelected();
+  });
+};
+$('itemGrantSend').onclick = async () => {
+  if (!currentPlayer) {
+    toast('Selecciona un jugador', true);
+    return;
+  }
+  if (!itemGrantPending.length) {
+    toast('Elige al menos un objeto primero', true);
+    return;
+  }
+  const names = itemGrantPending
+    .map((s) => (findCatalogDef(s.type, s.id) || {}).name || s.id)
+    .join(', ');
+  if (!(await confirmAsk('Entregar objetos', `${names} a ${currentPlayer.name}.`))) return;
+  try {
+    const items = itemGrantPending.slice();
+    await patchSave(currentPlayer.uid, 'entregar_objeto', (s) => {
+      const addOwned = (key, id) => {
+        const arr = Array.isArray(s[key]) ? s[key] : [];
+        if (!arr.some((a) => a && a.id === id)) arr.push({ id });
+        s[key] = arr;
+        if (key === 'decorOwned') {
+          s.decor = s.decor || {};
+          s.decor.decorOwned = arr;
+        }
+      };
+      items.forEach((it) => {
+        if (it.type === 'skin') addOwned('skinsOwned', it.id);
+        else if (it.type === 'hat') addOwned('hatsOwned', it.id);
+        else if (it.type === 'fx') addOwned('fxOwned', it.id);
+        else if (it.type === 'tool') {
+          s.items = s.items && typeof s.items === 'object' ? s.items : {};
+          s.items[it.id] = num(s.items[it.id]) + Math.max(1, Math.min(20, num(it.qty, 1)));
+        }
+      });
+      return s;
+    });
+    await sendNotice(currentPlayer.uid, 'Objetos recibidos', names.slice(0, 120));
+    toast('Objetos entregados');
+    itemGrantPending = [];
+    renderItemGrantSelected();
   } catch (e) {
     toast(e.message, true);
   }
@@ -2001,6 +2233,36 @@ $('evCgAddTier').onclick = () => {
 fillEvMapDatalist();
 updateEvRecFieldsVisibility();
 
+// Rellena el formulario del editor de eventos con los datos de `e`. Se usa
+// tanto para "editar" (deja evEditing con el id real) como para "duplicar"
+// (evEditing queda en null desde el llamador, así al Publicar se crea un
+// documento nuevo en vez de pisar el original).
+function fillEventForm(e, opts) {
+  const asCopy = opts && opts.asCopy;
+  $('evName').value = (e.name || '') + (asCopy ? ' (copia)' : '');
+  $('evIcon').value = e.icon || '🎉';
+  $('evDesc').value = e.desc || '';
+  $('evKind').value = e.kind || 'reto';
+  $('evCoins').value = num(e.coins);
+  $('evXp').value = num(e.xp);
+  $('evMult').value = Math.max(1, num(e.mult, 1));
+  $('evActive').checked = asCopy ? false : e.active !== false;
+  $('evStart').value = msToLocalInput(num(e.start));
+  $('evEnd').value = msToLocalInput(num(e.end));
+  evRewards = Array.isArray(e.rewards) ? e.rewards.slice() : [];
+  renderEvRewardChips();
+  fillEvRecurrenceForm(e.recurrence || null);
+  $('evExclusiveMap').value = e.exclusiveMapId || '';
+  $('evCgMetric').value = (e.communityGoal && e.communityGoal.metric) || '';
+  evCgTiers =
+    e.communityGoal && Array.isArray(e.communityGoal.tiers)
+      ? e.communityGoal.tiers.map((t) => ({ at: t.at, reward: t.reward || {} }))
+      : [];
+  evCgPendingItems = [];
+  renderEvCgPendingReward();
+  renderEvCgTiers();
+}
+
 async function loadEvents() {
   try {
     const snap = await getDocs(collection(db, 'adminEvents'));
@@ -2028,6 +2290,7 @@ async function loadEvents() {
         <td>+${num(e.coins)} 🪙 · +${num(e.xp)} XP${mult > 1 ? ' · x' + mult + ' monedas en partidas' : ''}${rewardChipsHtml(e.rewards)}</td>
         <td>${live ? '<span class="pill">Activo</span>' : 'Inactivo'} · ${e.start ? fmt(num(e.start)) : 'ahora'} → ${e.end ? fmt(num(e.end)) : 'sin fin'}${esc(recTag)}${extraTag}</td>
         <td><button class="btn small" data-ev-edit="${esc(e.id)}">✏️</button>
+        <button class="btn small" data-ev-dup="${esc(e.id)}">⧉ Duplicar</button>
         <button class="btn small" data-ev-notify="${esc(e.id)}">Avisar</button>
         <button class="btn small danger" data-ev-del="${esc(e.id)}">Borrar</button></td></tr>`;
         })
@@ -2039,32 +2302,21 @@ async function loadEvents() {
           (b.onclick = () => {
             const e = rows.find((x) => x.id === b.dataset.evEdit);
             evEditing = e.id;
-            $('evName').value = e.name || '';
-            $('evIcon').value = e.icon || '🎉';
-            $('evDesc').value = e.desc || '';
-            $('evKind').value = e.kind || 'reto';
-            $('evCoins').value = num(e.coins);
-            $('evXp').value = num(e.xp);
-            $('evMult').value = Math.max(1, num(e.mult, 1));
-            $('evActive').checked = e.active !== false;
-            $('evStart').value = msToLocalInput(num(e.start));
-            $('evEnd').value = msToLocalInput(num(e.end));
-            evRewards = Array.isArray(e.rewards) ? e.rewards.slice() : [];
-            renderEvRewardChips();
-            fillEvRecurrenceForm(e.recurrence || null);
-            $('evExclusiveMap').value = e.exclusiveMapId || '';
-            $('evCgMetric').value = (e.communityGoal && e.communityGoal.metric) || '';
-            evCgTiers =
-              e.communityGoal && Array.isArray(e.communityGoal.tiers)
-                ? e.communityGoal.tiers.map((t) => ({
-                    at: t.at,
-                    reward: t.reward || {},
-                  }))
-                : [];
-            evCgPendingItems = [];
-            renderEvCgPendingReward();
-            renderEvCgTiers();
+            fillEventForm(e);
             toast('Evento cargado para editar');
+          }),
+      );
+    $('eventsTable')
+      .querySelectorAll('[data-ev-dup]')
+      .forEach(
+        (b) =>
+          (b.onclick = () => {
+            const e = rows.find((x) => x.id === b.dataset.evDup);
+            // No se copia evEditing: al guardar se crea un evento nuevo, el
+            // original queda intacto.
+            evEditing = null;
+            fillEventForm(e, { asCopy: true });
+            toast('Copia lista para ajustar y publicar como evento nuevo');
           }),
       );
     $('eventsTable')
@@ -2509,9 +2761,29 @@ async function loadSeasons() {
           (s) => `<tr>
       <td class="mono">${esc(s.key)}</td><td>${esc(s.name || '')}</td><td>${esc(s.passName || '')}</td>
       <td>${num(s.premiumPrice)}</td><td>${s.active ? '<span class="pill">Activa</span>' : '—'}</td>
-      <td><button class="btn small" data-se-edit="${esc(s.key)}">✏️</button> <button class="btn small danger" data-se-del="${esc(s.key)}">Borrar</button></td></tr>`,
+      <td><button class="btn small" data-se-edit="${esc(s.key)}">✏️</button> ${s.key === 'current' ? '' : `<button class="btn small" data-se-dup="${esc(s.key)}">⧉ Duplicar</button>`} <button class="btn small danger" data-se-del="${esc(s.key)}">Borrar</button></td></tr>`,
         )
         .join('') || '<tr><td colspan="6" class="muted">Sin temporadas</td></tr>';
+    function fillSeasonForm(s, opts) {
+      const asCopy = opts && opts.asCopy;
+      $('seKey').value = asCopy ? s.key + '-copia' : s.key;
+      $('seName').value = (s.name || '') + (asCopy ? ' (copia)' : '');
+      $('sePassName').value = s.passName || '';
+      $('seIcon').value = s.icon || '';
+      $('seAccent').value = s.accent || '';
+      $('sePrice').value = num(s.premiumPrice);
+      $('seMonths').value = s.months || '';
+      $('seYear').value = asCopy
+        ? num(s.year, new Date().getFullYear()) + 1
+        : num(s.year, new Date().getFullYear());
+      $('seActive').checked = asCopy ? false : s.active === true;
+      seTiersRows = (s.tiers || []).map(tierToRow);
+      sePremiumRows = (s.premiumTiers || []).map(tierToRow);
+      seSeasonRows = (s.seasonTiers || []).map(tierToRow);
+      renderSeTiers();
+      renderSePremium();
+      renderSeSeason();
+    }
     $('seasonsTable')
       .querySelectorAll('[data-se-edit]')
       .forEach(
@@ -2519,22 +2791,19 @@ async function loadSeasons() {
           (b.onclick = () => {
             const s = rows.find((x) => x.key === b.dataset.seEdit);
             seEditing = s.key;
-            $('seKey').value = s.key;
-            $('seName').value = s.name || '';
-            $('sePassName').value = s.passName || '';
-            $('seIcon').value = s.icon || '';
-            $('seAccent').value = s.accent || '';
-            $('sePrice').value = num(s.premiumPrice);
-            $('seMonths').value = s.months || '';
-            $('seYear').value = num(s.year, new Date().getFullYear());
-            $('seActive').checked = s.active === true;
-            seTiersRows = (s.tiers || []).map(tierToRow);
-            sePremiumRows = (s.premiumTiers || []).map(tierToRow);
-            seSeasonRows = (s.seasonTiers || []).map(tierToRow);
-            renderSeTiers();
-            renderSePremium();
-            renderSeSeason();
+            fillSeasonForm(s);
             toast('Temporada cargada');
+          }),
+      );
+    $('seasonsTable')
+      .querySelectorAll('[data-se-dup]')
+      .forEach(
+        (b) =>
+          (b.onclick = () => {
+            const s = rows.find((x) => x.key === b.dataset.seDup);
+            seEditing = null;
+            fillSeasonForm(s, { asCopy: true });
+            toast('Copia lista: ajusta la clave/nombre y guarda como temporada nueva');
           }),
       );
     $('seasonsTable')

@@ -15,12 +15,13 @@
 }
 body {
   margin: 0;
-  background: radial-gradient(1200px 700px at 85% -10%, #1d3a6b55, transparent), var(--bg);
+  background:
+    radial-gradient(1200px 700px at 85% -10%, #1d3a6b55, transparent), var(--bg);
   color: var(--txt);
   font:
     14px/1.45 system-ui,
     -apple-system,
-    'Segoe UI',
+    "Segoe UI",
     Roboto,
     sans-serif;
   min-height: 100vh;
@@ -237,6 +238,18 @@ nav {
   color: var(--mut);
   font-size: 12.5px;
   line-height: 1.45;
+}
+.nav-group-label {
+  margin: 10px 4px 2px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--mut);
+  opacity: 0.7;
+}
+.nav-group-label:first-child {
+  margin-top: 0;
 }
 .nav-btn {
   display: flex;
@@ -582,7 +595,7 @@ tbody tr:hover {
   color: var(--mut);
   min-width: 26px;
 }
-.tier-row input[type='number'] {
+.tier-row input[type="number"] {
   width: 84px;
 }
 .tier-row .tier-rewards {

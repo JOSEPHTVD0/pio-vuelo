@@ -75,20 +75,22 @@
           <button class="nav-btn" data-section="guide">
             <span>📖</span> Guía: qué puedo editar
           </button>
+          <div class="nav-group-label">Jugadores</div>
           <button class="nav-btn active" data-section="players">
             <span>👥</span> Jugadores
+          </button>
+          <button class="nav-btn" data-section="sanctions">
+            <span>⛔</span> Sanciones
           </button>
           <button class="nav-btn" data-section="rankings">
             <span>🏆</span> Rankings
           </button>
-          <button class="nav-btn" data-section="economy">
-            <span>💰</span> Economía
+          <button class="nav-btn" data-section="analytics">
+            <span>📊</span> Analíticas
           </button>
+          <div class="nav-group-label">Contenido</div>
           <button class="nav-btn" data-section="events">
             <span>🎪</span> Eventos
-          </button>
-          <button class="nav-btn" data-section="coupons">
-            <span>🎟️</span> Cupones
           </button>
           <button class="nav-btn" data-section="seasons">
             <span>🎫</span> Pases y temporada
@@ -96,15 +98,20 @@
           <button class="nav-btn" data-section="challenges">
             <span>🌙</span> Desafíos diarios
           </button>
+          <button class="nav-btn" data-section="coupons">
+            <span>🎟️</span> Cupones
+          </button>
           <button class="nav-btn" data-section="catalog">
             <span>📦</span> Catálogo
           </button>
-          <button class="nav-btn" data-section="sanctions">
-            <span>⛔</span> Sanciones
+          <div class="nav-group-label">Economía y config</div>
+          <button class="nav-btn" data-section="economy">
+            <span>💰</span> Economía
           </button>
           <button class="nav-btn" data-section="config">
             <span>⚙️</span> Avisos y config
           </button>
+          <div class="nav-group-label">Sistema</div>
           <button class="nav-btn" data-section="audit">
             <span>🛡️</span> Auditoría y roles
           </button>
@@ -489,6 +496,29 @@
 
           <div class="card">
             <div class="card-head">
+              <h3>Entregar objeto del catálogo</h3>
+              <span class="muted"
+                >Da skins, sombreros, estelas o herramientas concretas sin pasar
+                por el lote genérico</span
+              >
+            </div>
+            <p class="muted">
+              Jugador seleccionado:
+              <span class="mono" id="itemGrantUid">Ninguno</span>
+            </p>
+            <div class="reward-selected" id="itemGrantSelected">
+              <span class="muted">Nada seleccionado todavía</span>
+            </div>
+            <div class="row wrap">
+              <button class="btn" id="itemGrantPick">Elegir objetos…</button>
+              <button class="btn primary" id="itemGrantSend">
+                Entregar al jugador
+              </button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
               <h3>Alta manual de jugador</h3>
               <span class="muted">Solo si conoces el UID de Firebase Auth</span>
             </div>
@@ -505,6 +535,117 @@
               /></label>
             </div>
             <button class="btn" id="newPlayerBtn">Crear perfil</button>
+          </div>
+        </section>
+
+        <!-- ==================== ANALÍTICAS ==================== -->
+        <section class="view hidden" id="view-analytics">
+          <div class="card">
+            <div class="card-head">
+              <h3>Jugadores</h3>
+              <span class="muted">Calculado al vuelo desde players/</span>
+            </div>
+            <div class="cards" id="anPlayersCards">
+              <div class="stat"><span>Total</span><b id="anTotal">—</b></div>
+              <div class="stat">
+                <span>Activos 24h</span><b id="an24h">—</b>
+              </div>
+              <div class="stat">
+                <span>Activos 7 días</span><b id="an7d">—</b>
+              </div>
+              <div class="stat">
+                <span>Activos 30 días</span><b id="an30d">—</b>
+              </div>
+              <div class="stat">
+                <span>Nivel promedio</span><b id="anAvgLevel">—</b>
+              </div>
+              <div class="stat">
+                <span>Récord promedio</span><b id="anAvgBest">—</b>
+              </div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h3>Economía en circulación</h3>
+              <span class="muted"
+                >Suma de lo que tienen todos los jugadores ahora</span
+              >
+            </div>
+            <div class="cards">
+              <div class="stat">
+                <span>Monedas totales</span><b id="anCoins">—</b>
+              </div>
+              <div class="stat">
+                <span>Piezas totales</span><b id="anParts">—</b>
+              </div>
+              <div class="stat">
+                <span>Escudos totales</span><b id="anShields">—</b>
+              </div>
+              <div class="stat">
+                <span>Monedas / jugador</span><b id="anCoinsAvg">—</b>
+              </div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h3>Catálogo por tipo</h3>
+              <span class="muted"
+                >Objetos activos/inactivos y precio promedio</span
+              >
+            </div>
+            <div class="table-wrap">
+              <table id="anCatalogTable">
+                <thead>
+                  <tr>
+                    <th>Tipo</th>
+                    <th>Total</th>
+                    <th>Activos</th>
+                    <th>Inactivos</th>
+                    <th>Precio promedio</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h3>Eventos con meta comunitaria</h3>
+              <span class="muted"
+                >Ordenados por progreso acumulado de todos los jugadores</span
+              >
+            </div>
+            <div class="table-wrap">
+              <table id="anEventsTable">
+                <thead>
+                  <tr>
+                    <th>Evento</th>
+                    <th>Progreso</th>
+                    <th>Métrica</th>
+                    <th>Tramos</th>
+                    <th>Estado</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h3>Moderación</h3>
+              <span class="muted">Sanciones y baneos activos</span>
+            </div>
+            <div class="table-wrap">
+              <table id="anSanctionsTable">
+                <thead>
+                  <tr>
+                    <th>Tipo de sanción</th>
+                    <th>Activas</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
           </div>
         </section>
 
