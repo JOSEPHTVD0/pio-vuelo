@@ -484,6 +484,7 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
     const titles = {
       guide: 'Guía: qué puedo editar',
       players: 'Jugadores',
+      maint: 'Mantenimiento y control total',
       analytics: 'Analíticas y estadísticas',
       rankings: 'Rankings y récords',
       economy: 'Economía y recompensas',
@@ -543,6 +544,7 @@ function refreshAll() {
 function loadSection() {
   if (currentSection === 'guide') return; // sección estática, no carga datos
   if (currentSection === 'players') loadPlayers($('playerSearch').value.trim());
+  if (currentSection === 'maint') loadConfig();
   if (currentSection === 'analytics') loadAnalytics();
   if (currentSection === 'rankings') loadRankings();
   if (currentSection === 'economy') loadConfig();
@@ -807,6 +809,12 @@ $('anExportCsv').onclick = () => {
 
 let playersSort = { key: 'best', desc: true };
 let playersLastFilter = '';
+let playersSelected = new Set();
+let playersLastRows = [];
+function updatePlBulkBar() {
+  if (!$('plSelCount')) return;
+  $('plSelCount').textContent = playersSelected.size + ' seleccionados';
+}
 async function loadPlayers(filter = playersLastFilter) {
   playersLastFilter = filter;
   try {
@@ -839,18 +847,38 @@ async function loadPlayers(filter = playersLastFilter) {
     }
     rows.length = 0;
     rows.push(...sortedRows);
+    // Una selección no se pierde al reordenar/filtrar: solo se olvida de
+    // los uid que ya no están en el resultado actual (mismo patrón que
+    // catSelected en el catálogo).
+    playersSelected = new Set(
+      [...playersSelected].filter((uid) => rows.some((p) => p.uid === uid)),
+    );
+    playersLastRows = rows;
+    if ($('plSelAll'))
+      $('plSelAll').checked = rows.length > 0 && rows.every((p) => playersSelected.has(p.uid));
+    updatePlBulkBar();
     const body = $('playersTable').querySelector('tbody');
     body.innerHTML =
       rows
         .map(
           (p) => `<tr data-uid="${esc(p.uid)}">
+      <td><input type="checkbox" class="pl-row-sel" data-uid="${esc(p.uid)}" ${playersSelected.has(p.uid) ? 'checked' : ''}></td>
       <td><b>${esc(p.name || 'Jugador')}</b>${p.banned ? ' <span class="pill" style="background:#5c1e2b;border-color:#a93a4d">Baneado</span>' : ''}</td>
       <td class="mono">${esc(p.uid)}</td><td>${num(p.level, 1)}</td><td>${num(p.coins)}</td>
       <td>${num(p.best)}</td><td>${num(p.flights)}</td><td><button class="btn small">Editar</button></td></tr>`,
         )
-        .join('') || '<tr><td colspan="7" class="muted">Sin jugadores</td></tr>';
+        .join('') || '<tr><td colspan="8" class="muted">Sin jugadores</td></tr>';
     body.querySelectorAll('tr[data-uid]').forEach((tr) => {
       tr.onclick = () => openPlayer(rows.find((p) => p.uid === tr.dataset.uid));
+    });
+    body.querySelectorAll('.pl-row-sel').forEach((cb) => {
+      cb.onclick = (e) => e.stopPropagation();
+      cb.onchange = () => {
+        if (cb.checked) playersSelected.add(cb.dataset.uid);
+        else playersSelected.delete(cb.dataset.uid);
+        if ($('plSelAll')) $('plSelAll').checked = rows.every((p) => playersSelected.has(p.uid));
+        updatePlBulkBar();
+      };
     });
     $('playersTable')
       .querySelectorAll('th[data-sort-key]')
@@ -886,6 +914,119 @@ $('playerSearchBtn').onclick = () => loadPlayers($('playerSearch').value.trim())
 $('playerSearch').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') loadPlayers(e.target.value.trim());
 });
+if ($('plSelAll'))
+  $('plSelAll').onchange = () => {
+    if ($('plSelAll').checked) playersLastRows.forEach((p) => playersSelected.add(p.uid));
+    else playersLastRows.forEach((p) => playersSelected.delete(p.uid));
+    loadPlayers();
+  };
+/* Selección múltiple en la tabla de Jugadores: banear o eliminar varias
+   cuentas de una vez, reutilizando exactamente la misma escritura que ya
+   hacen playerBan/playerDelete uno a uno, en un bucle con un solo audit
+   final (mismo patrón que catBulkSelected). */
+if ($('plBulkBan'))
+  $('plBulkBan').onclick = async () => {
+    const uids = [...playersSelected];
+    if (!uids.length) {
+      toast('Selecciona al menos un jugador', true);
+      return;
+    }
+    if (
+      !(await confirmAsk(
+        'Banear jugadores seleccionados',
+        `Se marcarán ${uids.length} jugador(es) como baneados.`,
+      ))
+    )
+      return;
+    try {
+      let n = 0;
+      for (const uid of uids) {
+        await updateDoc(doc(db, 'players', uid), {
+          banned: true,
+          bannedAt: Date.now(),
+          updatedAt: Date.now(),
+        })
+          .then(() => n++)
+          .catch(() => null);
+        await set(ref(rtdb, 'bans/' + uid), {
+          uid,
+          active: true,
+          at: Date.now(),
+          reason: 'Panel de administración (selección múltiple)',
+          by: me.uid,
+        }).catch(() => null);
+      }
+      await audit(
+        'bulk_ban',
+        'player',
+        'multiple',
+        `Selección múltiple: baneó ${n} jugador(es)`,
+        '',
+        'warn',
+      );
+      toast(`${n} jugador(es) baneados`);
+      playersSelected = new Set();
+      loadPlayers();
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+if ($('plBulkDelete'))
+  $('plBulkDelete').onclick = async () => {
+    if (role !== 'superadmin') {
+      toast('Solo un superadmin puede eliminar jugadores', true);
+      return;
+    }
+    const uids = [...playersSelected];
+    if (!uids.length) {
+      toast('Selecciona al menos un jugador', true);
+      return;
+    }
+    if (
+      !(await confirmAsk(
+        'Eliminar jugadores seleccionados',
+        `Se borrarán ${uids.length} cuenta(s) por completo (perfil, ranking y copia de progreso). Esta acción no se puede deshacer.`,
+      ))
+    )
+      return;
+    try {
+      let n = 0;
+      for (const uid of uids) {
+        try {
+          await Promise.all([
+            deleteDoc(doc(db, 'players', uid)),
+            deleteDoc(doc(db, 'leaderboards/global/entries', uid)).catch(() => null),
+            deleteDoc(doc(db, 'accounts', uid)).catch(() => null),
+            remove(ref(rtdb, 'bans/' + uid)).catch(() => null),
+            remove(ref(rtdb, 'entitlements/' + uid)).catch(() => null),
+            remove(ref(rtdb, 'leaderboard_live/global/' + uid)).catch(() => null),
+          ]);
+          const runs = await getDocs(collection(db, 'players', uid, 'runs')).catch(() => null);
+          if (runs) for (const d of runs.docs) await deleteDoc(d.ref).catch(() => null);
+          n++;
+        } catch (e2) {
+          /* sigue con los demás aunque uno falle */
+        }
+      }
+      await audit(
+        'bulk_eliminar_jugador',
+        'player',
+        'multiple',
+        `Selección múltiple: eliminó ${n} jugador(es)`,
+        '',
+        'warn',
+      );
+      toast(`${n} jugador(es) eliminados`);
+      if (currentPlayer && uids.includes(currentPlayer.uid)) {
+        $('playerEditor').classList.add('hidden');
+        currentPlayer = null;
+      }
+      playersSelected = new Set();
+      loadPlayers();
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
 
 function openPlayer(p) {
   if (!p) return;
@@ -915,6 +1056,9 @@ function openPlayer(p) {
   $('itemGrantUid').textContent = p.uid;
   itemGrantPending = [];
   renderItemGrantSelected();
+  if ($('itemRevokeUid')) $('itemRevokeUid').textContent = p.uid;
+  itemRevokePending = [];
+  renderItemRevokeSelected();
   $('runsWrap').classList.add('hidden');
   $('rawSave').value = '';
   $('rawSave').classList.add('hidden');
@@ -1470,6 +1614,86 @@ $('itemGrantSend').onclick = async () => {
   }
 };
 
+/* Contraparte de "Entregar objeto": quita una skin/sombrero/estela/
+   herramienta de la mochila de un jugador puntual. Reutiliza el mismo
+   selector (openRewardPicker), así que solo cubre los mismos 4 tipos que
+   ya ofrece esa pestaña (no incluye mapas ni decoración del nido). Protege
+   los objetos base (classic/fx-none) para no dejar al jugador sin nada
+   equipable. */
+let itemRevokePending = [];
+function renderItemRevokeSelected() {
+  const el = $('itemRevokeSelected');
+  if (!el) return;
+  if (!itemRevokePending.length) {
+    el.innerHTML = '<span class="muted">Nada seleccionado todavía</span>';
+    return;
+  }
+  el.innerHTML = itemRevokePending
+    .map((s) => {
+      const def = findCatalogDef(s.type, s.id);
+      const name = def ? def.name : s.id;
+      const icon = def ? def.icon : '🎁';
+      return `<span class="reward-chip">${icon} ${esc(name)}</span>`;
+    })
+    .join('');
+}
+if ($('itemRevokePick'))
+  $('itemRevokePick').onclick = () => {
+    if (!currentPlayer) {
+      toast('Selecciona un jugador', true);
+      return;
+    }
+    openRewardPicker(itemRevokePending, (sel) => {
+      itemRevokePending = sel;
+      renderItemRevokeSelected();
+    });
+  };
+const PROTECTED_BASE_ID = { skin: 'classic', fx: 'fx-none' };
+if ($('itemRevokeSend'))
+  $('itemRevokeSend').onclick = async () => {
+    if (!currentPlayer) {
+      toast('Selecciona un jugador', true);
+      return;
+    }
+    if (!itemRevokePending.length) {
+      toast('Elige al menos un objeto primero', true);
+      return;
+    }
+    const items = itemRevokePending.filter((it) => PROTECTED_BASE_ID[it.type] !== it.id);
+    if (items.length < itemRevokePending.length) {
+      toast('"classic" y "fx-none" son la base del juego y no se pueden quitar', true);
+    }
+    if (!items.length) return;
+    const names = items.map((s) => (findCatalogDef(s.type, s.id) || {}).name || s.id).join(', ');
+    if (!(await confirmAsk('Quitar objetos', `Se quitarán: ${names} a ${currentPlayer.name}.`)))
+      return;
+    try {
+      await patchSave(currentPlayer.uid, 'quitar_objeto', (s) => {
+        const removeOwned = (key, equipKey, id, fallback) => {
+          const arr = Array.isArray(s[key]) ? s[key] : [];
+          s[key] = arr.filter((a) => !(a && a.id === id));
+          if (equipKey && s[equipKey] === id) s[equipKey] = fallback;
+        };
+        items.forEach((it) => {
+          if (it.type === 'skin') removeOwned('skinsOwned', 'skin', it.id, 'classic');
+          else if (it.type === 'hat') removeOwned('hatsOwned', 'hat', it.id, null);
+          else if (it.type === 'fx') removeOwned('fxOwned', 'fx', it.id, 'fx-none');
+          else if (it.type === 'tool') {
+            s.items = s.items && typeof s.items === 'object' ? s.items : {};
+            delete s.items[it.id];
+          }
+        });
+        return s;
+      });
+      await sendNotice(currentPlayer.uid, 'Objetos retirados', names.slice(0, 120));
+      toast('Objetos retirados');
+      itemRevokePending = [];
+      renderItemRevokeSelected();
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+
 async function loadRankings() {
   try {
     const [snap, hidden, recSnap, boardSnap, liveSnap] = await Promise.all([
@@ -1784,6 +2008,9 @@ const DEFAULT_CFG = {
   shopBase: 100,
   events: true,
   maintenance: false,
+  maintenanceShop: false,
+  maintenanceMaps: false,
+  maintenanceMsg: '',
   notice: '',
 };
 async function loadConfig() {
@@ -1798,13 +2025,18 @@ async function loadConfig() {
     $('cfgVersion').value = c.version || '3.7.0';
     $('cfgMinVersion').value = c.minVersion || '2.5.0';
     $('cfgEvents').checked = c.events !== false;
-    $('cfgMaintenance').checked = !!c.maintenance;
     $('cfgFeatLeaderboard').checked = feat.leaderboard !== false;
     $('cfgFeatPresence').checked = feat.presence !== false;
     $('cfgFeatCloudSave').checked = feat.cloudSave !== false;
     $('cfgFeatCatalog').checked = feat.catalog !== false;
     $('cfgFeatDuels').checked = feat.duels !== false;
     $('bannerText').value = c.notice || '';
+    if ($('maintGlobal')) {
+      $('maintGlobal').checked = !!c.maintenance;
+      $('maintShop').checked = !!c.maintenanceShop;
+      $('maintMaps').checked = !!c.maintenanceMaps;
+      $('maintMsg').value = c.maintenanceMsg || '';
+    }
   } catch (e) {
     toast(e.message, true);
   }
@@ -1820,7 +2052,10 @@ async function saveConfig(extra = {}) {
     version: $('cfgVersion').value.trim().slice(0, 16) || '3.7.0',
     minVersion: $('cfgMinVersion').value.trim().slice(0, 16) || '2.5.0',
     events: $('cfgEvents').checked,
-    maintenance: $('cfgMaintenance').checked,
+    maintenance: $('maintGlobal') ? $('maintGlobal').checked : false,
+    maintenanceShop: $('maintShop') ? $('maintShop').checked : false,
+    maintenanceMaps: $('maintMaps') ? $('maintMaps').checked : false,
+    maintenanceMsg: $('maintMsg') ? $('maintMsg').value.trim().slice(0, 140) : '',
     notice: $('bannerText').value.trim(),
     features: {
       leaderboard: $('cfgFeatLeaderboard').checked,
@@ -1858,6 +2093,57 @@ $('bannerSave').onclick = async () => {
     toast(e.message, true);
   }
 };
+if ($('maintSave'))
+  $('maintSave').onclick = async () => {
+    try {
+      await saveConfig();
+      toast('Mantenimiento guardado: se aplica en el juego al instante');
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+/* Zona de peligro: borra TODOS los objetos de un tipo de catálogo de una
+   sola vez. Reutiliza el mismo bucle "contar éxitos + un solo audit" que
+   ya usa catBulkSelected, pero sobre la colección entera en vez de una
+   selección puntual. */
+if ($('maintWipeBtn'))
+  $('maintWipeBtn').onclick = async () => {
+    const type = $('maintWipeType').value;
+    const snap = await getDocs(collection(db, 'catalog', type, 'items')).catch(() => null);
+    const ids = snap ? snap.docs.map((d) => d.id) : [];
+    if (!ids.length) {
+      toast('Esa categoría ya está vacía');
+      return;
+    }
+    if (
+      !(await confirmAsk(
+        `Vaciar "${type}"`,
+        `Se borrarán los ${ids.length} objeto(s) de "${type}" del catálogo en la nube. Esta acción no se puede deshacer.`,
+      ))
+    )
+      return;
+    try {
+      let n = 0;
+      for (const id of ids) {
+        await deleteDoc(doc(db, 'catalog', type, 'items', id))
+          .then(() => n++)
+          .catch(() => null);
+      }
+      await audit(
+        'vaciar_catalogo',
+        'catalog',
+        type,
+        `Vació la categoría "${type}" completa (${n} objeto(s))`,
+        '',
+        'warn',
+      );
+      $('maintWipeResult').textContent = `${n} objeto(s) de "${type}" eliminados.`;
+      toast(`"${type}" vaciado: ${n} objeto(s) eliminados`);
+      if (currentSection === 'catalog') loadCatalog();
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
 
 $('rewardLoad').onclick = async () => {
   const uid = $('rewardUid').value.trim();

@@ -853,6 +853,13 @@ window.SAVE = (function () {
 
   /* --- XP / nivel --- */
   let remoteTuning = null;
+  // Mantenimiento por sistema (v3.16.0): fijado por main.js cada vez que
+  // llega config nueva del panel (al arrancar y en tiempo real). No se
+  // guarda en el save del jugador: es puramente una bandera de sesión, como
+  // eventBoostMult más abajo.
+  let maintenanceShop = false;
+  let maintenanceMaps = false;
+  let maintenanceCustomMsg = '';
   function applyRemoteConfig(cfg) {
     if (!cfg || typeof cfg !== 'object') return getTuning();
     remoteTuning = {
@@ -861,9 +868,22 @@ window.SAVE = (function () {
       rewardMul: Math.max(0.1, Math.min(10, Number(cfg.rewardMul) || 1)),
       shopBase: Math.max(1, Math.min(100000, Number(cfg.shopBase) || 100)),
     };
+    maintenanceShop = cfg.maintenanceShop === true;
+    maintenanceMaps = cfg.maintenanceMaps === true;
+    maintenanceCustomMsg =
+      typeof cfg.maintenanceMsg === 'string' ? cfg.maintenanceMsg.slice(0, 140) : '';
     if (window.DAT && typeof DAT.applyShopBase === 'function')
       DAT.applyShopBase(remoteTuning.shopBase);
     return Object.assign({}, getTuning(), remoteTuning);
+  }
+  function isShopMaintenance() {
+    return maintenanceShop;
+  }
+  function isMapMaintenance() {
+    return maintenanceMaps;
+  }
+  function maintMsg(fallback) {
+    return maintenanceCustomMsg || fallback;
   }
   // Multiplicador temporal de monedas publicado por un evento activo del panel
   // (adminEvents.mult). 1 = sin cambio. Se combina con el coinMul normal.
@@ -1337,6 +1357,16 @@ window.SAVE = (function () {
 
   /* --- Tienda --- */
   function buy(type, id) {
+    if (maintenanceShop)
+      return {
+        ok: false,
+        msg: maintMsg('La tienda está en mantenimiento. Vuelve en un rato.'),
+      };
+    if (type === 'map' && maintenanceMaps)
+      return {
+        ok: false,
+        msg: maintMsg('Los mapas están en mantenimiento. Vuelve en un rato.'),
+      };
     const cat =
       type === 'skin'
         ? { list: 'skinsOwned', DAT: DAT.SKINS }
@@ -1370,6 +1400,7 @@ window.SAVE = (function () {
     const map = { skin: 'skin', hat: 'hat', fx: 'fx', map: 'map' };
     const key = map[type];
     if (!key) return false;
+    if (type === 'map' && maintenanceMaps) return false;
     const owned =
       type === 'skin'
         ? data.skinsOwned
@@ -1460,6 +1491,11 @@ window.SAVE = (function () {
 
   /* --- Herramientas de la bolsa (consumibles) --- */
   function buyTool(id) {
+    if (maintenanceShop)
+      return {
+        ok: false,
+        msg: maintMsg('La tienda está en mantenimiento. Vuelve en un rato.'),
+      };
     const tool = DAT.getTool(id);
     if (!tool) return { ok: false, msg: 'No existe' };
     if (tool.adminDisabled) return { ok: false, msg: 'No disponible' };
@@ -2396,6 +2432,11 @@ window.SAVE = (function () {
     return owns(data.nest.decorOwned, id);
   }
   function buyDecor(id) {
+    if (maintenanceShop)
+      return {
+        ok: false,
+        msg: maintMsg('La tienda está en mantenimiento. Vuelve en un rato.'),
+      };
     const d = DAT.getDecor(id);
     if (!d) return { ok: false, msg: 'No existe' };
     if (d.adminDisabled) return { ok: false, msg: 'No disponible' };
@@ -2583,6 +2624,8 @@ window.SAVE = (function () {
     eventClaimed,
     setEventBoost,
     getEventBoost,
+    isShopMaintenance,
+    isMapMaintenance,
     equipEventMap,
     ensureMapOwnershipOrFallback,
     communityTierClaimed,

@@ -2319,6 +2319,12 @@ window.CLOUD = (function () {
       shopBase: Math.max(1, Math.min(100000, Number(c.shopBase) || 100)),
       events: c.events !== false,
       maintenance: c.maintenance === true,
+      // Mantenimiento por sistema (v3.16.0): permite apagar solo la tienda
+      // o solo los mapas sin bloquear el juego entero, más un mensaje
+      // personalizado que sustituye al aviso genérico en los tres casos.
+      maintenanceShop: c.maintenanceShop === true,
+      maintenanceMaps: c.maintenanceMaps === true,
+      maintenanceMsg: String(c.maintenanceMsg || '').slice(0, 140),
       notice: String(c.notice || '').slice(0, 160),
       version: String(c.version || '').slice(0, 16),
       minVersion: String(c.minVersion || '').slice(0, 16),

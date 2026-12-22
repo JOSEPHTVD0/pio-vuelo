@@ -402,7 +402,22 @@ window.UI = (function () {
     if (remoteConfig && remoteConfig.maintenance)
       out.push({
         icon: '🛠️',
-        text: 'Mantenimiento activo: algunas funciones pueden fallar',
+        text:
+          remoteConfig.maintenanceMsg || 'Mantenimiento activo: algunas funciones pueden fallar',
+        kind: 'warn',
+        action: 'events',
+      });
+    if (remoteConfig && !remoteConfig.maintenance && remoteConfig.maintenanceShop)
+      out.push({
+        icon: '🛒',
+        text: remoteConfig.maintenanceMsg || 'Tienda en mantenimiento: no se puede comprar ahora',
+        kind: 'warn',
+        action: 'events',
+      });
+    if (remoteConfig && !remoteConfig.maintenance && remoteConfig.maintenanceMaps)
+      out.push({
+        icon: '🗺️',
+        text: remoteConfig.maintenanceMsg || 'Mapas en mantenimiento: no se pueden cambiar ahora',
         kind: 'warn',
         action: 'events',
       });
@@ -488,7 +503,7 @@ window.UI = (function () {
           return;
         }
         if (getRemoteConfig && getRemoteConfig().maintenance) {
-          toast('Juego en mantenimiento', 'warning');
+          toast(getRemoteConfig().maintenanceMsg || 'Juego en mantenimiento', 'warning');
           return;
         }
         G.setMode('challenge');
@@ -2006,6 +2021,16 @@ window.UI = (function () {
 
   function renderShop(initialCat) {
     const body = $('genBody');
+    if (remoteConfig && (remoteConfig.maintenance || remoteConfig.maintenanceShop)) {
+      const note = document.createElement('div');
+      note.className = 'panel-note';
+      note.style.borderLeft = '4px solid #f59e0b';
+      note.textContent =
+        '🛒 ' +
+        (remoteConfig.maintenanceMsg ||
+          'La tienda está en mantenimiento. No se puede comprar ahora.');
+      body.appendChild(note);
+    }
     const tabs = document.createElement('div');
     tabs.className = 'tabs shop-tabs';
     const cats = [
@@ -2858,6 +2883,9 @@ window.UI = (function () {
       if (gc) gc.textContent = SAVE.get().coins;
       toast('🛠 +1 ' + tool.name + ' (🎒 x' + res.owned + ')', 'good');
       SAVE.checkAch().forEach((a) => popAch(a));
+    } else if (res.msg && res.msg !== 'no_money') {
+      SND.sfx.deny();
+      toast(res.msg, 'warning');
     }
   }
 
@@ -2888,6 +2916,9 @@ window.UI = (function () {
       $('genCoins').textContent = SAVE.get().coins;
       toast('¡Compraste ' + item.name + '!', 'good');
       SAVE.checkAch().forEach((a) => popAch(a));
+    } else if (res.msg && res.msg !== 'no_money') {
+      SND.sfx.deny();
+      toast(res.msg, 'warning');
     }
   }
 
@@ -2895,6 +2926,16 @@ window.UI = (function () {
   function renderMaps() {
     const body = $('genBody');
     body.innerHTML = ''; // re-entradas (comprar/usar) reconstruyen desde cero
+    if (remoteConfig && (remoteConfig.maintenance || remoteConfig.maintenanceMaps)) {
+      const note = document.createElement('div');
+      note.className = 'panel-note';
+      note.style.borderLeft = '4px solid #f59e0b';
+      note.textContent =
+        '🗺️ ' +
+        (remoteConfig.maintenanceMsg ||
+          'Los mapas están en mantenimiento. No se pueden cambiar ahora.');
+      body.appendChild(note);
+    }
     const info = document.createElement('div');
     info.className = 'panel-note week-note';
     info.textContent =
@@ -2985,6 +3026,14 @@ window.UI = (function () {
         pr.style.color = '#cdefff';
         div.appendChild(pr);
         div.onclick = () => {
+          if (remoteConfig && remoteConfig.maintenanceMaps) {
+            SND.sfx.deny();
+            toast(
+              remoteConfig.maintenanceMsg || 'Los mapas están en mantenimiento. Vuelve en un rato.',
+              'warning',
+            );
+            return;
+          }
           SAVE.equip('map', m.id);
           BG.init(m.id);
           BG.reset();
@@ -3029,7 +3078,10 @@ window.UI = (function () {
                 toast('¡Mapa desbloqueado: ' + m.name + '!', 'good');
               } else {
                 SND.sfx.deny();
-                toast('No se pudo comprar el mapa', '');
+                toast(
+                  res.msg && res.msg !== 'no_money' ? res.msg : 'No se pudo comprar el mapa',
+                  '',
+                );
               }
             };
             if (s.set.confirmBuy) {
@@ -4425,6 +4477,14 @@ window.UI = (function () {
                     {
                       label: 'Usar',
                       cb: () => {
+                        if (remoteConfig && remoteConfig.maintenanceMaps) {
+                          toast(
+                            remoteConfig.maintenanceMsg ||
+                              'Los mapas están en mantenimiento. Vuelve en un rato.',
+                            'warning',
+                          );
+                          return;
+                        }
                         SAVE.equip('map', it.id);
                         drawGrid();
                         refreshHome();
@@ -4794,7 +4854,22 @@ window.UI = (function () {
         '</div>';
     if (maint)
       h +=
-        '<div class="set-note" style="border-left:4px solid #f59e0b">🛠️ El juego está en mantenimiento. Algunas funciones pueden no estar disponibles.</div>';
+        '<div class="set-note" style="border-left:4px solid #f59e0b">🛠️ ' +
+        esc(
+          remoteConfig.maintenanceMsg ||
+            'El juego está en mantenimiento. Algunas funciones pueden no estar disponibles.',
+        ) +
+        '</div>';
+    if (!maint && remoteConfig && remoteConfig.maintenanceShop)
+      h +=
+        '<div class="set-note" style="border-left:4px solid #f59e0b">🛒 ' +
+        esc(remoteConfig.maintenanceMsg || 'La tienda está en mantenimiento por ahora.') +
+        '</div>';
+    if (!maint && remoteConfig && remoteConfig.maintenanceMaps)
+      h +=
+        '<div class="set-note" style="border-left:4px solid #f59e0b">🗺️ ' +
+        esc(remoteConfig.maintenanceMsg || 'Los mapas están en mantenimiento por ahora.') +
+        '</div>';
     if (notice)
       h += '<div class="set-note" style="border-left:4px solid #4ea1ff">📢 ' + notice + '</div>';
     if (!list.length) {

@@ -85,6 +85,10 @@
           <button class="nav-btn" data-section="rankings">
             <span>🏆</span> Rankings
           </button>
+          <div class="nav-group-label">Mantenimiento</div>
+          <button class="nav-btn" data-section="maint">
+            <span>🛠️</span> Mantenimiento y control total
+          </button>
           <div class="nav-group-label">Analíticas</div>
           <button class="nav-btn" data-section="analytics">
             <span>📊</span> Analíticas y estadísticas
@@ -297,10 +301,26 @@
               />
               <button class="btn" id="playerSearchBtn">Buscar</button>
             </div>
+            <div class="row wrap" id="plBulkBar" style="margin: 8px 0">
+              <span class="muted" id="plSelCount">0 seleccionados</span>
+              <button class="btn small" id="plBulkBan">
+                ⛔ Banear seleccionados
+              </button>
+              <button class="btn small danger" id="plBulkDelete">
+                🗑️ Eliminar seleccionados
+              </button>
+            </div>
             <div class="table-wrap">
               <table id="playersTable">
                 <thead>
                   <tr>
+                    <th>
+                      <input
+                        type="checkbox"
+                        id="plSelAll"
+                        title="Seleccionar todo"
+                      />
+                    </th>
                     <th data-sort-key="name" style="cursor: pointer">
                       Jugador
                     </th>
@@ -521,6 +541,29 @@
 
           <div class="card">
             <div class="card-head">
+              <h3>Quitar objeto del inventario</h3>
+              <span class="muted"
+                >Revoca una skin, sombrero, estela o herramienta ya entregada o
+                comprada por el jugador</span
+              >
+            </div>
+            <p class="muted">
+              Jugador seleccionado:
+              <span class="mono" id="itemRevokeUid">Ninguno</span>
+            </p>
+            <div class="reward-selected" id="itemRevokeSelected">
+              <span class="muted">Nada seleccionado todavía</span>
+            </div>
+            <div class="row wrap">
+              <button class="btn" id="itemRevokePick">Elegir objetos…</button>
+              <button class="btn danger" id="itemRevokeSend">
+                Quitar al jugador
+              </button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
               <h3>Alta manual de jugador</h3>
               <span class="muted">Solo si conoces el UID de Firebase Auth</span>
             </div>
@@ -537,6 +580,117 @@
               /></label>
             </div>
             <button class="btn" id="newPlayerBtn">Crear perfil</button>
+          </div>
+        </section>
+
+        <!-- ==================== MANTENIMIENTO ==================== -->
+        <section class="view hidden" id="view-maint">
+          <div class="card">
+            <div class="card-head">
+              <h3>🛠️ Mantenimiento por sistema</h3>
+              <span class="muted"
+                >config/app · se aplica en el juego al instante</span
+              >
+            </div>
+            <p class="muted">
+              Apaga solo la tienda o solo los mapas sin bloquear el juego
+              entero, o usa el mantenimiento global para bloquear también el
+              poder empezar una partida. Deja un mensaje para que el jugador
+              sepa qué pasa (si lo dejas vacío, se usa un aviso genérico).
+            </p>
+            <div class="row wrap">
+              <label class="check"
+                ><input id="maintGlobal" type="checkbox" /> Mantenimiento global
+                (bloquea jugar)</label
+              >
+              <label class="check"
+                ><input id="maintShop" type="checkbox" /> Mantenimiento de la
+                tienda</label
+              >
+              <label class="check"
+                ><input id="maintMaps" type="checkbox" /> Mantenimiento de
+                mapas</label
+              >
+            </div>
+            <label
+              >Mensaje para el jugador (opcional)<input
+                id="maintMsg"
+                maxlength="140"
+                placeholder="Ej: Estamos mejorando el juego, vuelve en 1 hora"
+            /></label>
+            <button class="btn primary" id="maintSave">
+              Guardar mantenimiento
+            </button>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Accesos rápidos de control total</h3>
+              <span class="muted"
+                >Todo lo que se puede administrar, en un solo lugar</span
+              >
+            </div>
+            <div class="guide-grid">
+              <div class="guide-item">
+                <h4>👥 Jugadores</h4>
+                <p>
+                  Elimina cuentas una a una o en lote (casillas de selección en
+                  la tabla), ajusta monedas/XP/objetos y banea/desbanea, desde
+                  <b>👥 Jugadores</b>.
+                </p>
+              </div>
+              <div class="guide-item">
+                <h4>🎒 Objetos de un jugador</h4>
+                <p>
+                  Entrega o quita skins, sombreros, estelas y herramientas de la
+                  mochila de un jugador puntual, desde su ficha en
+                  <b>👥 Jugadores</b>.
+                </p>
+              </div>
+              <div class="guide-item">
+                <h4>📦 Catálogo y mapas</h4>
+                <p>
+                  Edita, desactiva o elimina cualquier skin, sombrero, estela,
+                  mapa, herramienta o huevo del juego desde
+                  <b>📦 Catálogo</b> (los mapas son el tipo "maps").
+                </p>
+              </div>
+              <div class="guide-item">
+                <h4>💰 Economía</h4>
+                <p>
+                  Multiplicadores de monedas/XP/recompensas y precio base de la
+                  tienda, en <b>💰 Economía</b>.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>⚠️ Zona de peligro: vaciar una categoría del catálogo</h3>
+              <span class="muted"
+                >Borra TODOS los objetos de un tipo de una sola vez. No se puede
+                deshacer.</span
+              >
+            </div>
+            <div class="row wrap">
+              <select id="maintWipeType" class="grow">
+                <option value="skins">skins</option>
+                <option value="hats">hats</option>
+                <option value="effects">effects</option>
+                <option value="maps">maps</option>
+                <option value="tools">tools</option>
+                <option value="achievements">achievements</option>
+                <option value="missions">missions</option>
+                <option value="eggs">eggs</option>
+                <option value="decor">decor</option>
+                <option value="difficulties">difficulties</option>
+              </select>
+              <button class="btn danger" id="maintWipeBtn">
+                Vaciar categoría completa
+              </button>
+            </div>
+            <p class="muted" id="maintWipeResult"></p>
           </div>
         </section>
 
@@ -808,6 +962,10 @@
               <h3>Ajustes de progresión</h3>
               <span class="muted">config/app</span>
             </div>
+            <p class="muted">
+              El modo mantenimiento (global, tienda y mapas) se gestiona ahora
+              desde 🛠️ Mantenimiento.
+            </p>
             <div class="form-grid">
               <label
                 >Multiplicador de monedas<input
@@ -849,10 +1007,6 @@
             <div class="row wrap">
               <label class="check"
                 ><input id="cfgEvents" type="checkbox" /> Eventos activos</label
-              >
-              <label class="check"
-                ><input id="cfgMaintenance" type="checkbox" /> Modo
-                mantenimiento</label
               >
               <label class="check"
                 ><input id="cfgFeatLeaderboard" type="checkbox" />

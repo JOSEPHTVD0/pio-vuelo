@@ -186,7 +186,11 @@ window.APP = (function () {
           ban: ban || { active: false },
         });
       if (cfg && cfg.maintenance)
-        UI.toast('🛠️ Mantenimiento en curso. Algunas funciones pueden fallar.', 'warning');
+        UI.toast(
+          '🛠️ ' +
+            (cfg.maintenanceMsg || 'Mantenimiento en curso. Algunas funciones pueden fallar.'),
+          'warning',
+        );
       if (cfg && cfg.notice) UI.toast('📢 ' + String(cfg.notice).slice(0, 120), 'info');
       if (ban && ban.active) applyBanState(ban);
       if (UI.refreshHome) UI.refreshHome();
@@ -244,7 +248,11 @@ window.APP = (function () {
         // nuevo si cambia mientras se está jugando.
         if (!firstConfig) {
           if (cfg && cfg.maintenance)
-            UI.toast('🛠️ Mantenimiento en curso. Algunas funciones pueden fallar.', 'warning');
+            UI.toast(
+              '🛠️ ' +
+                (cfg.maintenanceMsg || 'Mantenimiento en curso. Algunas funciones pueden fallar.'),
+              'warning',
+            );
           if (cfg && cfg.notice) UI.toast('📢 ' + String(cfg.notice).slice(0, 120), 'info');
           rerenderOpenScreenIfAny();
         }
@@ -467,7 +475,13 @@ window.APP = (function () {
       return false;
     }
     if (isMaintenance()) {
-      UI.toast('🛠️ El juego está en mantenimiento. Inténtalo de nuevo en unos minutos.', 'warning');
+      const cfg = (UI.getRemoteConfig && UI.getRemoteConfig()) || {};
+      UI.toast(
+        '🛠️ ' +
+          (cfg.maintenanceMsg ||
+            'El juego está en mantenimiento. Inténtalo de nuevo en unos minutos.'),
+        'warning',
+      );
       return false;
     }
     return true;
