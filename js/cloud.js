@@ -2317,6 +2317,14 @@ window.CLOUD = (function () {
       xpMul: Math.max(0.1, Math.min(10, Number(c.xpMul) || 1)),
       rewardMul: Math.max(0.1, Math.min(10, Number(c.rewardMul) || 1)),
       shopBase: Math.max(1, Math.min(100000, Number(c.shopBase) || 100)),
+      // Probabilidad (en %) de que la Caja Sorpresa dé una variante dorada
+      // en vez de un objeto normal; por defecto el 5% histórico del juego.
+      // Number.isFinite evita que un 0 válido (desactivar lo dorado del
+      // todo) se confunda con "no vino nada" y se sustituya por el 5.
+      goldenChance: Math.max(
+        0,
+        Math.min(100, Number.isFinite(Number(c.goldenChance)) ? Number(c.goldenChance) : 5),
+      ),
       events: c.events !== false,
       maintenance: c.maintenance === true,
       // Mantenimiento por sistema (v3.16.0): permite apagar solo la tienda

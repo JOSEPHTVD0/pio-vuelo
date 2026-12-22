@@ -860,6 +860,9 @@ window.SAVE = (function () {
   let maintenanceShop = false;
   let maintenanceMaps = false;
   let maintenanceCustomMsg = '';
+  // Prob. (0-100) de dorado en la Caja Sorpresa; 5 es el valor histórico
+  // del juego y también el valor por defecto si nunca llega config remota.
+  let goldenChancePct = 5;
   function applyRemoteConfig(cfg) {
     if (!cfg || typeof cfg !== 'object') return getTuning();
     remoteTuning = {
@@ -872,9 +875,15 @@ window.SAVE = (function () {
     maintenanceMaps = cfg.maintenanceMaps === true;
     maintenanceCustomMsg =
       typeof cfg.maintenanceMsg === 'string' ? cfg.maintenanceMsg.slice(0, 140) : '';
+    goldenChancePct = Number.isFinite(Number(cfg.goldenChance))
+      ? Math.max(0, Math.min(100, Number(cfg.goldenChance)))
+      : 5;
     if (window.DAT && typeof DAT.applyShopBase === 'function')
       DAT.applyShopBase(remoteTuning.shopBase);
     return Object.assign({}, getTuning(), remoteTuning);
+  }
+  function goldenChance() {
+    return goldenChancePct;
   }
   function isShopMaintenance() {
     return maintenanceShop;
@@ -1443,8 +1452,9 @@ window.SAVE = (function () {
     data.coins -= def.price;
     data.stats.spent = (data.stats.spent || 0) + def.price;
     data.stats.boxesBought = (data.stats.boxesBought || 0) + 1;
-    // 5% → variante dorada de una skin cualquiera (el patrón rng de spawnMega)
-    if (Math.random() < 0.05) {
+    // Prob. configurable (admin, "Prob. de dorado") → variante dorada de una
+    // skin cualquiera (el patrón rng de spawnMega). 5% por defecto.
+    if (Math.random() * 100 < goldenChancePct) {
       // Las skins exclusivas del Pase no pueden salir en dorado ni en la caja.
       const goldPool = DAT.SKINS.filter((s) => !DAT.isExclusive(s));
       const base = goldPool[Math.floor(Math.random() * goldPool.length)];
@@ -2626,6 +2636,7 @@ window.SAVE = (function () {
     getEventBoost,
     isShopMaintenance,
     isMapMaintenance,
+    goldenChance,
     equipEventMap,
     ensureMapOwnershipOrFallback,
     communityTierClaimed,

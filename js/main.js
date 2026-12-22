@@ -474,6 +474,22 @@ window.APP = (function () {
       warnBan();
       return false;
     }
+    if (UI.isAppOutdated && UI.isAppOutdated()) {
+      UI.toast('⬆️ Hay una nueva versión disponible. Actualiza para poder jugar.', 'warning');
+      if (UI.confirm)
+        UI.confirm(
+          '⬆️ Actualización necesaria',
+          'Hay una nueva versión de Pío Vuelo. Actualiza la página para poder seguir jugando.',
+          [
+            {
+              label: 'Actualizar ahora',
+              style: 'btn-play',
+              cb: () => location.reload(),
+            },
+          ],
+        );
+      return false;
+    }
     if (isMaintenance()) {
       const cfg = (UI.getRemoteConfig && UI.getRemoteConfig()) || {};
       UI.toast(

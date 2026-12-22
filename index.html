@@ -1,365 +1,573 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="es">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Pío Vuelo">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="theme-color" content="#4fc3f7">
-<title>Pío Vuelo</title>
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/pwa-192.png">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="css/style.css">
-<!-- Anuncios: Ad Placement API. En el APK el mismo tag lo captura el
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Pío Vuelo" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <meta name="theme-color" content="#4fc3f7" />
+    <title>Pío Vuelo</title>
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="icons/pwa-192.png" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+    <link
+      rel="apple-touch-icon"
+      sizes="180x180"
+      href="icons/apple-touch-icon.png"
+    />
+    <link rel="stylesheet" href="css/style.css" />
+    <!-- Anuncios: Ad Placement API. En el APK el mismo tag lo captura el
      SDK de AdMob (WebView API for Ads) a traves de MobileAds.registerWebView().
      SUSTITUIR el client por tu ID real de AdSense (ca-pub-XXXXXXXXXXXXXXXX)
      y, si tienes cuenta AdMob, por tu unidad interstitial real. -->
-<script async
-  data-adbreak-test="on"
-  data-admob-interstitial-slot="ca-app-pub-3940256099942544/1033173712"
-  src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-XXXXXXXXXXXXXXXX"
-  crossorigin="anonymous"></script>
-<script>
-window.adsbygoogle = window.adsbygoogle || [];
-const adBreak = adConfig = function (o) { adsbygoogle.push(o); };
-</script>
-</head>
-<body>
-<div id="app">
-  <canvas id="game"></canvas>
+    <script
+      async
+      data-adbreak-test="on"
+      data-admob-interstitial-slot="ca-app-pub-3940256099942544/1033173712"
+      src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-XXXXXXXXXXXXXXXX"
+      crossorigin="anonymous"
+    ></script>
+    <script>
+      window.adsbygoogle = window.adsbygoogle || [];
+      const adBreak = (adConfig = function (o) {
+        adsbygoogle.push(o);
+      });
+      // Versión real del cliente cargado, para comparar contra la "versión
+      // mínima" que el panel de admin puede exigir (ver js/main.js, isVersionBlocked).
+      window.PIO_VERSION = "3.17.0";
+    </script>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game"></canvas>
 
-<!-- HUD (solo durante el juego) -->
-  <div id="hud" class="hidden">
-    <div class="hud-top">
-      <button id="btnPause" class="hud-btn" aria-label="Pausa">&#10074;&#10074;</button>
-      <div id="hudTools" class="hud-tools hidden"></div>
-      <div class="hud-center">
-        <div id="hudScore">0</div>
-        <div class="hud-level-row">
-          <span id="hudLevel">Nivel 1</span>
-          <span class="xpbar-sm"><span id="hudProgFill"></span></span>
-        </div>
-      </div>
-      <div class="hud-side">
-        <span id="hudDist">0 m</span>
-        <span class="hud-coins"><span id="hudCoins">0</span></span>
-        <span id="hudShield" class="hud-shield">🛡️ 0</span>
-        <span id="hudCombo"></span>
-      </div>
-    </div>
-    <div id="hudEffects" class="hud-effects hidden" aria-live="polite"></div>
-    <div id="hudRival" class="hud-rival hidden" aria-live="polite"></div>
-    <button id="btnShoot" class="hud-shoot hidden" type="button" aria-label="Disparar al enemigo">🎯<small>DISPARAR</small></button>
-    <div id="radar" class="radar hidden radar-pos-br radar-size-sm radar-style-tactical" aria-label="Mapa táctico">
-      <div class="radar-head">
-        <span id="radarTitle" class="radar-title">MAPA TÁCTICO</span>
-        <button id="radarMin" class="radar-btn" type="button" aria-label="Minimizar mapa">–</button>
-        <button id="radarHide" class="radar-btn" type="button" aria-label="Ocultar mapa">×</button>
-      </div>
-      <canvas id="radarCanvas" width="240" height="140"></canvas>
-      <div id="radarFoot" class="radar-foot">
-        <span class="rd-me">● Tú</span>
-        <span class="rd-rival">● Rival</span>
-      </div>
-    </div>
-    <button id="radarRestore" class="radar-restore hidden" type="button" aria-label="Mostrar mapa">🗺️</button>
-  </div>
-
-  <!-- CUENTA ATRÁS AL REANUDAR -->
-  <div id="resumeCountdown" class="resume-countdown hidden" aria-live="assertive" aria-atomic="true">
-    <span id="resumeCountNum">3</span>
-    <small>Prepárate</small>
-  </div>
-
-  <!-- PANTALLA DE CARGA -->
-  <div id="screen-loading" class="screen">
-    <div class="load-wrap">
-      <div class="logo-txt">P&#237;o <span>Vuelo</span></div>
-      <div class="load-bird"><canvas id="loadBird" width="120" height="100"></canvas></div>
-      <div class="load-bar"><div id="loadFill"></div></div>
-      <div id="loadTip" class="load-tip"></div>
-    </div>
-  </div>
-
-  <!-- PANTALLA DE INICIO -->
-  <div id="screen-home" class="screen hidden">
-    <div class="home-amb" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-    <div class="home-top">
-      <div class="home-wallet">
-        <div class="coin-chip" id="homeCoinChip"><div class="coin-ico"></div><span id="homeCoins">0</span></div>
-        <div class="parts-chip" title="Piezas 🔩: material para mejorar herramientas de nivel alto. Ganas 1 por vuelo, +1 con 20+ puntos y +1 si bates tu récord.">
-          <span class="parts-ico">🔩</span><span id="homeParts">0</span>
-        </div>
-      </div>
-      <button class="icon-btn" id="btnHomeSound" aria-label="Activar o desactivar sonido">
-        <span class="ico" id="homeSoundIco">&#128266;</span>
-      </button>
-    </div>
-    <div class="home-hero">
-      <div class="home-title">
-        <p class="home-kicker">ARCADE • AVENTURA • RÉCORDS</p>
-        <h1>P&#237;o <span>Vuelo</span></h1>
-        <p class="home-tagline">Esquiva, mejora tu ave y rompe tu mejor marca.</p>
-      </div>
-      <canvas id="homeBird" width="360" height="240" aria-hidden="true"></canvas>
-      <div class="home-hero-stats">
-        <div class="hstat"><span class="hstat-k">RÉCORD</span><b id="homeBestHero">0</b></div>
-        <div class="hstat"><span class="hstat-k">VUELOS</span><b id="homeFlightsHero">0</b></div>
-        <div class="hstat"><span class="hstat-k">RACHA</span><b id="homeStreakHero">0</b></div>
-      </div>
-    </div>
-    <div class="home-body">
-      <div id="homeNotice" class="home-notice hidden" aria-live="polite"></div>
-
-      <section class="home-tutorial hidden" id="homeTutorial">
-        <div class="tut-head"><span class="tut-ico">&#128640;</span><b>Bienvenido a P&#237;o Vuelo</b></div>
-        <ol class="tut-steps">
-          <li>Toca la pantalla o pulsa <kbd>Espacio</kbd> para aletear.</li>
-          <li>Esquiva los tubos y recoge monedas &#129689;.</li>
-          <li>Usa habilidades en pleno vuelo y mejora tu marca en cada modo.</li>
-        </ol>
-        <div class="tut-actions">
-          <button class="btn btn-small" id="btnTutorialGuide">Ver gu&#237;a</button>
-          <button class="btn btn-small btn-play" id="btnTutorialDone">Entendido</button>
-        </div>
-      </section>
-
-      <section class="hm-sec hm-play">
-        <div class="hm-play-head">
-          <div>
-            <h2 class="hm-sec-title">&#9992;&#65039; LISTO PARA VOLAR</h2>
-            <div class="hm-sec-sub" id="btnPlaySub">Elige un modo y supera tu récord.</div>
+      <!-- HUD (solo durante el juego) -->
+      <div id="hud" class="hidden">
+        <div class="hud-top">
+          <button id="btnPause" class="hud-btn" aria-label="Pausa">
+            &#10074;&#10074;
+          </button>
+          <div id="hudTools" class="hud-tools hidden"></div>
+          <div class="hud-center">
+            <div id="hudScore">0</div>
+            <div class="hud-level-row">
+              <span id="hudLevel">Nivel 1</span>
+              <span class="xpbar-sm"><span id="hudProgFill"></span></span>
+            </div>
           </div>
-          <div class="hm-play-pill" id="homeVersionPill">v3.16.0</div>
+          <div class="hud-side">
+            <span id="hudDist">0 m</span>
+            <span class="hud-coins"><span id="hudCoins">0</span></span>
+            <span id="hudShield" class="hud-shield">🛡️ 0</span>
+            <span id="hudCombo"></span>
+          </div>
         </div>
-        <button class="btn btn-play" id="btnPlay"><span class="btn-play-ico">&#9654;</span><span>JUGAR</span></button>
-        <button class="home-continue" id="btnContinue">
-          <span class="bc-ico">&#127939;</span>
-          <span class="bc-txt">
-            <span class="bc-title">Continuar</span>
-            <span class="bc-sub">Tu primer vuelo te espera</span>
-          </span>
-          <span class="bc-arrow">&#8250;</span>
+        <div
+          id="hudEffects"
+          class="hud-effects hidden"
+          aria-live="polite"
+        ></div>
+        <div id="hudRival" class="hud-rival hidden" aria-live="polite"></div>
+        <button
+          id="btnShoot"
+          class="hud-shoot hidden"
+          type="button"
+          aria-label="Disparar al enemigo"
+        >
+          🎯<small>DISPARAR</small>
         </button>
-        <div id="homeTools" class="home-tools hidden"></div>
-        <button class="btn btn-replay hidden" id="btnReplay">&#127916; Replay</button>
-      </section>
+        <div
+          id="radar"
+          class="radar hidden radar-pos-br radar-size-sm radar-style-tactical"
+          aria-label="Mapa táctico"
+        >
+          <div class="radar-head">
+            <span id="radarTitle" class="radar-title">MAPA TÁCTICO</span>
+            <button
+              id="radarMin"
+              class="radar-btn"
+              type="button"
+              aria-label="Minimizar mapa"
+            >
+              –
+            </button>
+            <button
+              id="radarHide"
+              class="radar-btn"
+              type="button"
+              aria-label="Ocultar mapa"
+            >
+              ×
+            </button>
+          </div>
+          <canvas id="radarCanvas" width="240" height="140"></canvas>
+          <div id="radarFoot" class="radar-foot">
+            <span class="rd-me">● Tú</span>
+            <span class="rd-rival">● Rival</span>
+          </div>
+        </div>
+        <button
+          id="radarRestore"
+          class="radar-restore hidden"
+          type="button"
+          aria-label="Mostrar mapa"
+        >
+          🗺️
+        </button>
+      </div>
 
-      <section class="hm-sec">
-        <h2 class="hm-sec-title">&#9889; ACCESOS R&#193;PIDOS</h2>
-        <div class="home-quick">
-          <button class="q-nav" data-nav="shop">
-            <span class="qn-ico">&#128722;</span><span class="qn-t">Tienda</span>
-            <span class="q-badge hidden" id="badgeTools">0</span>
-          </button>
-          <button class="q-nav" data-nav="inventory">
-            <span class="qn-ico">&#127890;</span><span class="qn-t">Inventario</span>
-          </button>
-          <button class="q-nav" data-nav="missions">
-            <span class="qn-ico">&#128203;</span><span class="qn-t">Misiones</span>
-            <span class="q-badge hidden" id="badgeMissions">0</span>
-          </button>
-          <button class="q-nav" data-nav="pass">
-            <span class="qn-ico">&#127915;</span><span class="qn-t">Pase</span>
-            <span class="q-badge hidden" id="badgePass">0</span>
-          </button>
-          <button class="q-nav" data-nav="home" data-tab="nest">
-            <span class="qn-ico">&#129721;</span><span class="qn-t">Nido</span>
-            <span class="q-badge hidden" id="badgeHome">0</span>
-          </button>
-          <button class="q-nav" data-nav="maps">
-            <span class="qn-ico">&#127757;</span><span class="qn-t">Mapas</span>
-          </button>
-          <button class="q-nav" data-nav="records">
-            <span class="qn-ico">&#127942;</span><span class="qn-t">Récords</span>
-          </button>
-          <button class="q-nav" data-nav="events">
-            <span class="qn-ico">&#127881;</span><span class="qn-t">Eventos</span>
-            <span class="q-badge hidden" id="badgeEvents">0</span>
-          </button>
-          <button class="q-nav" data-nav="help">
-            <span class="qn-ico">&#10067;</span><span class="qn-t">Ayuda</span>
+      <!-- CUENTA ATRÁS AL REANUDAR -->
+      <div
+        id="resumeCountdown"
+        class="resume-countdown hidden"
+        aria-live="assertive"
+        aria-atomic="true"
+      >
+        <span id="resumeCountNum">3</span>
+        <small>Prepárate</small>
+      </div>
+
+      <!-- PANTALLA DE CARGA -->
+      <div id="screen-loading" class="screen">
+        <div class="load-wrap">
+          <div class="logo-txt">P&#237;o <span>Vuelo</span></div>
+          <div class="load-bird">
+            <canvas id="loadBird" width="120" height="100"></canvas>
+          </div>
+          <div class="load-bar"><div id="loadFill"></div></div>
+          <div id="loadTip" class="load-tip"></div>
+        </div>
+      </div>
+
+      <!-- PANTALLA DE INICIO -->
+      <div id="screen-home" class="screen hidden">
+        <div class="home-amb" aria-hidden="true">
+          <i></i><i></i><i></i><i></i>
+        </div>
+        <div class="home-top">
+          <div class="home-wallet">
+            <div class="coin-chip" id="homeCoinChip">
+              <div class="coin-ico"></div>
+              <span id="homeCoins">0</span>
+            </div>
+            <div
+              class="parts-chip"
+              title="Piezas 🔩: material para mejorar herramientas de nivel alto. Ganas 1 por vuelo, +1 con 20+ puntos y +1 si bates tu récord."
+            >
+              <span class="parts-ico">🔩</span><span id="homeParts">0</span>
+            </div>
+          </div>
+          <button
+            class="icon-btn"
+            id="btnHomeSound"
+            aria-label="Activar o desactivar sonido"
+          >
+            <span class="ico" id="homeSoundIco">&#128266;</span>
           </button>
         </div>
-      </section>
-
-      <section class="hm-sec">
-        <h2 class="hm-sec-title">&#128197; ACTIVIDADES</h2>
-        <div class="home-dailies">
-          <button class="daily-run-pill" id="dailyRunPill" aria-label="Desafío diario"></button>
-          <button class="daily-pill hidden" id="dailyPill" aria-label="Recompensa diaria"></button>
+        <div class="home-hero">
+          <div class="home-title">
+            <p class="home-kicker">ARCADE • AVENTURA • RÉCORDS</p>
+            <h1>P&#237;o <span>Vuelo</span></h1>
+            <p class="home-tagline">
+              Esquiva, mejora tu ave y rompe tu mejor marca.
+            </p>
+          </div>
+          <canvas
+            id="homeBird"
+            width="360"
+            height="240"
+            aria-hidden="true"
+          ></canvas>
+          <div class="home-hero-stats">
+            <div class="hstat">
+              <span class="hstat-k">RÉCORD</span><b id="homeBestHero">0</b>
+            </div>
+            <div class="hstat">
+              <span class="hstat-k">VUELOS</span><b id="homeFlightsHero">0</b>
+            </div>
+            <div class="hstat">
+              <span class="hstat-k">RACHA</span><b id="homeStreakHero">0</b>
+            </div>
+          </div>
         </div>
-      </section>
+        <div class="home-body">
+          <div
+            id="homeNotice"
+            class="home-notice hidden"
+            aria-live="polite"
+          ></div>
 
-      <section class="hm-sec">
-        <h2 class="hm-sec-title">&#129721; NIDO</h2>
-        <div id="homeNest" class="home-nest"></div>
-      </section>
+          <section class="home-tutorial hidden" id="homeTutorial">
+            <div class="tut-head">
+              <span class="tut-ico">&#128640;</span
+              ><b>Bienvenido a P&#237;o Vuelo</b>
+            </div>
+            <ol class="tut-steps">
+              <li>Toca la pantalla o pulsa <kbd>Espacio</kbd> para aletear.</li>
+              <li>Esquiva los tubos y recoge monedas &#129689;.</li>
+              <li>
+                Usa habilidades en pleno vuelo y mejora tu marca en cada modo.
+              </li>
+            </ol>
+            <div class="tut-actions">
+              <button class="btn btn-small" id="btnTutorialGuide">
+                Ver gu&#237;a
+              </button>
+              <button class="btn btn-small btn-play" id="btnTutorialDone">
+                Entendido
+              </button>
+            </div>
+          </section>
 
-      <section class="hm-sec hm-more">
-        <h2 class="hm-sec-title">&#128193; M&#193;S</h2>
-        <div class="home-nav">
-          <button class="acc-nav" data-nav="profile"><span class="an-ico">&#128100;</span><span>Perfil</span></button>
-          <button class="acc-nav" data-nav="settings"><span class="an-ico">&#9881;</span><span>Ajustes</span></button>
+          <section class="hm-sec hm-play">
+            <div class="hm-play-head">
+              <div>
+                <h2 class="hm-sec-title">&#9992;&#65039; LISTO PARA VOLAR</h2>
+                <div class="hm-sec-sub" id="btnPlaySub">
+                  Elige un modo y supera tu récord.
+                </div>
+              </div>
+              <div class="hm-play-pill" id="homeVersionPill">v3.17.0</div>
+            </div>
+            <button class="btn btn-play" id="btnPlay">
+              <span class="btn-play-ico">&#9654;</span><span>JUGAR</span>
+            </button>
+            <button class="home-continue" id="btnContinue">
+              <span class="bc-ico">&#127939;</span>
+              <span class="bc-txt">
+                <span class="bc-title">Continuar</span>
+                <span class="bc-sub">Tu primer vuelo te espera</span>
+              </span>
+              <span class="bc-arrow">&#8250;</span>
+            </button>
+            <div id="homeTools" class="home-tools hidden"></div>
+            <button class="btn btn-replay hidden" id="btnReplay">
+              &#127916; Replay
+            </button>
+          </section>
+
+          <section class="hm-sec">
+            <h2 class="hm-sec-title">&#9889; ACCESOS R&#193;PIDOS</h2>
+            <div class="home-quick">
+              <button class="q-nav" data-nav="shop">
+                <span class="qn-ico">&#128722;</span
+                ><span class="qn-t">Tienda</span>
+                <span class="q-badge hidden" id="badgeTools">0</span>
+              </button>
+              <button class="q-nav" data-nav="inventory">
+                <span class="qn-ico">&#127890;</span
+                ><span class="qn-t">Inventario</span>
+              </button>
+              <button class="q-nav" data-nav="missions">
+                <span class="qn-ico">&#128203;</span
+                ><span class="qn-t">Misiones</span>
+                <span class="q-badge hidden" id="badgeMissions">0</span>
+              </button>
+              <button class="q-nav" data-nav="pass">
+                <span class="qn-ico">&#127915;</span
+                ><span class="qn-t">Pase</span>
+                <span class="q-badge hidden" id="badgePass">0</span>
+              </button>
+              <button class="q-nav" data-nav="home" data-tab="nest">
+                <span class="qn-ico">&#129721;</span
+                ><span class="qn-t">Nido</span>
+                <span class="q-badge hidden" id="badgeHome">0</span>
+              </button>
+              <button class="q-nav" data-nav="maps">
+                <span class="qn-ico">&#127757;</span
+                ><span class="qn-t">Mapas</span>
+              </button>
+              <button class="q-nav" data-nav="records">
+                <span class="qn-ico">&#127942;</span
+                ><span class="qn-t">Récords</span>
+              </button>
+              <button class="q-nav" data-nav="events">
+                <span class="qn-ico">&#127881;</span
+                ><span class="qn-t">Eventos</span>
+                <span class="q-badge hidden" id="badgeEvents">0</span>
+              </button>
+              <button class="q-nav" data-nav="help">
+                <span class="qn-ico">&#10067;</span
+                ><span class="qn-t">Ayuda</span>
+              </button>
+            </div>
+          </section>
+
+          <section class="hm-sec">
+            <h2 class="hm-sec-title">&#128197; ACTIVIDADES</h2>
+            <div class="home-dailies">
+              <button
+                class="daily-run-pill"
+                id="dailyRunPill"
+                aria-label="Desafío diario"
+              ></button>
+              <button
+                class="daily-pill hidden"
+                id="dailyPill"
+                aria-label="Recompensa diaria"
+              ></button>
+            </div>
+          </section>
+
+          <section class="hm-sec">
+            <h2 class="hm-sec-title">&#129721; NIDO</h2>
+            <div id="homeNest" class="home-nest"></div>
+          </section>
+
+          <section class="hm-sec hm-more">
+            <h2 class="hm-sec-title">&#128193; M&#193;S</h2>
+            <div class="home-nav">
+              <button class="acc-nav" data-nav="profile">
+                <span class="an-ico">&#128100;</span><span>Perfil</span>
+              </button>
+              <button class="acc-nav" data-nav="settings">
+                <span class="an-ico">&#9881;</span><span>Ajustes</span>
+              </button>
+            </div>
+          </section>
         </div>
-      </section>
-    </div>
-    <div class="home-footer">
-      <div class="home-identity">
-        <span class="home-name" id="homeName">Jugador</span>
-        <span class="home-shield" id="homeShields">🛡️ 0</span>
+        <div class="home-footer">
+          <div class="home-identity">
+            <span class="home-name" id="homeName">Jugador</span>
+            <span class="home-shield" id="homeShields">🛡️ 0</span>
+          </div>
+          <div class="player-level">
+            <span id="homeLevel">Nv. 1</span>
+            <div class="xpbar"><div id="homeXp"></div></div>
+          </div>
+          <div class="best-score">
+            R&#233;cord: <span id="homeBest">0</span>
+          </div>
+        </div>
       </div>
-      <div class="player-level">
-        <span id="homeLevel">Nv. 1</span>
-        <div class="xpbar"><div id="homeXp"></div></div>
+
+      <!-- ELECCIÓN DE MODO (botón JUGAR) -->
+      <div id="screen-modepick" class="screen overlay-screen hidden">
+        <div class="panel">
+          <div class="panel-head" id="mpHeader">
+            <h3 id="mpTitle">ELEGIR MODO</h3>
+            <div class="panel-sub" id="mpSub">¿Cómo quieres volar hoy?</div>
+          </div>
+          <div class="mode-list">
+            <button class="mode-btn" id="mpFree">
+              <span class="mb-ico">&#127919;</span
+              ><span class="mb-txt">Libre</span
+              ><span id="mpFreeSub" class="md-tag"></span>
+            </button>
+            <!-- Modos retirados: se conservan ocultos y desactivados para no romper partidas guardadas. -->
+            <button class="mode-btn" id="mpGoal" hidden disabled>
+              <span class="mb-ico">&#127937;</span
+              ><span class="mb-txt">Con metas</span
+              ><span id="mpGoalSub" class="md-tag"></span>
+            </button>
+            <button class="mode-btn" id="mpRecord" hidden disabled>
+              <span class="mb-ico">&#127919;</span
+              ><span class="mb-txt">Rompe r&#233;cords</span
+              ><span id="mpRecordSub" class="md-tag"></span>
+            </button>
+            <button class="mode-btn" id="mpDuel" hidden disabled>
+              <span class="mb-ico">&#127928;</span
+              ><span class="mb-txt">Duelo</span
+              ><span id="mpDuelSub" class="md-tag"></span>
+            </button>
+            <button class="mode-btn" id="mpPvp" hidden disabled>
+              <span class="mb-ico">&#127760;</span
+              ><span class="mb-txt">Multijugador</span
+              ><span id="mpPvpSub" class="md-tag"></span>
+            </button>
+            <button class="mode-btn" id="mpDaily">
+              <span class="mb-ico">&#127769;</span
+              ><span class="mb-txt">Desafío diario</span
+              ><span id="mpDailySub" class="md-tag"></span>
+            </button>
+            <button class="mode-btn" id="mpZen">
+              <span class="mb-ico">&#129496;</span
+              ><span class="mb-txt">Zen</span
+              ><span id="mpZenSub" class="md-tag"></span>
+            </button>
+            <button class="mode-btn" id="mpBoss">
+              <span class="mb-ico">&#128121;</span
+              ><span class="mb-txt">Jefe</span
+              ><span id="mpBossSub" class="md-tag"></span>
+            </button>
+            <button class="mode-btn" id="mpWind">
+              <span class="mb-ico">&#127786;</span
+              ><span class="mb-txt">Viento</span
+              ><span id="mpWindSub" class="md-tag"></span>
+            </button>
+          </div>
+          <button class="btn btn-ghost" id="btnModeBack">VOLVER</button>
+        </div>
       </div>
-      <div class="best-score">R&#233;cord: <span id="homeBest">0</span></div>
-    </div>
-  </div>
 
-  <!-- ELECCIÓN DE MODO (botón JUGAR) -->
-  <div id="screen-modepick" class="screen overlay-screen hidden">
-    <div class="panel">
-      <div class="panel-head" id="mpHeader">
-        <h3 id="mpTitle">ELEGIR MODO</h3>
-        <div class="panel-sub" id="mpSub">¿Cómo quieres volar hoy?</div>
+      <!-- BARRIDO / PANTALLA DE PAUSA -->
+      <div id="screen-pause" class="screen overlay-screen hidden">
+        <div class="panel">
+          <h2>PAUSA</h2>
+          <div id="pauseStats" class="pause-stats"></div>
+          <button class="btn" id="btnResume">&#9654; Continuar</button>
+          <button class="btn" id="btnRestart">&#8635; Reiniciar</button>
+          <button class="btn" data-nav="settings">&#9881; Ajustes</button>
+          <button class="btn" data-nav="records">&#127942; Récords</button>
+          <button class="btn btn-danger" id="btnExit">&#8962; Salir</button>
+          <div class="panel-note">
+            P&#237;o Vuelo v3.17.0 · Temporada 2026 🌍
+          </div>
+        </div>
       </div>
-      <div class="mode-list">
-        <button class="mode-btn" id="mpFree"><span class="mb-ico">&#127919;</span><span class="mb-txt">Libre</span><span id="mpFreeSub" class="md-tag"></span></button>
-        <!-- Modos retirados: se conservan ocultos y desactivados para no romper partidas guardadas. -->
-        <button class="mode-btn" id="mpGoal" hidden disabled><span class="mb-ico">&#127937;</span><span class="mb-txt">Con metas</span><span id="mpGoalSub" class="md-tag"></span></button>
-        <button class="mode-btn" id="mpRecord" hidden disabled><span class="mb-ico">&#127919;</span><span class="mb-txt">Rompe r&#233;cords</span><span id="mpRecordSub" class="md-tag"></span></button>
-        <button class="mode-btn" id="mpDuel" hidden disabled><span class="mb-ico">&#127928;</span><span class="mb-txt">Duelo</span><span id="mpDuelSub" class="md-tag"></span></button>
-        <button class="mode-btn" id="mpPvp" hidden disabled><span class="mb-ico">&#127760;</span><span class="mb-txt">Multijugador</span><span id="mpPvpSub" class="md-tag"></span></button>
-        <button class="mode-btn" id="mpDaily"><span class="mb-ico">&#127769;</span><span class="mb-txt">Desafío diario</span><span id="mpDailySub" class="md-tag"></span></button>
-        <button class="mode-btn" id="mpZen"><span class="mb-ico">&#129496;</span><span class="mb-txt">Zen</span><span id="mpZenSub" class="md-tag"></span></button>
-        <button class="mode-btn" id="mpBoss"><span class="mb-ico">&#128121;</span><span class="mb-txt">Jefe</span><span id="mpBossSub" class="md-tag"></span></button>
-        <button class="mode-btn" id="mpWind"><span class="mb-ico">&#127786;</span><span class="mb-txt">Viento</span><span id="mpWindSub" class="md-tag"></span></button>
+
+      <!-- JUEGO TERMINADO -->
+      <div id="screen-over" class="screen overlay-screen hidden">
+        <div class="panel over-panel">
+          <div class="medal" id="overMedal"></div>
+          <h2>GAME OVER</h2>
+          <div id="overMsg" class="over-msg"></div>
+          <div class="stats-grid">
+            <div>
+              <span class="st">Puntos</span
+              ><span class="sv" id="overScore">0</span>
+            </div>
+            <div>
+              <span class="st">R&#233;cord</span
+              ><span class="sv" id="overBest">0</span>
+            </div>
+            <div>
+              <span class="st">Monedas</span
+              ><span class="sv" id="overCoins">0</span>
+            </div>
+            <div>
+              <span class="st">Distancia</span
+              ><span class="sv" id="overDist">0 m</span>
+            </div>
+          </div>
+          <div id="overLevelup" class="level-up hidden">
+            &#11088; &#161;Subiste de nivel!
+          </div>
+          <button class="btn btn-play" id="btnRetry">REINTENTAR</button>
+          <button class="btn" id="btnShare">&#128228; Compartir</button>
+          <button class="btn" id="btnOverHome">Inicio</button>
+        </div>
       </div>
-      <button class="btn btn-ghost" id="btnModeBack">VOLVER</button>
-    </div>
-  </div>
 
-  <!-- BARRIDO / PANTALLA DE PAUSA -->
-  <div id="screen-pause" class="screen overlay-screen hidden">
-    <div class="panel">
-      <h2>PAUSA</h2>
-      <div id="pauseStats" class="pause-stats"></div>
-      <button class="btn" id="btnResume">&#9654; Continuar</button>
-      <button class="btn" id="btnRestart">&#8635; Reiniciar</button>
-      <button class="btn" data-nav="settings">&#9881; Ajustes</button>
-      <button class="btn" data-nav="records">&#127942; Récords</button>
-      <button class="btn btn-danger" id="btnExit">&#8962; Salir</button>
-      <div class="panel-note">P&#237;o Vuelo v3.16.0 · Temporada 2026 🌍</div>
-    </div>
-  </div>
-
-  <!-- JUEGO TERMINADO -->
-  <div id="screen-over" class="screen overlay-screen hidden">
-    <div class="panel over-panel">
-      <div class="medal" id="overMedal"></div>
-      <h2>GAME OVER</h2>
-      <div id="overMsg" class="over-msg"></div>
-      <div class="stats-grid">
-        <div><span class="st">Puntos</span><span class="sv" id="overScore">0</span></div>
-        <div><span class="st">R&#233;cord</span><span class="sv" id="overBest">0</span></div>
-        <div><span class="st">Monedas</span><span class="sv" id="overCoins">0</span></div>
-        <div><span class="st">Distancia</span><span class="sv" id="overDist">0 m</span></div>
+      <!-- NIVEL SUPERADO -->
+      <div id="screen-cleared" class="screen overlay-screen hidden">
+        <div class="panel clear-panel">
+          <div class="clear-medal">&#127942;</div>
+          <h2 id="clearTitle">&#161;CONTRARREL&#211;J SUPERADO!</h2>
+          <div id="clearStars" class="clear-stars"></div>
+          <div class="stats-grid">
+            <div>
+              <span class="st" id="clearLbl">Tiempo</span
+              ><span class="sv" id="clearLevel">0:00</span>
+            </div>
+            <div>
+              <span class="st" id="clearTgtLbl">R&#233;cord</span
+              ><span class="sv" id="clearTarget">—</span>
+            </div>
+            <div>
+              <span class="st">Premio</span
+              ><span class="sv" id="clearReward">+0</span>
+            </div>
+            <div>
+              <span class="st">XP</span><span class="sv" id="clearXp">+0</span>
+            </div>
+          </div>
+          <div id="clearLevelup" class="level-up hidden">
+            &#11088; &#161;Subiste de nivel de jugador!
+          </div>
+          <button class="btn btn-play" id="btnNextLevel">
+            &#128260; VOLVER A VOLAR
+          </button>
+          <button class="btn" id="btnClearHome">Inicio</button>
+        </div>
       </div>
-      <div id="overLevelup" class="level-up hidden">&#11088; &#161;Subiste de nivel!</div>
-      <button class="btn btn-play" id="btnRetry">REINTENTAR</button>
-      <button class="btn" id="btnShare">&#128228; Compartir</button>
-      <button class="btn" id="btnOverHome">Inicio</button>
-    </div>
-  </div>
 
-  <!-- NIVEL SUPERADO -->
-  <div id="screen-cleared" class="screen overlay-screen hidden">
-    <div class="panel clear-panel">
-      <div class="clear-medal">&#127942;</div>
-      <h2 id="clearTitle">&#161;CONTRARREL&#211;J SUPERADO!</h2>
-      <div id="clearStars" class="clear-stars"></div>
-      <div class="stats-grid">
-        <div><span class="st" id="clearLbl">Tiempo</span><span class="sv" id="clearLevel">0:00</span></div>
-        <div><span class="st" id="clearTgtLbl">R&#233;cord</span><span class="sv" id="clearTarget">—</span></div>
-        <div><span class="st">Premio</span><span class="sv" id="clearReward">+0</span></div>
-        <div><span class="st">XP</span><span class="sv" id="clearXp">+0</span></div>
+      <!-- PANTALLA GENERICA (tienda / mapas / progreso / ajustes / logros) -->
+      <div id="screen-generic" class="screen overlay-screen hidden">
+        <div class="gen-top">
+          <button class="icon-btn" id="btnGenBack" aria-label="Volver">
+            &#8592;
+          </button>
+          <h2 id="genTitle"></h2>
+        </div>
+        <div class="coin-chip">
+          <div class="coin-ico"></div>
+          <span id="genCoins">0</span>
+        </div>
+        <div id="genBody" class="gen-body"></div>
       </div>
-      <div id="clearLevelup" class="level-up hidden">&#11088; &#161;Subiste de nivel de jugador!</div>
-      <button class="btn btn-play" id="btnNextLevel">&#128260; VOLVER A VOLAR</button>
-      <button class="btn" id="btnClearHome">Inicio</button>
-    </div>
-  </div>
 
-  <!-- PANTALLA GENERICA (tienda / mapas / progreso / ajustes / logros) -->
-  <div id="screen-generic" class="screen overlay-screen hidden">
-    <div class="gen-top">
-      <button class="icon-btn" id="btnGenBack" aria-label="Volver">&#8592;</button>
-      <h2 id="genTitle"></h2>
-    </div>
-    <div class="coin-chip">
-      <div class="coin-ico"></div><span id="genCoins">0</span>
-    </div>
-    <div id="genBody" class="gen-body"></div>
-  </div>
-
-  <!-- Aviso de registro para el primer vuelo -->
-  <div id="registerPrompt" class="modal hidden">
-    <div class="modal-box register-prompt">
-      <h3>☁️ Guarda tu progreso</h3>
-      <p>Es tu primer vuelo. Crea una cuenta para guardar tus monedas, nivel y récords, y poder recuperarlos en otro dispositivo.</p>
-      <p class="register-warn">⚠️ Si sigues como invitado, el progreso solo se guardará en este dispositivo.</p>
-      <div class="register-actions">
-        <button class="btn btn-play" id="regPromptCreate">Crear mi cuenta</button>
-        <button class="btn" id="regPromptLogin">Ya tengo cuenta</button>
-        <button class="btn btn-ghost" id="regPromptGuest">Seguir como invitado</button>
+      <!-- Aviso de registro para el primer vuelo -->
+      <div id="registerPrompt" class="modal hidden">
+        <div class="modal-box register-prompt">
+          <h3>☁️ Guarda tu progreso</h3>
+          <p>
+            Es tu primer vuelo. Crea una cuenta para guardar tus monedas, nivel
+            y récords, y poder recuperarlos en otro dispositivo.
+          </p>
+          <p class="register-warn">
+            ⚠️ Si sigues como invitado, el progreso solo se guardará en este
+            dispositivo.
+          </p>
+          <div class="register-actions">
+            <button class="btn btn-play" id="regPromptCreate">
+              Crear mi cuenta
+            </button>
+            <button class="btn" id="regPromptLogin">Ya tengo cuenta</button>
+            <button class="btn btn-ghost" id="regPromptGuest">
+              Seguir como invitado
+            </button>
+          </div>
+        </div>
       </div>
+
+      <!-- Modales -->
+      <div id="modal" class="modal hidden">
+        <div class="modal-box">
+          <h3 id="modalTitle"></h3>
+          <p id="modalText"></p>
+          <div id="modalActions"></div>
+        </div>
+      </div>
+
+      <!-- Logro desbloqueado (encima de todo, uno a uno) -->
+      <div id="achPopup" class="ach-popup hidden">
+        <div class="ach-ico">&#127942;</div>
+        <div class="ach-txt">
+          <span class="ach-name"></span>
+          <span class="ach-sub"></span>
+        </div>
+      </div>
+
+      <!-- Toasts -->
+      <div id="toastWrap"></div>
+
+      <!-- Si el jugador escucha, mensaje de arranque -->
+      <div id="start-hint" class="hidden">Toca la pantalla para volar</div>
     </div>
-  </div>
 
-  <!-- Modales -->
-  <div id="modal" class="modal hidden">
-    <div class="modal-box">
-      <h3 id="modalTitle"></h3>
-      <p id="modalText"></p>
-      <div id="modalActions"></div>
-    </div>
-  </div>
-
-  <!-- Logro desbloqueado (encima de todo, uno a uno) -->
-  <div id="achPopup" class="ach-popup hidden">
-    <div class="ach-ico">&#127942;</div>
-    <div class="ach-txt">
-      <span class="ach-name"></span>
-      <span class="ach-sub"></span>
-    </div>
-  </div>
-
-  <!-- Toasts -->
-  <div id="toastWrap"></div>
-
-  <!-- Si el jugador escucha, mensaje de arranque -->
-  <div id="start-hint" class="hidden">Toca la pantalla para volar</div>
-
-</div>
-
-<script src="js/firebase-config.js"></script>
-<script src="js/data.js"></script>
-<script src="js/mp.js"></script>
-<script src="js/audio.js"></script>
-<script src="js/save.js"></script>
-<script src="js/cloud.js"></script>
-<script src="js/ads.js"></script>
-<script src="js/fx.js"></script>
-<script src="js/bg.js"></script>
-<script src="js/entities.js"></script>
-<script src="js/radar.js"></script>
-<script src="js/game.js"></script>
-<script src="js/ui.js"></script>
-<script src="js/main.js"></script>
-</body>
+    <script src="js/firebase-config.js"></script>
+    <script src="js/data.js"></script>
+    <script src="js/mp.js"></script>
+    <script src="js/audio.js"></script>
+    <script src="js/save.js"></script>
+    <script src="js/cloud.js"></script>
+    <script src="js/ads.js"></script>
+    <script src="js/fx.js"></script>
+    <script src="js/bg.js"></script>
+    <script src="js/entities.js"></script>
+    <script src="js/radar.js"></script>
+    <script src="js/game.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/main.js"></script>
+  </body>
 </html>

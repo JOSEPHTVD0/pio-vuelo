@@ -24,6 +24,7 @@ import {
   query,
   orderBy,
   limit,
+  where,
   connectFirestoreEmulator,
 } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js';
 import {
@@ -2006,6 +2007,7 @@ const DEFAULT_CFG = {
   xpMul: 1,
   rewardMul: 1,
   shopBase: 100,
+  goldenChance: 5,
   events: true,
   maintenance: false,
   maintenanceShop: false,
@@ -2013,6 +2015,15 @@ const DEFAULT_CFG = {
   maintenanceMsg: '',
   notice: '',
 };
+function renderMaintStatus(c) {
+  if (!$('maintStatus')) return;
+  const parts = [];
+  parts.push(c.maintenance ? '🔴 Global: ACTIVO' : '🟢 Global: apagado');
+  parts.push(c.maintenanceShop ? '🔴 Tienda: ACTIVO' : '🟢 Tienda: apagado');
+  parts.push(c.maintenanceMaps ? '🔴 Mapas: ACTIVO' : '🟢 Mapas: apagado');
+  if (c.maintenanceMsg) parts.push('Mensaje: "' + c.maintenanceMsg + '"');
+  $('maintStatus').textContent = parts.join('  ·  ');
+}
 async function loadConfig() {
   try {
     const snap = await getDoc(doc(db, 'config', 'app'));
@@ -2022,6 +2033,7 @@ async function loadConfig() {
     $('cfgXpMul').value = c.xpMul ?? 1;
     $('cfgRewardMul').value = c.rewardMul ?? 1;
     $('cfgShopBase').value = c.shopBase ?? 100;
+    if ($('cfgGoldenChance')) $('cfgGoldenChance').value = c.goldenChance ?? 5;
     $('cfgVersion').value = c.version || '3.7.0';
     $('cfgMinVersion').value = c.minVersion || '2.5.0';
     $('cfgEvents').checked = c.events !== false;
@@ -2036,6 +2048,7 @@ async function loadConfig() {
       $('maintShop').checked = !!c.maintenanceShop;
       $('maintMaps').checked = !!c.maintenanceMaps;
       $('maintMsg').value = c.maintenanceMsg || '';
+      renderMaintStatus(c);
     }
   } catch (e) {
     toast(e.message, true);
@@ -2049,6 +2062,9 @@ async function saveConfig(extra = {}) {
     xpMul: Math.max(0.1, Math.min(10, num($('cfgXpMul').value, 1))),
     rewardMul: Math.max(0.1, Math.min(10, num($('cfgRewardMul').value, 1))),
     shopBase: Math.max(1, Math.min(100000, num($('cfgShopBase').value, 100))),
+    goldenChance: $('cfgGoldenChance')
+      ? Math.max(0, Math.min(100, num($('cfgGoldenChance').value, 5)))
+      : 5,
     version: $('cfgVersion').value.trim().slice(0, 16) || '3.7.0',
     minVersion: $('cfgMinVersion').value.trim().slice(0, 16) || '2.5.0',
     events: $('cfgEvents').checked,
@@ -2096,8 +2112,58 @@ $('bannerSave').onclick = async () => {
 if ($('maintSave'))
   $('maintSave').onclick = async () => {
     try {
-      await saveConfig();
+      const patch = await saveConfig();
+      renderMaintStatus(patch);
       toast('Mantenimiento guardado: se aplica en el juego al instante');
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+/* Un jugador con una versión por debajo de "Versión mínima" ve una
+   pantalla de actualización obligatoria antes de poder jugar (ver
+   js/main.js, isVersionBlocked). Este botón es el atajo de "control
+   total": en vez de ir a Economía a copiar el número a mano, iguala la
+   versión mínima a la versión actual de un clic. */
+if ($('maintForceUpdate'))
+  $('maintForceUpdate').onclick = async () => {
+    if (
+      !(await confirmAsk(
+        'Forzar actualización de clientes',
+        `Todo jugador con una versión distinta de "${$('cfgVersion').value}" verá una pantalla para actualizar antes de poder jugar.`,
+      ))
+    )
+      return;
+    try {
+      $('cfgMinVersion').value = $('cfgVersion').value;
+      const patch = await saveConfig();
+      renderMaintStatus(patch);
+      toast('Actualización forzada: se aplica en el juego al instante');
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+if ($('maintExportPlayersCsv'))
+  $('maintExportPlayersCsv').onclick = async () => {
+    try {
+      const snap = await getDocs(collection(db, 'players'));
+      const rows = snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
+      const esc_csv = (s) => '"' + String(s).replace(/"/g, '""') + '"';
+      const head = 'uid,nombre,nivel,monedas,record,vuelos,baneado\n';
+      const body = rows
+        .map((p) =>
+          [
+            esc_csv(p.uid),
+            esc_csv(p.name || ''),
+            num(p.level, 1),
+            num(p.coins),
+            num(p.best),
+            num(p.flights),
+            p.banned ? 'si' : 'no',
+          ].join(','),
+        )
+        .join('\n');
+      download('pio-vuelo-jugadores.csv', head + body, 'text/csv');
+      toast(rows.length + ' jugador(es) exportados');
     } catch (e) {
       toast(e.message, true);
     }
@@ -2395,6 +2461,48 @@ async function loadAudit() {
     toast('No se pudo leer la auditoría: ' + e.message, true);
   }
 }
+/* Mantenimiento de la propia auditoría: sin esto, adminAudit crece para
+   siempre. Borra solo lo más viejo que el corte elegido; la purga misma
+   queda registrada como una nueva entrada (después de borrar, para no
+   borrarse a sí misma). */
+if ($('auditPurgeBtn'))
+  $('auditPurgeBtn').onclick = async () => {
+    const days = Math.max(7, Math.min(3650, num($('auditPurgeDays').value, 180)));
+    const cutoff = Date.now() - days * 86400000;
+    try {
+      const q = query(collection(db, 'adminAudit'), where('at', '<', cutoff));
+      const snap = await getDocs(q);
+      if (!snap.docs.length) {
+        toast('No hay entradas más viejas que ' + days + ' días');
+        return;
+      }
+      if (
+        !(await confirmAsk(
+          'Purgar auditoría antigua',
+          `Se borrarán ${snap.docs.length} entrada(s) de más de ${days} días. Esta acción no se puede deshacer.`,
+        ))
+      )
+        return;
+      let n = 0;
+      for (const d of snap.docs) {
+        await deleteDoc(d.ref)
+          .then(() => n++)
+          .catch(() => null);
+      }
+      await audit(
+        'purgar_auditoria',
+        'config',
+        'adminAudit',
+        `Purgó ${n} entrada(s) de auditoría de más de ${days} días`,
+        '',
+        'warn',
+      );
+      toast(n + ' entrada(s) purgadas');
+      loadAudit();
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
 async function undoAudit(i) {
   const a = auditRowsCache[i];
   const payload = a && undoablePayload(a);

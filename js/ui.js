@@ -389,9 +389,41 @@ window.UI = (function () {
     el.classList.toggle('hidden', !n);
   }
 
+  // Compara versiones tipo "3.16.0" número a número (no alfabéticamente,
+  // para que "3.9.0" no parezca mayor que "3.10.0"). true si a < b.
+  function versionOlder(a, b) {
+    const pa = String(a || '0')
+      .split('.')
+      .map((n) => parseInt(n, 10) || 0);
+    const pb = String(b || '0')
+      .split('.')
+      .map((n) => parseInt(n, 10) || 0);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const x = pa[i] || 0;
+      const y = pb[i] || 0;
+      if (x !== y) return x < y;
+    }
+    return false;
+  }
+  function isAppOutdated() {
+    return !!(
+      remoteConfig &&
+      remoteConfig.minVersion &&
+      window.PIO_VERSION &&
+      versionOlder(window.PIO_VERSION, remoteConfig.minVersion)
+    );
+  }
+
   // Avisos de la portada, ordenados por importancia.
   function homeAlerts(s) {
     const out = [];
+    if (isAppOutdated())
+      out.push({
+        icon: '⬆️',
+        text: 'Hay una nueva versión disponible. Toca para actualizar.',
+        kind: 'warn',
+        action: 'updateapp',
+      });
     if (remoteBan && remoteBan.active)
       out.push({
         icon: '⛔',
@@ -512,6 +544,7 @@ window.UI = (function () {
       if (typeof window.__pioFirstRunGuard === 'function') window.__pioFirstRunGuard(start);
       else start();
     } else if (action === 'inventory') openGeneric('inventory');
+    else if (action === 'updateapp') location.reload();
   }
 
   // Pequeños contadores de novedad en los accesos rápidos.
@@ -6497,6 +6530,7 @@ window.UI = (function () {
     popAch,
     setRemoteState,
     getRemoteConfig,
+    isAppOutdated,
     getRemoteBan,
     activeRemoteEvents,
     renderEvents,

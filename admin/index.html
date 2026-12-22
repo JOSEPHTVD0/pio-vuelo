@@ -598,6 +598,7 @@
               poder empezar una partida. Deja un mensaje para que el jugador
               sepa qué pasa (si lo dejas vacío, se usa un aviso genérico).
             </p>
+            <p class="muted mono" id="maintStatus">Cargando estado…</p>
             <div class="row wrap">
               <label class="check"
                 ><input id="maintGlobal" type="checkbox" /> Mantenimiento global
@@ -618,9 +619,29 @@
                 maxlength="140"
                 placeholder="Ej: Estamos mejorando el juego, vuelve en 1 hora"
             /></label>
-            <button class="btn primary" id="maintSave">
-              Guardar mantenimiento
-            </button>
+            <div class="row wrap">
+              <button class="btn primary" id="maintSave">
+                Guardar mantenimiento
+              </button>
+              <button class="btn" id="maintForceUpdate">
+                ⬆️ Forzar actualización de clientes
+              </button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Herramientas rápidas</h3>
+              <span class="muted">Exportes y accesos directos frecuentes</span>
+            </div>
+            <div class="row wrap">
+              <button class="btn" id="maintExportPlayersCsv">
+                ⬇️ Exportar todos los jugadores (CSV)
+              </button>
+            </div>
+            <p class="muted">
+              La purga de auditoría antigua está en 🛡️ Auditoría y roles.
+            </p>
           </div>
 
           <div class="card">
@@ -999,11 +1020,25 @@
                   min="1"
                   max="100000"
               /></label>
+              <label
+                >Prob. de dorado en la Caja Sorpresa (%)<input
+                  id="cfgGoldenChance"
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="100"
+              /></label>
               <label>Versión<input id="cfgVersion" maxlength="16" /></label>
               <label
                 >Versión mínima<input id="cfgMinVersion" maxlength="16"
               /></label>
             </div>
+            <p class="muted">
+              Un jugador por debajo de la versión mínima ve una pantalla para
+              actualizar antes de poder jugar. Usa el botón de "Forzar
+              actualización de clientes" en 🛠️ Mantenimiento para igualarla a la
+              versión actual de un clic.
+            </p>
             <div class="row wrap">
               <label class="check"
                 ><input id="cfgEvents" type="checkbox" /> Eventos activos</label
@@ -2012,6 +2047,21 @@
                 placeholder="Filtrar por acción u operador"
                 class="grow"
               /><button class="btn" id="auditExport">Exportar CSV</button>
+            </div>
+            <div class="row wrap" style="margin-top: 8px">
+              <label
+                >Purgar entradas con más de<input
+                  id="auditPurgeDays"
+                  type="number"
+                  min="7"
+                  max="3650"
+                  value="180"
+                  style="width: 80px"
+              /></label>
+              <span class="muted">días</span>
+              <button class="btn danger" id="auditPurgeBtn">
+                Purgar auditoría antigua
+              </button>
             </div>
             <div class="table-wrap">
               <table id="auditTable">
