@@ -5932,7 +5932,10 @@ window.UI = (function () {
           return;
         }
         if (idx >= reached) {
-          toast('Necesitas ' + t.xp + ' XP (te faltan ' + (t.xp - SAVE.totalXp()) + ')', 'info');
+          toast(
+            'Necesitas ' + t.xp + ' XP (te faltan ' + (t.xp - SAVE.passSeasonXp()) + ')',
+            'info',
+          );
           return;
         }
         const r = claimFn(idx);
@@ -5962,7 +5965,7 @@ window.UI = (function () {
     const se = DAT.seasonInfo();
     const tiers = DAT.passTiers();
     const ptiers = DAT.passPremiumTiers();
-    const xp = SAVE.totalXp();
+    const xp = SAVE.passSeasonXp();
     const tier = SAVE.passReached();
     const pc = SAVE.passClaimedCount();
     const active = SAVE.passPremiumActive();

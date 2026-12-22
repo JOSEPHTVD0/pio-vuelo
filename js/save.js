@@ -247,6 +247,7 @@ window.SAVE = (function () {
       passClaimed: [],
       eventsClaimed: [], // ids de eventos del panel admin ya reclamados (evita duplicar recompensa)
       passSeason: '',
+      passSeasonBaseXp: 0, // XP total al empezar la temporada (ver ensurePassSeason)
       passPremiumSeason: '', // temporada en la que se compró el Pase Prémium
       passPremiumClaimed: [],
       seasonClaimed: [],
@@ -686,6 +687,7 @@ window.SAVE = (function () {
           if (store && typeof store[m.id] !== 'number') store[m.id] = m.metric(SAVE) || 0;
         });
         if (!Array.isArray(data.passClaimed)) data.passClaimed = [];
+        if (typeof data.passSeasonBaseXp !== 'number') data.passSeasonBaseXp = 0;
         if (typeof data.passSeason !== 'string') data.passSeason = '';
         if (typeof data.passPremiumSeason !== 'string') data.passPremiumSeason = '';
         if (!Array.isArray(data.passPremiumClaimed)) data.passPremiumClaimed = [];
@@ -2186,6 +2188,13 @@ window.SAVE = (function () {
     if (data.passSeason !== k) {
       data.passSeason = k;
       data.passClaimed = [];
+      // 3.14.0: el pase solo cuenta la XP ganada DESDE que empezó la
+      // temporada, no toda la XP acumulada en la vida de la cuenta. Sin
+      // esta base, cualquier jugador con algo de nivel completaba el pase
+      // entero al instante apenas rotaba la temporada, porque su XP total
+      // de siempre ya superaba todos los umbrales. Al guardar la base aquí,
+      // cada temporada hay que ganar de nuevo la XP de cada tramo.
+      data.passSeasonBaseXp = totalXp();
       // El Pase Prémium es por temporada: al rotar hay que comprarlo de nuevo.
       data.passPremiumSeason = '';
       data.passPremiumClaimed = [];
@@ -2197,10 +2206,18 @@ window.SAVE = (function () {
     for (let l = 1; l < data.level; l++) sum += xpFor(l);
     return sum + data.xp;
   }
+  // XP "de esta temporada" para el Pase de Vuelo / Pase Prémium (ver nota en
+  // ensurePassSeason). Si una partida vieja todavía no tiene la base
+  // guardada (se actualizó a mitad de temporada), se usa 0 solo por esta
+  // vez: no le quita de golpe el progreso ya ganado, y en la próxima
+  // rotación ya queda con su propia base correcta.
+  function passSeasonXp() {
+    return Math.max(0, totalXp() - (data.passSeasonBaseXp || 0));
+  }
   function passReached() {
     ensurePassSeason();
     const tiers = DAT.passTiers();
-    const tx = totalXp();
+    const tx = passSeasonXp();
     let i = -1;
     tiers.forEach((t, idx) => {
       if (tx >= t.xp) i = idx;
@@ -2215,7 +2232,7 @@ window.SAVE = (function () {
     const tiers = DAT.passTiers();
     if (idx < 0 || idx >= tiers.length) return null;
     if (data.passClaimed.indexOf(idx) !== -1) return null;
-    if (totalXp() < tiers[idx].xp) return null;
+    if (passSeasonXp() < tiers[idx].xp) return null;
     data.passClaimed.push(idx);
     grantReward(tiers[idx].reward);
     save();
@@ -2272,7 +2289,7 @@ window.SAVE = (function () {
     const tiers = DAT.passPremiumTiers();
     if (idx < 0 || idx >= tiers.length) return null;
     if (data.passPremiumClaimed.indexOf(idx) !== -1) return null;
-    if (totalXp() < tiers[idx].xp) return null;
+    if (passSeasonXp() < tiers[idx].xp) return null;
     const rw = tiers[idx].reward;
     let converted = false;
     if (premiumRewardOwned(rw)) {
@@ -2294,7 +2311,7 @@ window.SAVE = (function () {
     const tiers = DAT.passPremiumTiers();
     let n = 0;
     tiers.forEach((t, idx) => {
-      if (data.passPremiumClaimed.indexOf(idx) === -1 && totalXp() >= t.xp) {
+      if (data.passPremiumClaimed.indexOf(idx) === -1 && passSeasonXp() >= t.xp) {
         if (claimPassPremiumTier(idx)) n++;
       }
     });
@@ -2336,7 +2353,7 @@ window.SAVE = (function () {
     const tiers = DAT.passTiers();
     let n = 0;
     tiers.forEach((t, idx) => {
-      if (data.passClaimed.indexOf(idx) === -1 && totalXp() >= t.xp) {
+      if (data.passClaimed.indexOf(idx) === -1 && passSeasonXp() >= t.xp) {
         data.passClaimed.push(idx);
         grantReward(t.reward);
         n++;
@@ -2589,6 +2606,7 @@ window.SAVE = (function () {
     missionDoneToday,
     claimMission,
     totalXp,
+    passSeasonXp,
     passReached,
     passClaimedCount,
     claimPassTier,

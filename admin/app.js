@@ -2325,6 +2325,120 @@ function fillEventForm(e, opts) {
   renderEvCgTiers();
 }
 
+// Plantillas rápidas para crear eventos variados sin partir de cero. Cada
+// una es un evento "a medio llenar": al elegirla se precargan nombre,
+// descripción, tipo, recompensas e inicio/fin relativos a "ahora" (el
+// admin siempre puede ajustar fechas antes de publicar). Los eventos de
+// tipo comunidad solo dejan precargada la métrica y la meta sugerida: el
+// tramo de recompensa en sí se añade con el botón "+ Añadir tramo" de
+// siempre, porque pide elegir objetos del catálogo en un modal aparte.
+const DAY_MS = 86400000;
+const EVENT_TEMPLATES = [
+  {
+    label: '🎉 Doble monedas de fin de semana',
+    kind: 'bonus',
+    icon: '🎉',
+    name: 'Doble Monedas',
+    desc: 'Todas las monedas que ganes en una partida cuentan el doble durante todo el fin de semana.',
+    coins: 0,
+    xp: 0,
+    mult: 2,
+    days: 3,
+  },
+  {
+    label: '🪙 Lluvia de monedas (x1.5, 1 semana)',
+    kind: 'bonus',
+    icon: '🪙',
+    name: 'Lluvia de Monedas',
+    desc: 'Monedas x1.5 en todas las partidas durante una semana completa.',
+    coins: 0,
+    xp: 0,
+    mult: 1.5,
+    days: 7,
+  },
+  {
+    label: '🏁 Reto de distancia (recompensa única)',
+    kind: 'reto',
+    icon: '🏁',
+    name: 'Reto de Distancia',
+    desc: 'Entra y juega durante el evento para llevarte monedas y XP extra de regalo.',
+    coins: 300,
+    xp: 150,
+    mult: 1,
+    days: 5,
+  },
+  {
+    label: '👹 Invasión de jefes (recompensa única)',
+    kind: 'reto',
+    icon: '👹',
+    name: 'Invasión de Jefes',
+    desc: 'Vence a más jefes que nunca: participa en el evento y llévate piezas y XP de regalo.',
+    coins: 200,
+    xp: 100,
+    mult: 1.2,
+    days: 4,
+  },
+  {
+    label: '🎪 Carnaval de temporada (10 días)',
+    kind: 'temporada',
+    icon: '🎪',
+    name: 'Carnaval de Temporada',
+    desc: 'Celebra la temporada en curso con monedas extra todos los días.',
+    coins: 150,
+    xp: 80,
+    mult: 1.2,
+    days: 10,
+  },
+  {
+    label: '🤝 Maratón comunitario (meta de tubos)',
+    kind: 'comunidad',
+    icon: '🤝',
+    name: 'Maratón Comunitario',
+    desc: 'Entre todos los jugadores: sumen tubos superados para desbloquear una recompensa para todo el mundo.',
+    coins: 0,
+    xp: 0,
+    mult: 1,
+    days: 7,
+    cgMetric: 'pipes',
+    cgTierAt: 50000,
+  },
+];
+if ($('evTemplatePick')) {
+  EVENT_TEMPLATES.forEach((t, idx) => {
+    const opt = document.createElement('option');
+    opt.value = String(idx);
+    opt.textContent = t.label;
+    $('evTemplatePick').appendChild(opt);
+  });
+  $('evTemplateUse').onclick = () => {
+    const idx = Number($('evTemplatePick').value);
+    const t = EVENT_TEMPLATES[idx];
+    if (!t) {
+      toast('Elige una plantilla primero', true);
+      return;
+    }
+    const now = Date.now();
+    evEditing = null;
+    fillEventForm({
+      name: t.name,
+      icon: t.icon,
+      desc: t.desc,
+      kind: t.kind,
+      coins: t.coins,
+      xp: t.xp,
+      mult: t.mult,
+      active: true,
+      start: now,
+      end: now + t.days * DAY_MS,
+    });
+    if (t.cgMetric) {
+      $('evCgMetric').value = t.cgMetric;
+      $('evCgTierAt').value = t.cgTierAt || '';
+    }
+    toast('Plantilla cargada: revisa fechas y recompensas antes de publicar');
+  };
+}
+
 async function loadEvents() {
   try {
     const snap = await getDocs(collection(db, 'adminEvents'));

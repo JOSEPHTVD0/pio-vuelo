@@ -5510,6 +5510,61 @@ window.DAT = (function () {
       reward: 400,
       weekly: true,
     },
+    /* ---- AMPLIACIÓN 3.14.0: más misiones diarias y semanales ---- */
+    {
+      id: 'm-windday',
+      name: 'Racha de Viento',
+      desc: 'Cruza 4 tramos de viento 💨',
+      target: 4,
+      metric: (s) => s.get().stats.windZones,
+      reward: 65,
+      weekly: false,
+    },
+    {
+      id: 'm-ghostday',
+      name: 'Fantasma Veloz',
+      desc: 'Cruza 6 tuberías en modo fantasma 👻',
+      target: 6,
+      metric: (s) => s.get().stats.ghostPassed,
+      reward: 70,
+      weekly: false,
+    },
+    {
+      id: 'm-manual',
+      name: 'Mano Firme',
+      desc: 'Usa 6 herramientas de forma manual',
+      target: 6,
+      metric: (s) => s.get().stats.manualUses,
+      reward: 60,
+      weekly: false,
+    },
+    {
+      id: 'm-replay',
+      name: 'Espectador',
+      desc: 'Mira 2 repeticiones de tus vuelos 🎬',
+      target: 2,
+      metric: (s) => s.get().stats.replaysWatched,
+      reward: 45,
+      weekly: false,
+    },
+    {
+      id: 'm-w-fenix',
+      name: 'Ave Fénix',
+      desc: 'Revive con la Reliquia Fénix 3 veces esta semana 🔥',
+      target: 3,
+      metric: (s) => s.get().stats.fenixUsed,
+      reward: 320,
+      weekly: true,
+    },
+    {
+      id: 'm-w-weekend',
+      name: 'Guerrero de Fin de Semana',
+      desc: 'Vuela 4 veces en fin de semana 🎉',
+      target: 4,
+      metric: (s) => s.get().stats.weekendRuns,
+      reward: 300,
+      weekly: true,
+    },
     /* ---- v3.5.0: misiones ESPECIALES (no rotan, recompensas grandes) ---- */
     {
       id: 'm-s-kills',
@@ -5550,21 +5605,22 @@ window.DAT = (function () {
   ];
 
   /* Temporada 2026 🗓: recompensas por XP acumulada (misma XP del jugador) */
+  // 3.14.0: umbrales +20 % para que la escalera de Temporada cueste más XP.
   const SEASON_TIERS = [
     { xp: 0, reward: { coins: 50 } },
-    { xp: 250, reward: { item: 'magnet', n: 1 } },
-    { xp: 500, reward: { coins: 80 } },
-    { xp: 750, reward: { item: 'luck', n: 1 } },
-    { xp: 1000, reward: { item: 'shield', n: 1 } },
-    { xp: 1200, reward: { coins: 120 } },
-    { xp: 1500, reward: { item: 'ghost', n: 1 } },
-    { xp: 1800, reward: { item: 'treasure', n: 1 } },
-    { xp: 2200, reward: { coins: 180 } },
-    { xp: 2700, reward: { item: 'boost', n: 1 } },
-    { xp: 3200, reward: { item: 'turbo', n: 1 } },
-    { xp: 4000, reward: { coins: 300 } },
-    { xp: 5000, reward: { item: 'combo', n: 2 } },
-    { xp: 6500, reward: { coins: 500 } },
+    { xp: 300, reward: { item: 'magnet', n: 1 } },
+    { xp: 600, reward: { coins: 80 } },
+    { xp: 900, reward: { item: 'luck', n: 1 } },
+    { xp: 1200, reward: { item: 'shield', n: 1 } },
+    { xp: 1450, reward: { coins: 120 } },
+    { xp: 1800, reward: { item: 'ghost', n: 1 } },
+    { xp: 2160, reward: { item: 'treasure', n: 1 } },
+    { xp: 2640, reward: { coins: 180 } },
+    { xp: 3240, reward: { item: 'boost', n: 1 } },
+    { xp: 3840, reward: { item: 'turbo', n: 1 } },
+    { xp: 4800, reward: { coins: 300 } },
+    { xp: 6000, reward: { item: 'combo', n: 2 } },
+    { xp: 7800, reward: { coins: 500 } },
   ];
   // Copia de los niveles originales: para restaurarlos si el panel quita su
   // configuración de temporada (ver applyAdminSeason).
@@ -5643,9 +5699,11 @@ window.DAT = (function () {
 
   /* Pase rotativo: más niveles, umbrales más altos y más recompensas por temporada
    * 3.3.3: umbrales +14 % para que las recompensas cuesten un poco más. */
+  /* 3.14.0: umbrales +20 % (sobre los ya subidos +14 % en 3.3.3) para que
+   * las recompensas del pase cuesten más XP y tarden más en conseguirse. */
   const PASS_XP = [
-    0, 230, 515, 855, 1255, 1710, 2225, 2795, 3420, 4105, 4845, 5645, 6500, 7410, 8375, 9390, 10480,
-    11630, 12845, 14100,
+    0, 280, 620, 1030, 1510, 2050, 2670, 3350, 4100, 4930, 5810, 6770, 7800, 8890, 10050, 11270,
+    12580, 13960, 15410, 16920,
   ];
   const PASS_COINS = [60, 100, 160, 220, 300, 400, 1000]; // 7 recompensas de monedas (incluye la tier final)
   /* Pool de herramientas que puede regalar el Pase (incluye las nuevas de las semanas) */
