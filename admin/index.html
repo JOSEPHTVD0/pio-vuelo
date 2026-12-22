@@ -85,8 +85,9 @@
           <button class="nav-btn" data-section="rankings">
             <span>🏆</span> Rankings
           </button>
+          <div class="nav-group-label">Analíticas</div>
           <button class="nav-btn" data-section="analytics">
-            <span>📊</span> Analíticas
+            <span>📊</span> Analíticas y estadísticas
           </button>
           <div class="nav-group-label">Contenido</div>
           <button class="nav-btn" data-section="events">
@@ -104,10 +105,11 @@
           <button class="nav-btn" data-section="catalog">
             <span>📦</span> Catálogo
           </button>
-          <div class="nav-group-label">Economía y config</div>
+          <div class="nav-group-label">Economía</div>
           <button class="nav-btn" data-section="economy">
             <span>💰</span> Economía
           </button>
+          <div class="nav-group-label">Configuración</div>
           <button class="nav-btn" data-section="config">
             <span>⚙️</span> Avisos y config
           </button>
@@ -620,6 +622,11 @@
               <div class="stat">
                 <span>Ingresos virtuales totales</span><b id="anRevenue">—</b>
               </div>
+            </div>
+            <div class="row wrap">
+              <button class="btn" id="anExportCsv">
+                ⬇️ Exportar objetos más comprados (CSV)
+              </button>
             </div>
             <div class="table-wrap">
               <table id="anPurchasesTable">
@@ -1896,6 +1903,27 @@
               <button class="btn danger" id="toolsPurgeBans">
                 Quitar baneos inactivos
               </button>
+            </div>
+            <div class="card-head" style="margin-top: 14px">
+              <h3>Respaldo del catálogo y cupones</h3>
+              <span class="muted"
+                >Incluye los 10 tipos de objetos y todos los cupones
+                (independiente del respaldo de arriba)</span
+              >
+            </div>
+            <div class="row wrap">
+              <button class="btn" id="toolsExportCatalog">
+                Exportar catálogo y cupones (JSON)
+              </button>
+              <button class="btn" id="toolsImportCatalog">
+                Importar catálogo y cupones (JSON)
+              </button>
+              <input
+                type="file"
+                id="toolsImportCatalogFile"
+                accept="application/json"
+                class="hidden"
+              />
             </div>
             <textarea
               id="toolsLog"

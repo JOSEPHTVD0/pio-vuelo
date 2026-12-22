@@ -182,6 +182,10 @@ textarea {
   position: sticky;
   top: 0;
   height: 100vh;
+  /* El contenedor en sí no se desplaza: lo fijo (marca, buscador, pie) se
+     queda quieto y solo <nav> se desplaza (ver regla de abajo), para que el
+     menú siempre quepa sin importar cuántas secciones tenga. */
+  overflow: hidden;
 }
 .side-brand {
   display: flex;
@@ -190,6 +194,7 @@ textarea {
   padding: 6px 8px 18px;
   border-bottom: 1px solid var(--line);
   margin-bottom: 12px;
+  flex: 0 0 auto;
 }
 .side-brand span {
   font-size: 26px;
@@ -212,11 +217,36 @@ textarea {
   background: #0e1830;
   color: var(--txt);
   font-size: 12px;
+  flex: 0 0 auto;
 }
 nav {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  /* Deslizable: con el sidebar limitado a 100vh y la marca/buscador/pie con
+     tamaño fijo, el propio menú se encoge a lo que sobra y se desplaza con
+     scroll vertical en vez de recortar botones fuera de pantalla. */
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 4px;
+  margin-right: -4px;
+  scrollbar-width: thin;
+  scrollbar-color: #2c4170 transparent;
+}
+nav::-webkit-scrollbar {
+  width: 6px;
+}
+nav::-webkit-scrollbar-track {
+  background: transparent;
+}
+nav::-webkit-scrollbar-thumb {
+  background: #2c4170;
+  border-radius: 6px;
+}
+nav::-webkit-scrollbar-thumb:hover {
+  background: #3a55a0;
 }
 .guide-grid {
   display: grid;
@@ -271,12 +301,13 @@ nav {
   border-color: var(--line);
 }
 .side-foot {
-  margin-top: auto;
+  margin-top: 8px;
   border-top: 1px solid var(--line);
   padding-top: 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  flex: 0 0 auto;
 }
 .who {
   display: flex;

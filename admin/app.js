@@ -511,9 +511,28 @@ $('refreshBtn').onclick = () => {
 if ($('navFilter')) {
   $('navFilter').addEventListener('input', () => {
     const q = $('navFilter').value.trim().toLowerCase();
-    document.querySelectorAll('.nav-btn').forEach((b) => {
-      b.style.display = !q || b.textContent.toLowerCase().includes(q) ? '' : 'none';
+    // Oculta también las etiquetas de grupo (Jugadores, Contenido…) cuando
+    // ningún botón de ese grupo coincide con la búsqueda, para no dejar
+    // encabezados sueltos sin nada debajo en el menú deslizable.
+    const nodes = Array.from(document.querySelectorAll('nav > *'));
+    let groupLabel = null;
+    let groupHasMatch = false;
+    const showGroup = () => {
+      if (groupLabel) groupLabel.style.display = groupHasMatch ? '' : 'none';
+    };
+    nodes.forEach((el) => {
+      if (el.classList.contains('nav-group-label')) {
+        showGroup();
+        groupLabel = el;
+        groupHasMatch = false;
+        return;
+      }
+      if (!el.classList.contains('nav-btn')) return;
+      const match = !q || el.textContent.toLowerCase().includes(q);
+      el.style.display = match ? '' : 'none';
+      if (match) groupHasMatch = true;
     });
+    showGroup();
   });
 }
 
@@ -703,6 +722,7 @@ async function loadAnalytics() {
 
     $('anRevenue').textContent = totalRevenue.toLocaleString('es') + ' 🪙';
     purchasedItems.sort((a, b) => b.purchases - a.purchases);
+    lastPurchasedItems = purchasedItems;
     $('anPurchasesTable').querySelector('tbody').innerHTML =
       purchasedItems
         .slice(0, 10)
@@ -769,6 +789,21 @@ async function loadAnalytics() {
     toast(e.message, true);
   }
 }
+$('anExportCsv').onclick = () => {
+  if (!lastPurchasedItems.length) {
+    toast('Todavía no hay compras registradas para exportar', true);
+    return;
+  }
+  const esc_csv = (s) => '"' + String(s).replace(/"/g, '""') + '"';
+  const header = ['objeto', 'tipo', 'id', 'veces_comprado', 'ingreso_virtual'];
+  const lines = [header.join(',')].concat(
+    lastPurchasedItems.map((r) =>
+      [esc_csv(r.name), esc_csv(r.type), esc_csv(r.id), r.purchases, r.revenue].join(','),
+    ),
+  );
+  download('pio-vuelo-compras.csv', lines.join('\n'), 'text/csv');
+  toast('CSV descargado');
+};
 
 let playersSort = { key: 'best', desc: true };
 let playersLastFilter = '';
@@ -1362,6 +1397,7 @@ $('progResetAll').onclick = async () => {
    a un jugador puntual, reutilizando el mismo selector múltiple que ya usan
    eventos y temporadas, pero escribiendo directo en su copia de progreso. */
 let itemGrantPending = [];
+let lastPurchasedItems = []; // caché para el botón "Exportar CSV" de Analíticas
 function renderItemGrantSelected() {
   const el = $('itemGrantSelected');
   if (!el) return;
@@ -3799,6 +3835,97 @@ $('toolsImportFile').onchange = async (ev) => {
     );
     logTool('Configuración importada desde ' + file.name);
     toast('Configuración importada');
+  } catch (e) {
+    toast('No se pudo importar: ' + e.message, true);
+  }
+};
+$('toolsExportCatalog').onclick = async () => {
+  try {
+    const [catalogByType, couponsSnap] = await Promise.all([
+      Promise.all(
+        ANALYTICS_CATALOG_TYPES.map(async (type) => {
+          const snap = await getDocs(collection(db, 'catalog', type, 'items')).catch(() => ({
+            docs: [],
+          }));
+          return [type, snap.docs.map((d) => ({ id: d.id, ...d.data() }))];
+        }),
+      ),
+      getDocs(collection(db, 'coupons')).catch(() => ({ docs: [] })),
+    ]);
+    const catalog = {};
+    let itemCount = 0;
+    catalogByType.forEach(([type, items]) => {
+      catalog[type] = items;
+      itemCount += items.length;
+    });
+    const out = {
+      exported: new Date().toISOString(),
+      catalog,
+      coupons: couponsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+    };
+    download('pio-vuelo-catalogo.json', JSON.stringify(out, null, 2));
+    await audit(
+      'exportar_catalogo',
+      'catalog',
+      'all',
+      `Exportó ${itemCount} objeto(s) de catálogo y ${out.coupons.length} cupón(es)`,
+    );
+    logTool('Catálogo y cupones exportados (' + itemCount + ' objetos)');
+    toast('Exportación descargada');
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+$('toolsImportCatalog').onclick = () => $('toolsImportCatalogFile').click();
+$('toolsImportCatalogFile').onchange = async (ev) => {
+  const file = ev.target.files && ev.target.files[0];
+  ev.target.value = '';
+  if (!file) return;
+  if (role !== 'superadmin' && role !== 'admin') {
+    toast('No tienes permiso para importar el catálogo', true);
+    return;
+  }
+  try {
+    const text = await file.text();
+    const data = JSON.parse(text);
+    if (!data || typeof data !== 'object') throw new Error('Archivo inválido');
+    const catalog = data.catalog && typeof data.catalog === 'object' ? data.catalog : {};
+    const coupons = Array.isArray(data.coupons) ? data.coupons : [];
+    let itemCount = 0;
+    ANALYTICS_CATALOG_TYPES.forEach((type) => {
+      if (Array.isArray(catalog[type])) itemCount += catalog[type].length;
+    });
+    if (
+      !(await confirmAsk(
+        'Importar catálogo',
+        `Se combinarán (sin borrar lo existente) ${itemCount} objeto(s) de catálogo y ${coupons.length} cupón(es) desde "${file.name}".`,
+      ))
+    )
+      return;
+    for (const type of ANALYTICS_CATALOG_TYPES) {
+      const items = Array.isArray(catalog[type]) ? catalog[type] : [];
+      for (const it of items) {
+        const { id, ...rest } = it;
+        if (id)
+          await setDoc(doc(db, 'catalog', type, 'items', id), rest, {
+            merge: true,
+          });
+      }
+    }
+    for (const c of coupons) {
+      const { id, ...rest } = c;
+      if (id) await setDoc(doc(db, 'coupons', id), rest, { merge: true });
+    }
+    await audit(
+      'importar_catalogo',
+      'catalog',
+      'all',
+      `Importó ${itemCount} objeto(s) de catálogo y ${coupons.length} cupón(es)`,
+      '',
+      'warn',
+    );
+    logTool('Catálogo y cupones importados desde ' + file.name);
+    toast('Catálogo importado');
   } catch (e) {
     toast('No se pudo importar: ' + e.message, true);
   }
