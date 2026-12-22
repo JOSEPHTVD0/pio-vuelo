@@ -249,6 +249,15 @@ service cloud.firestore {
     match /catalog/{type}/items/{itemId} {
       allow read: if true;
       allow write: if canManage();
+      // Analíticas del panel: un jugador puede sumar +1 compra y su ingreso
+      // virtual a un objeto que compró, sin poder tocar precio, nombre,
+      // activo/inactivo ni ningún otro campo, ni bajar los contadores.
+      allow update: if request.auth != null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['purchases', 'revenue'])
+        && request.resource.data.purchases == (('purchases' in resource.data) ? resource.data.purchases : 0) + 1
+        && request.resource.data.revenue is number
+        && request.resource.data.revenue >= (('revenue' in resource.data) ? resource.data.revenue : 0)
+        && request.resource.data.revenue <= (('revenue' in resource.data) ? resource.data.revenue : 0) + 100000;
     }
 
     match /seasons/{seasonKey} {

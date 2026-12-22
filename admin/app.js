@@ -652,6 +652,8 @@ async function loadAnalytics() {
     $('anShields').textContent = sumShields.toLocaleString('es');
     $('anCoinsAvg').textContent = total ? Math.round(sumCoins / total).toLocaleString('es') : '0';
 
+    const purchasedItems = [];
+    let totalRevenue = 0;
     const catRows = await Promise.all(
       ANALYTICS_CATALOG_TYPES.map(async (type) => {
         const snap = await getDocs(collection(db, 'catalog', type, 'items')).catch(() => ({
@@ -668,6 +670,18 @@ async function loadAnalytics() {
           if (typeof v.price === 'number') {
             priceSum += v.price;
             priceN++;
+          }
+          const purchases = num(v.purchases);
+          if (purchases > 0) {
+            const revenue = num(v.revenue);
+            totalRevenue += revenue;
+            purchasedItems.push({
+              type,
+              id: v.id || d.id,
+              name: v.name || v.id || d.id,
+              purchases,
+              revenue,
+            });
           }
         });
         return {
@@ -686,6 +700,18 @@ async function loadAnalytics() {
             `<tr><td>${esc(r.type)}</td><td>${r.total}</td><td>${r.active}</td><td>${r.inactive}</td><td>${r.avgPrice == null ? '—' : r.avgPrice + ' 🪙'}</td></tr>`,
         )
         .join('') || '<tr><td colspan="5" class="muted">Sin datos</td></tr>';
+
+    $('anRevenue').textContent = totalRevenue.toLocaleString('es') + ' 🪙';
+    purchasedItems.sort((a, b) => b.purchases - a.purchases);
+    $('anPurchasesTable').querySelector('tbody').innerHTML =
+      purchasedItems
+        .slice(0, 10)
+        .map(
+          (r) =>
+            `<tr><td>${esc(r.name)}</td><td>${esc(r.type)}</td><td>${r.purchases}</td><td>${r.revenue.toLocaleString('es')} 🪙</td></tr>`,
+        )
+        .join('') ||
+      '<tr><td colspan="4" class="muted">Todavía no hay compras registradas (se cuentan desde que un objeto pasó al menos una vez por el catálogo del panel)</td></tr>';
 
     const eventsSnap = await getDocs(collection(db, 'adminEvents'));
     const cgEvents = eventsSnap.docs

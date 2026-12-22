@@ -1359,6 +1359,8 @@ window.SAVE = (function () {
     data[cat.list].push({ id });
     pushHistory('compra', item.name, item.price + ' 🪙');
     save();
+    if (window.CLOUD && typeof CLOUD.recordPurchase === 'function')
+      CLOUD.recordPurchase(type, item.id, item.price);
     return { ok: true, item };
   }
 
@@ -1472,6 +1474,8 @@ window.SAVE = (function () {
     data.toolDur[tool.key] = Math.min(max, toolDur(tool.key) + 1);
     pushHistory('compra', tool.name, '+' + 1 + ' uso · ' + tool.price + ' 🪙');
     save();
+    if (window.CLOUD && typeof CLOUD.recordPurchase === 'function')
+      CLOUD.recordPurchase('tool', tool.id || tool.key, tool.price);
     return { ok: true, tool: tool, owned: data.items[tool.key] };
   }
   function itemCount(key) {
@@ -2385,6 +2389,8 @@ window.SAVE = (function () {
     data.nest.decorOwned.push(id);
     pushHistory('compra', d.name, d.price + ' 🪙');
     save();
+    if (window.CLOUD && typeof CLOUD.recordPurchase === 'function')
+      CLOUD.recordPurchase('decor', d.id || id, d.price);
     return { ok: true, item: d };
   }
   function equipDecor(cat, id) {

@@ -2674,6 +2674,43 @@ window.CLOUD = (function () {
     }
   }
 
+  // Analíticas de compras para el panel de admin: cada compra confirmada
+  // suma +1 al contador del objeto y su precio al ingreso virtual
+  // acumulado. "Mejor esfuerzo": si falla (sin conexión, reglas) la compra
+  // en sí ya se aplicó en el progreso local, solo se pierde ese dato de
+  // analítica puntual.
+  const PURCHASE_CATALOG_TYPE = {
+    skin: 'skins',
+    hat: 'hats',
+    fx: 'effects',
+    map: 'maps',
+    tool: 'tools',
+    decor: 'decor',
+    egg: 'eggs',
+  };
+  async function recordPurchase(type, id, price) {
+    const col = PURCHASE_CATALOG_TYPE[type];
+    if (!configured() || !col || !id) return;
+    const amount = Math.max(0, Math.min(100000, Math.floor(Number(price) || 0)));
+    try {
+      await init();
+      if (!state.ready || !db) return;
+      // updateDoc (no setDoc/merge) a propósito: si el objeto nunca pasó por
+      // el panel de admin, su doc en catalog/ todavía no existe, y por
+      // reglas de seguridad los jugadores solo pueden INCREMENTAR un doc que
+      // ya existe, nunca crear uno (así nadie puede colar un objeto falso en
+      // la tienda escribiendo directo a Firestore). Esa compra puntual
+      // simplemente no suma a las analíticas hasta que un admin abra y
+      // guarde ese objeto una vez en el catálogo.
+      await M.fsMod.updateDoc(M.fsMod.doc(db, 'catalog', col, 'items', String(id)), {
+        purchases: M.fsMod.increment(1),
+        revenue: M.fsMod.increment(amount),
+      });
+    } catch (err) {
+      warn('recordPurchase:', err);
+    }
+  }
+
   // Limpia una recompensa de nivel de pase tal como la arma el panel:
   // {xp, reward:{coins,parts,shields,items:[{type,id,qty}]}}. Nunca se confía
   // en el cliente para inventar objetos: solo pasan los tipos conocidos.
@@ -3405,6 +3442,7 @@ window.CLOUD = (function () {
     watchActiveEvents: watchActiveEvents,
     fetchEventCommunityProgress: fetchEventCommunityProgress,
     contributeEventProgress: contributeEventProgress,
+    recordPurchase: recordPurchase,
     fetchActiveSeason: fetchActiveSeason,
     watchActiveSeason: watchActiveSeason,
     fetchDailyChallenge: fetchDailyChallenge,
