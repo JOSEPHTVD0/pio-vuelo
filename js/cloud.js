@@ -38,6 +38,7 @@ window.CLOUD = (function () {
   const BOARD_CACHE_KEY = 'piovuelo_cloud_board_v1';
   const BOARD_CACHE_MAX = 25;
   const SIGNED_OUT_KEY = 'piovuelo_signed_out';
+  const RESET_APPLIED_PREFIX = 'piovuelo_reset_applied_';
   const ACCOUNT_SCHEMA = 1;
   const ACCOUNT_SAVE_MAX = 900000; // bytes; el documento de Firestore admite 1 MB
   const VALID_MODES = ['free', 'zen', 'boss', 'wind', 'challenge', 'duel', 'replay'];
@@ -1027,6 +1028,29 @@ window.CLOUD = (function () {
     const cloudSave = safeParse(cloudRaw);
     const local = localSave();
 
+    // El panel de admin marca cada reinicio de progreso con resetAt (ver
+    // admin/app.js -> progResetAll/plBulkResetProgress). Es una orden directa
+    // y no una simple diferencia de progreso: se aplica siempre, sin comparar
+    // nada ni preguntarle al jugador, para que el reinicio nunca se deshaga
+    // solo porque este dispositivo todavía tenía el progreso viejo en caché
+    // (que es justo lo que pasaba antes: al no coincidir, se le preguntaba
+    // "¿cuál progreso quieres?" y si elegía "este dispositivo" volvía a subir
+    // el progreso viejo, deshaciendo el reinicio; o, si la respuesta tardaba,
+    // cada recarga repetía la misma pregunta sin fin).
+    if (cloudSave && Number(acc.resetAt) > 0) {
+      const appliedKey = RESET_APPLIED_PREFIX + state.uid;
+      let applied = 0;
+      try {
+        applied = Number(localStorage.getItem(appliedKey)) || 0;
+      } catch (e) {}
+      if (Number(acc.resetAt) > applied) {
+        try {
+          localStorage.setItem(appliedKey, String(acc.resetAt));
+        } catch (e) {}
+        if (restoreCloud(cloudRaw)) return { stop: true };
+      }
+    }
+
     if (!cloudSave) {
       await writeAccount(state.username);
       return { stop: false };
@@ -1263,6 +1287,23 @@ window.CLOUD = (function () {
     const cloudRaw = acc && typeof acc.save === 'string' && acc.save ? acc.save : '';
     const cloudSave = safeParse(cloudRaw);
     const local = localSave();
+
+    // Mismo reinicio de admin que en bootAccount(): si el panel marcó esta
+    // cuenta como reiniciada y este dispositivo aún no lo aplicó, manda sin
+    // preguntar (ver el comentario completo en bootAccount).
+    if (acc && cloudSave && Number(acc.resetAt) > 0) {
+      const appliedKey = RESET_APPLIED_PREFIX + state.uid;
+      let applied = 0;
+      try {
+        applied = Number(localStorage.getItem(appliedKey)) || 0;
+      } catch (e) {}
+      if (Number(acc.resetAt) > applied) {
+        try {
+          localStorage.setItem(appliedKey, String(acc.resetAt));
+        } catch (e) {}
+        if (restoreCloud(cloudRaw)) return { ok: true, username: username, restored: true };
+      }
+    }
 
     if (!cloudSave) {
       const done = await finishLogin(username);

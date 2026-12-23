@@ -865,11 +865,20 @@ window.SAVE = (function () {
   let goldenChancePct = 5;
   function applyRemoteConfig(cfg) {
     if (!cfg || typeof cfg !== 'object') return getTuning();
+    // pickNum conserva un 0 explícito (a diferencia de `Number(x) || def`,
+    // que lo confundiría con "no vino nada" y pondría el valor por defecto).
+    const pickNum = (v, def) => (Number.isFinite(Number(v)) ? Number(v) : def);
     remoteTuning = {
-      coinMul: Math.max(0.1, Math.min(10, Number(cfg.coinMul) || 1)),
-      xpMul: Math.max(0.1, Math.min(10, Number(cfg.xpMul) || 1)),
-      rewardMul: Math.max(0.1, Math.min(10, Number(cfg.rewardMul) || 1)),
-      shopBase: Math.max(1, Math.min(100000, Number(cfg.shopBase) || 100)),
+      coinMul: Math.max(0.1, Math.min(10, pickNum(cfg.coinMul, 1))),
+      xpMul: Math.max(0.1, Math.min(10, pickNum(cfg.xpMul, 1))),
+      rewardMul: Math.max(0.1, Math.min(10, pickNum(cfg.rewardMul, 1))),
+      shopBase: Math.max(1, Math.min(100000, pickNum(cfg.shopBase, 100))),
+      // Curva de XP y bono por jugar (ver xpFor/addXp más abajo): antes solo
+      // se podían tocar desde código; ahora el panel también los controla.
+      xpBase: Math.max(1, Math.min(1000, pickNum(cfg.xpBase, 70))),
+      xpCurve: Math.max(1, Math.min(3, pickNum(cfg.xpCurve, 1.45))),
+      xpFlat: Math.max(0, Math.min(1000, pickNum(cfg.xpFlat, 40))),
+      playBonus: Math.max(0, Math.min(10, pickNum(cfg.playBonus, 1))),
     };
     maintenanceShop = cfg.maintenanceShop === true;
     maintenanceMaps = cfg.maintenanceMaps === true;

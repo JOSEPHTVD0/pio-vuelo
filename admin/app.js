@@ -367,7 +367,7 @@ async function loadSave(uid) {
     return { data: blankSave(''), exists: true, meta: d, broken: true };
   }
 }
-async function writeSave(uid, save, meta) {
+async function writeSave(uid, save, meta, extra) {
   const uidDoc = meta && meta.uid === uid ? meta.uid : uid;
   await setDoc(
     doc(db, 'accounts', uid),
@@ -394,9 +394,20 @@ async function writeSave(uid, save, meta) {
       saveAt: Date.now(),
       updatedAt: Date.now(),
       schema: 1,
+      ...(extra || {}),
     },
     { merge: true },
   );
+}
+// Marca la cuenta como reiniciada por el panel: el cliente (js/cloud.js ->
+// bootAccount/login) lo trata como una orden directa y aplica el progreso en
+// blanco sin comparar nada ni preguntarle al jugador. Sin esto, el dispositivo
+// del jugador conserva su progreso viejo en caché y, al no coincidir con la
+// copia reiniciada, el juego le pregunta "¿qué progreso usar?" cada vez que
+// abre la partida: si alguna vez elige "este dispositivo" el reinicio se
+// deshace solo, y mientras tanto parece quedarse en un bucle de carga.
+function resetMarker() {
+  return { resetAt: Date.now() };
 }
 async function patchSave(uid, label, fn) {
   const cur = await loadSave(uid);
@@ -1052,7 +1063,7 @@ if ($('plBulkResetProgress'))
         try {
           const row = playersLastRows.find((p) => p.uid === uid);
           const name = (row && row.name) || 'Jugador';
-          await writeSave(uid, blankSave(name), (await loadSave(uid)).meta);
+          await writeSave(uid, blankSave(name), (await loadSave(uid)).meta, resetMarker());
           await syncProfileSummary(uid, {
             level: 1,
             xp: 0,
@@ -1567,7 +1578,12 @@ $('progResetAll').onclick = async () => {
     return;
   try {
     const name = currentPlayer.name || 'Jugador';
-    await writeSave(currentPlayer.uid, blankSave(name), (await loadSave(currentPlayer.uid)).meta);
+    await writeSave(
+      currentPlayer.uid,
+      blankSave(name),
+      (await loadSave(currentPlayer.uid)).meta,
+      resetMarker(),
+    );
     await syncProfileSummary(currentPlayer.uid, {
       level: 1,
       xp: 0,
@@ -2064,6 +2080,10 @@ const DEFAULT_CFG = {
   rewardMul: 1,
   shopBase: 100,
   goldenChance: 5,
+  xpBase: 70,
+  xpCurve: 1.45,
+  xpFlat: 40,
+  playBonus: 1,
   events: true,
   maintenance: false,
   maintenanceShop: false,
@@ -2090,6 +2110,10 @@ async function loadConfig() {
     $('cfgRewardMul').value = c.rewardMul ?? 1;
     $('cfgShopBase').value = c.shopBase ?? 100;
     if ($('cfgGoldenChance')) $('cfgGoldenChance').value = c.goldenChance ?? 5;
+    if ($('cfgXpBase')) $('cfgXpBase').value = c.xpBase ?? 70;
+    if ($('cfgXpCurve')) $('cfgXpCurve').value = c.xpCurve ?? 1.45;
+    if ($('cfgXpFlat')) $('cfgXpFlat').value = c.xpFlat ?? 40;
+    if ($('cfgPlayBonus')) $('cfgPlayBonus').value = c.playBonus ?? 1;
     $('cfgVersion').value = c.version || '3.7.0';
     $('cfgMinVersion').value = c.minVersion || '2.5.0';
     $('cfgEvents').checked = c.events !== false;
@@ -2121,6 +2145,10 @@ async function saveConfig(extra = {}) {
     goldenChance: $('cfgGoldenChance')
       ? Math.max(0, Math.min(100, num($('cfgGoldenChance').value, 5)))
       : 5,
+    xpBase: $('cfgXpBase') ? Math.max(1, Math.min(1000, num($('cfgXpBase').value, 70))) : 70,
+    xpCurve: $('cfgXpCurve') ? Math.max(1, Math.min(3, num($('cfgXpCurve').value, 1.45))) : 1.45,
+    xpFlat: $('cfgXpFlat') ? Math.max(0, Math.min(1000, num($('cfgXpFlat').value, 40))) : 40,
+    playBonus: $('cfgPlayBonus') ? Math.max(0, Math.min(10, num($('cfgPlayBonus').value, 1))) : 1,
     version: $('cfgVersion').value.trim().slice(0, 16) || '3.7.0',
     minVersion: $('cfgMinVersion').value.trim().slice(0, 16) || '2.5.0',
     events: $('cfgEvents').checked,
@@ -2286,49 +2314,74 @@ async function grantReward(uid, coins, xp, parts, shields, item, itemN) {
   const snap = await getDoc(doc(db, 'players', uid));
   if (!snap.exists()) throw new Error('No existe ese jugador: ' + uid);
   const p = snap.data();
+  // coins/xp/parts/shields pueden venir en negativo (quitar en vez de dar):
+  // el resultado siempre se recorta a un mínimo de 0, nunca baja de ahí.
+  const nextCoins = Math.max(0, num(p.coins) + coins);
+  const nextXp = Math.max(0, num(p.xp) + xp);
+  const nextParts = Math.max(0, num(p.parts) + parts);
+  const nextShields = Math.max(0, num(p.shields) + shields);
   await updateDoc(doc(db, 'players', uid), {
-    coins: num(p.coins) + coins,
-    xp: num(p.xp) + xp,
-    parts: num(p.parts) + parts,
-    shields: num(p.shields) + shields,
+    coins: nextCoins,
+    xp: nextXp,
+    parts: nextParts,
+    shields: nextShields,
     updatedAt: Date.now(),
   });
   await patchSave(uid, 'recompensa', (s) => {
-    s.coins = num(s.coins) + coins;
-    s.xp = num(s.xp) + xp;
-    s.parts = num(s.parts) + parts;
-    s.shields = num(s.shields) + shields;
+    s.coins = Math.max(0, num(s.coins) + coins);
+    s.xp = Math.max(0, num(s.xp) + xp);
+    s.parts = Math.max(0, num(s.parts) + parts);
+    s.shields = Math.max(0, num(s.shields) + shields);
     if (item) {
       s.items = s.items && typeof s.items === 'object' ? s.items : {};
-      s.items[item] = num(s.items[item]) + Math.max(1, itemN);
+      s.items[item] = Math.max(0, num(s.items[item]) + itemN);
     }
     return s;
   });
+  const signed = (n, label) => (n >= 0 ? '+' : '') + n + ' ' + label;
   const bits = [];
-  if (coins) bits.push('+' + coins + ' monedas');
-  if (xp) bits.push('+' + xp + ' XP');
-  if (parts) bits.push('+' + parts + ' piezas');
-  if (shields) bits.push('+' + shields + ' escudos');
-  if (item) bits.push(item + ' ×' + Math.max(1, itemN));
-  await sendNotice(uid, 'Recompensa recibida', bits.join(' · '));
-  await audit('recompensa', 'player', uid, 'Entregó ' + bits.join(', '));
+  if (coins) bits.push(signed(coins, 'monedas'));
+  if (xp) bits.push(signed(xp, 'XP'));
+  if (parts) bits.push(signed(parts, 'piezas'));
+  if (shields) bits.push(signed(shields, 'escudos'));
+  if (item) bits.push(item + ' ' + (itemN >= 0 ? '+' : '') + itemN);
+  const verb = coins + xp + parts + shields + itemN >= 0 ? 'Entregó' : 'Ajustó';
+  await sendNotice(
+    uid,
+    itemN < 0 || coins < 0 || xp < 0 || parts < 0 || shields < 0
+      ? 'Progreso ajustado'
+      : 'Recompensa recibida',
+    bits.join(' · '),
+  );
+  await audit('recompensa', 'player', uid, verb + ' ' + bits.join(', '));
   return bits.join(', ');
 }
 $('rewardSend').onclick = async () => {
   const uid = $('rewardUid').value.trim();
-  const coins = Math.max(0, num($('rewardCoins').value));
-  const xp = Math.max(0, num($('rewardXp').value));
-  const parts = Math.max(0, num($('rewardParts').value));
-  const shields = Math.max(0, num($('rewardShields').value));
+  const coins = num($('rewardCoins').value);
+  const xp = num($('rewardXp').value);
+  const parts = num($('rewardParts').value);
+  const shields = num($('rewardShields').value);
   const item = $('rewardItem').value.trim().slice(0, 32);
-  const itemN = Math.max(1, num($('rewardItemN').value, 1));
+  const itemN = num($('rewardItemN').value, 1);
   if (!uid || (!coins && !xp && !parts && !shields && !item)) {
     toast('UID y cantidades son obligatorios', true);
     return;
   }
+  if (
+    (coins < 0 || xp < 0 || parts < 0 || shields < 0 || (item && itemN < 0)) &&
+    role !== 'superadmin'
+  ) {
+    toast('Solo un superadmin puede quitar progreso (valores negativos)', true);
+    return;
+  }
   try {
     const txt = await grantReward(uid, coins, xp, parts, shields, item, itemN);
-    toast('Recompensa entregada: ' + txt);
+    toast(
+      (coins + xp + parts + shields + itemN >= 0
+        ? 'Recompensa entregada: '
+        : 'Progreso ajustado: ') + txt,
+    );
     $('rewardLoad').click();
   } catch (e) {
     toast(e.message, true);
