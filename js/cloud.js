@@ -2499,96 +2499,6 @@ window.CLOUD = (function () {
     };
   }
 
-  /* Novedades: noticias, información y avisos que publica el panel en
-     announcements/{id}. El juego solo lee los activos; los vencidos se
-     descartan aquí. Los eventos y el aviso global se suman en la interfaz. */
-  const NEWS_TYPES = ['news', 'info', 'event', 'update'];
-  const NEWS_LINKS = ['events', 'pass', 'shop', 'missions', 'maps', 'records', 'profile', 'pvp'];
-  function tsToMs(v) {
-    if (!v) return 0;
-    if (typeof v === 'number') return v;
-    if (typeof v.toMillis === 'function') return v.toMillis();
-    if (typeof v.seconds === 'number') return v.seconds * 1000;
-    return 0;
-  }
-  function cleanAnnouncement(id, d) {
-    d = d || {};
-    const type = NEWS_TYPES.indexOf(d.type) !== -1 ? d.type : 'news';
-    const link = NEWS_LINKS.indexOf(d.link) !== -1 ? d.link : '';
-    return {
-      id: String(id).slice(0, 64),
-      type: type,
-      title: String(d.title || '').slice(0, 80),
-      body: String(d.body || '').slice(0, 600),
-      icon: String(d.icon || '').slice(0, 8),
-      link: link,
-      pinned: d.pinned === true,
-      createdAt: tsToMs(d.createdAt),
-      expiresAt: tsToMs(d.expiresAt),
-    };
-  }
-  function announcementsFromDocs(docs) {
-    const now = Date.now();
-    return docs
-      .map(function (x) {
-        return cleanAnnouncement(x.id, x.data());
-      })
-      .filter(function (n) {
-        return n.title && (!n.expiresAt || n.expiresAt > now);
-      })
-      .sort(function (a, b) {
-        return (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.createdAt - a.createdAt;
-      })
-      .slice(0, 30);
-  }
-  let announcementsUnsub = null;
-  function watchAnnouncements(cb) {
-    if (typeof cb !== 'function') return function () {};
-    if (!configured()) {
-      cb([]);
-      return function () {};
-    }
-    let stopped = false;
-    init()
-      .then(function () {
-        if (stopped) return;
-        if (!state.ready || !db) {
-          cb([]);
-          return;
-        }
-        if (announcementsUnsub) {
-          try {
-            announcementsUnsub();
-          } catch (e) {}
-        }
-        announcementsUnsub = M.fsMod.onSnapshot(
-          M.fsMod.query(
-            M.fsMod.collection(db, 'announcements'),
-            M.fsMod.where('active', '==', true),
-          ),
-          function (snap) {
-            cb(announcementsFromDocs(snap.docs));
-          },
-          function (err) {
-            warn('watchAnnouncements:', err);
-          },
-        );
-      })
-      .catch(function (err) {
-        warn('watchAnnouncements init:', err);
-        cb([]);
-      });
-    return function () {
-      stopped = true;
-      if (announcementsUnsub) {
-        try {
-          announcementsUnsub();
-        } catch (e) {}
-        announcementsUnsub = null;
-      }
-    };
-  }
-
   /* Interruptores remotos del panel de administración (config.app.features).
      Antes se guardaban y normalizaban pero ninguna parte del juego los
      consultaba: activarlos o desactivarlos en el panel no tenía efecto
@@ -3624,7 +3534,6 @@ window.CLOUD = (function () {
     featureEnabled: featureEnabled,
     fetchActiveEvents: fetchActiveEvents,
     watchActiveEvents: watchActiveEvents,
-    watchAnnouncements: watchAnnouncements,
     fetchEventCommunityProgress: fetchEventCommunityProgress,
     contributeEventProgress: contributeEventProgress,
     recordPurchase: recordPurchase,

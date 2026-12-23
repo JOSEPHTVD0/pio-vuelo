@@ -277,26 +277,6 @@ window.APP = (function () {
         if (UI.refreshHome) UI.refreshHome();
       }, 8);
     }
-    // Novedades: noticias e información que publica el panel. La primera
-    // lectura solo actualiza el distintivo; lo que llega después, con el juego
-    // abierto, avisa con un mensaje breve.
-    let firstNews = true;
-    const knownNews = new Set();
-    if (typeof CLOUD.watchAnnouncements === 'function') {
-      CLOUD.watchAnnouncements((news) => {
-        const fresh = (news || []).filter((n) => !knownNews.has(n.id));
-        (news || []).forEach((n) => knownNews.add(n.id));
-        if (UI.setRemoteState) UI.setRemoteState({ news: news || [] });
-        if (!firstNews) {
-          fresh.slice(0, 2).forEach((n) => {
-            UI.toast((n.icon || '🔔') + ' ' + n.title, 'info');
-          });
-          rerenderOpenScreenIfAny();
-        }
-        firstNews = false;
-        if (UI.refreshHome) UI.refreshHome();
-      });
-    }
     let firstCatalog = true;
     if (typeof CLOUD.watchAdminCatalog === 'function') {
       CLOUD.watchAdminCatalog((catalog) => {

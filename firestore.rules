@@ -12,7 +12,6 @@ rules_version = '2';
      seasons/{seasonKey}                   pase y recompensas (solo lectura)
      dailyChallenges/{YYYY-MM-DD}          semilla diaria (solo lectura)
      config/{docId}                        versión y banderas (solo lectura)
-     announcements/{id}                    novedades y avisos del panel (solo activas)
 
      admins/{uid}                          roles del panel de administración
      adminAudit/{logId}                    auditoría inmutable del panel
@@ -281,22 +280,6 @@ service cloud.firestore {
     match /config/{docId} {
       allow read: if true;
       allow write: if canManage();
-    }
-
-    /* Novedades: noticias e información que publica el panel. Cualquier
-       jugador lee las activas (el juego consulta con where active == true);
-       el equipo ve también los borradores. Solo admin y superadmin escriben. */
-    match /announcements/{announcementId} {
-      allow read: if resource.data.active == true || isAdmin();
-      allow create, update: if canManage()
-        && request.resource.data.title is string
-        && request.resource.data.title.size() > 0
-        && request.resource.data.title.size() <= 80
-        && request.resource.data.body is string
-        && request.resource.data.body.size() <= 600
-        && request.resource.data.type in ['news', 'info', 'event', 'update']
-        && request.resource.data.active is bool;
-      allow delete: if canManage();
     }
 
     match /playerRewards/{uid} {

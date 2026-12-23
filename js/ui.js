@@ -351,19 +351,16 @@ window.UI = (function () {
 
   // Estado remoto publicado por el panel de administración (config, eventos, bloqueo).
   let remoteEvents = [];
-  let remoteNews = [];
   let remoteConfig = {};
   let remoteBan = { active: false, reason: '' };
 
   function setRemoteState(next) {
     if (next && Array.isArray(next.events)) remoteEvents = next.events.slice();
-    if (next && Array.isArray(next.news)) remoteNews = next.news.slice();
     if (next && next.config && typeof next.config === 'object')
       remoteConfig = Object.assign({}, next.config);
     if (next && next.ban && typeof next.ban === 'object')
       remoteBan = Object.assign({ active: false, reason: '' }, next.ban);
     updateEventBadge();
-    updateNewsBadge();
   }
   function getRemoteConfig() {
     return remoteConfig || {};
@@ -463,14 +460,6 @@ window.UI = (function () {
         kind: 'info',
         action: 'events',
       });
-    const unreadNews = newsUnreadCount();
-    if (unreadNews > 0)
-      out.push({
-        icon: '🔔',
-        text: unreadNews === 1 ? '1 novedad sin leer' : unreadNews + ' novedades sin leer',
-        kind: 'info',
-        action: 'news',
-      });
     const events = activeRemoteEvents();
     if (events.length) {
       var extra = events.length > 1 ? ' +' + (events.length - 1) + ')' : '';
@@ -535,7 +524,6 @@ window.UI = (function () {
     } else if (action === 'missions') openGeneric('missions');
     else if (action === 'tools') openGeneric('shop', 'tools');
     else if (action === 'events') openGeneric('events');
-    else if (action === 'news') openGeneric('news');
     else if (action === 'dailyrun') {
       if (SAVE.challengePlayedToday()) {
         toast('Ya jugaste el desafío de hoy', 'info');
@@ -1998,7 +1986,6 @@ window.UI = (function () {
       inventory: 'INVENTARIO',
       help: 'AYUDA',
       events: 'EVENTOS',
-      news: 'NOVEDADES',
       pvp: 'MULTIJUGADOR',
     };
     $('genTitle').textContent = titles[kind] || '';
@@ -2036,9 +2023,6 @@ window.UI = (function () {
         break;
       case 'events':
         renderEvents();
-        break;
-      case 'news':
-        renderNews();
         break;
       case 'pvp':
         renderMultiplayer();
@@ -4904,158 +4888,6 @@ window.UI = (function () {
     note.textContent =
       'Estas cifras salen directamente del progreso guardado en este navegador. Se actualizan al terminar cada vuelo.';
     body.appendChild(note);
-  }
-
-  /* ---------- NOVEDADES: noticias, información y eventos nuevos ----------
-     Mezcla tres fuentes: lo que publica el panel (announcements), los eventos
-     activos y el aviso global del panel, más las notas de versión locales. */
-  const RELEASE_NOTES = [
-    {
-      id: 'rel-3.18.0',
-      type: 'update',
-      icon: '✨',
-      title: 'Novedades 3.18.0',
-      body: 'Estrenamos la bandeja de Novedades: noticias, información y eventos nuevos en un solo lugar. Además, los Pases de temporada traen más niveles y recompensas.',
-      createdAt: Date.UTC(2026, 11, 23),
-      link: 'pass',
-    },
-  ];
-  const NEWS_TYPE_LABEL = {
-    news: 'Noticia',
-    info: 'Información',
-    event: 'Evento',
-    update: 'Actualización',
-  };
-  const NEWS_TYPE_ICON = { news: '📰', info: 'ℹ️', event: '🎪', update: '✨' };
-  const NEWS_LINK_LABEL = {
-    events: 'Ver eventos',
-    pass: 'Ver el pase',
-    shop: 'Ir a la tienda',
-    missions: 'Ver misiones',
-    maps: 'Ver mapas',
-    records: 'Ver récords',
-    profile: 'Abrir perfil',
-    pvp: 'Ir al multijugador',
-  };
-  const NEWS_SEEN_KEY = 'pio.news.seen';
-  function newsSeenSet() {
-    try {
-      const raw = JSON.parse(localStorage.getItem(NEWS_SEEN_KEY) || '[]');
-      return new Set(Array.isArray(raw) ? raw : []);
-    } catch (e) {
-      return new Set();
-    }
-  }
-  function newsMarkSeen(ids) {
-    try {
-      const seen = newsSeenSet();
-      ids.forEach((id) => seen.add(id));
-      localStorage.setItem(NEWS_SEEN_KEY, JSON.stringify(Array.from(seen).slice(-200)));
-    } catch (e) {}
-  }
-  function newsHash(str) {
-    let h = 0;
-    for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0;
-    return Math.abs(h).toString(36);
-  }
-  function newsFeed() {
-    const out = [];
-    const notice = remoteConfig && remoteConfig.notice ? String(remoteConfig.notice).trim() : '';
-    if (notice)
-      out.push({
-        id: 'notice-' + newsHash(notice),
-        type: 'info',
-        icon: '📢',
-        title: 'Aviso del equipo',
-        body: notice.slice(0, 300),
-        pinned: true,
-        createdAt: Date.now(),
-        link: '',
-      });
-    remoteNews.forEach((n) => out.push(n));
-    activeRemoteEvents().forEach((ev) => {
-      const bits = [];
-      if (ev.coins) bits.push('+' + ev.coins + ' monedas');
-      if (ev.xp) bits.push('+' + ev.xp + ' XP');
-      if (Number(ev.mult) > 1) bits.push('x' + Number(ev.mult) + ' monedas en partidas');
-      out.push({
-        id: 'ev-' + ev.id,
-        type: 'event',
-        icon: ev.icon || '🎪',
-        title: ev.name || 'Evento',
-        body: String(ev.desc || ev.description || '') || (bits.length ? bits.join(' · ') : 'Evento activo ahora.'),
-        pinned: false,
-        createdAt: Number(ev.start) || Number(ev.startsAt) || 0,
-        link: 'events',
-      });
-    });
-    RELEASE_NOTES.forEach((n) => out.push(n));
-    out.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.createdAt - a.createdAt);
-    return out;
-  }
-  function newsUnreadCount() {
-    const seen = newsSeenSet();
-    return newsFeed().filter((n) => !seen.has(n.id)).length;
-  }
-  function updateNewsBadge() {
-    const el = document.getElementById('badgeNews');
-    if (!el) return;
-    const n = newsUnreadCount();
-    el.textContent = n > 99 ? '99+' : String(n);
-    el.classList.toggle('hidden', !n);
-  }
-  function newsDateLabel(ms) {
-    if (!ms) return '';
-    const d = new Date(ms);
-    const diff = Math.floor((Date.now() - ms) / 864e5);
-    if (diff <= 0 && ms <= Date.now()) return 'Hoy';
-    if (diff === 1) return 'Ayer';
-    if (diff > 1 && diff < 7) return 'Hace ' + diff + ' días';
-    return d.toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' });
-  }
-  function renderNews() {
-    const body = $('genBody');
-    body.innerHTML = '';
-    const feed = newsFeed();
-    const seen = newsSeenSet();
-    const wrap = document.createElement('div');
-    wrap.className = 'news-list';
-    if (!feed.length) {
-      wrap.innerHTML = '<div class="set-note">Todavía no hay novedades. Vuelve pronto.</div>';
-    }
-    feed.forEach((n) => {
-      const unread = !seen.has(n.id);
-      const card = document.createElement('article');
-      card.className = 'news-card news-' + n.type + (unread ? ' is-new' : '') + (n.pinned ? ' is-pinned' : '');
-      const label = NEWS_TYPE_LABEL[n.type] || 'Noticia';
-      const date = newsDateLabel(n.createdAt);
-      card.innerHTML =
-        '<div class="news-ico">' + esc(n.icon || NEWS_TYPE_ICON[n.type] || '📰') + '</div>' +
-        '<div class="news-main">' +
-        '<div class="news-meta"><span class="news-chip">' + esc(label) + '</span>' +
-        (n.pinned ? '<span class="news-pin">📌 Fijada</span>' : '') +
-        (unread ? '<span class="news-new">Nuevo</span>' : '') +
-        (date ? '<span class="news-date">' + esc(date) + '</span>' : '') +
-        '</div>' +
-        '<h3 class="news-title">' + esc(n.title) + '</h3>' +
-        (n.body ? '<p class="news-body">' + esc(n.body) + '</p>' : '') +
-        (n.link && NEWS_LINK_LABEL[n.link]
-          ? '<button class="btn btn-small news-go" data-go="' + esc(n.link) + '">' + esc(NEWS_LINK_LABEL[n.link]) + '</button>'
-          : '') +
-        '</div>';
-      wrap.appendChild(card);
-    });
-    body.appendChild(wrap);
-    body.querySelectorAll('.news-go').forEach((b) => {
-      b.onclick = () => {
-        SND.sfx.click();
-        openGeneric(b.getAttribute('data-go'));
-      };
-    });
-    // Se marcan como leídas al abrir; el distintivo "Nuevo" de esta vista se queda.
-    newsMarkSeen(feed.map((n) => n.id));
-    updateNewsBadge();
-    if (refreshHome) refreshHome();
   }
 
   /* ---------- AYUDA ---------- */

@@ -20,7 +20,6 @@ Hosting distintos (`pio-vuelo` y `pio-vuelo-admin`). El código del panel está 
 | Economía | Multiplicadores de monedas/XP/recompensas, precio base de tienda, mantenimiento y entrega manual de monedas/XP. |
 | Eventos | Alta, edición, activación/desactivación y borrado de eventos (`adminEvents`); se muestran en el juego con aviso y contador. |
 | Pases y temporada | Alta, edición y borrado de temporadas, activación de la temporada actual y ajustes del pase. |
-| Novedades | Publicar noticias, información y avisos (`announcements/{id}`) que el juego muestra en 🔔 Novedades con la etiqueta «Nuevo»: tipo, icono, botón de acceso rápido, fijar arriba, vencimiento y borrador. Los eventos activos y el aviso global se suman solos a esa bandeja. |
 | Desafíos diarios | Generación y edición de la semilla, objetivo y recompensa del reto de cada fecha (`dailyChallenges`). |
 | Catálogo | Edición de precio y visibilidad de objetos por tipo (`catalog/{tipo}/items/{id}`). |
 | Sanciones | Avisos y baneos por UID, con registro en `adminSanctions` y espejo en `bans/{uid}`; desbaneo inmediato. |
