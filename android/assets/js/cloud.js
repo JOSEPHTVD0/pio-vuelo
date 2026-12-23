@@ -3,7 +3,11 @@
    --------------------------------------------------------------------------
    Firestore  → perfil, historial de vuelos, ranking y catálogo.
    Realtime   → presencia, ranking en vivo y duelos.
-   Auth       → sesión anónima (sin correo ni contraseña).
+   Auth       → sesión anónima (invitado) o cuenta con usuario/contraseña.
+
+   La cuenta guarda una copia completa del progreso en accounts/{uid}. Al
+   iniciar sesión en otro dispositivo se puede restaurar ese progreso; si el
+   dispositivo ya tenía partidas, la interfaz pregunta cuál conservar.
 
    Reglas de oro de este archivo:
      · Si `PIO_FIREBASE.enabled` es false, NO se carga el SDK ni se hace red.
@@ -19,60 +23,89 @@ window.CLOUD = (function () {
 
   const CFG = window.PIO_FIREBASE || {};
   const CONF = CFG.config || {};
-  const OPT = Object.assign({
-    board: 'global',
-    presence: true,
-    runs: true,
-    heartbeatMs: 60000
-  }, CFG.options || {});
+  const OPT = Object.assign(
+    {
+      board: 'global',
+      presence: true,
+      runs: true,
+      heartbeatMs: 60000,
+    },
+    CFG.options || {},
+  );
 
   const QUEUE_KEY = 'piovuelo_cloud_queue';
   const QUEUE_MAX = 50;
   const BOARD_CACHE_KEY = 'piovuelo_cloud_board_v1';
   const BOARD_CACHE_MAX = 25;
+  const SIGNED_OUT_KEY = 'piovuelo_signed_out';
+  const RESET_APPLIED_PREFIX = 'piovuelo_reset_applied_';
+  const ACCOUNT_SCHEMA = 1;
+  const ACCOUNT_SAVE_MAX = 900000; // bytes; el documento de Firestore admite 1 MB
   const VALID_MODES = ['free', 'zen', 'boss', 'wind', 'challenge', 'duel', 'replay'];
 
   const state = {
-    status: 'off',       // off | connecting | online | error
+    status: 'off', // off | connecting | online | error
     ready: false,
     uid: null,
     name: '',
+    account: false, // sesión con usuario/contraseña (no anónima)
+    username: '',
+    hasAccount: false, // existe accounts/{uid} en Firestore
+    pending: false, // hay que elegir entre progreso local y de la nube
+    restoring: false, // se está importando el progreso de la nube
     error: null,
-    lastSync: 0
+    lastSync: 0,
   };
 
   let app = null;
   let auth = null;
   let db = null;
   let rtdb = null;
-  let M = null;                 // módulos del SDK
+  let functions = null; // Cloud Functions (backend dedicado)
+  let M = null; // módulos del SDK
   let initPromise = null;
   let boardUnsub = null;
   let duelUnsub = null;
+  let duelDisc = null; // onDisconnect de la sala (marca caída por desconexión)
   let presenceTimer = null;
+  // Diferencia (ms) entre el reloj del dispositivo y el del servidor de RTDB.
+  // Dos móviles con la hora mal puesta verían cuentas atrás distintas para la
+  // misma sala; serverNow() corrige eso para que host e invitado arranquen
+  // la carrera en el mismo instante real, no según su propio reloj.
+  let serverTimeOffset = 0;
   let presenceRef = null;
   let presenceHooked = false;
+  let saveTimer = null;
+  let pendingLogin = null; // { username, cloudRaw, local, cloud }
 
   /* ------------------------------------------------------------------ */
   /* Utilidades                                                          */
   /* ------------------------------------------------------------------ */
 
   function configured() {
-    return CFG.enabled === true
-      && !!CONF.projectId && !!CONF.apiKey && !!CONF.appId
-      && !/REEMPLAZA|XXXX|TU_/i.test(CONF.projectId)
-      && !/REEMPLAZA|XXXX|TU_/i.test(CONF.apiKey)
-      && !/REEMPLAZA|XXXX|TU_/i.test(CONF.appId);
+    return (
+      CFG.enabled === true &&
+      !!CONF.projectId &&
+      !!CONF.apiKey &&
+      !!CONF.appId &&
+      !/REEMPLAZA|XXXX|TU_/i.test(CONF.projectId) &&
+      !/REEMPLAZA|XXXX|TU_/i.test(CONF.apiKey) &&
+      !/REEMPLAZA|XXXX|TU_/i.test(CONF.appId)
+    );
   }
 
   function emit(name, detail) {
     try {
       window.dispatchEvent(new CustomEvent('piovuelo:' + name, { detail: detail }));
-    } catch (e) { /* entorno sin CustomEvent */ }
+    } catch (e) {
+      /* entorno sin CustomEvent */
+    }
   }
 
   function warn() {
-    try { console.warn.apply(console, ['[Pío Vuelo · nube]'].concat([].slice.call(arguments))); } catch (e) { }
+    try {
+      console.warn.apply(console, ['[Pío Vuelo · nube]'].concat([].slice.call(arguments)));
+    } catch (e) {}
   }
 
   function clampInt(value, min, max) {
@@ -86,13 +119,352 @@ window.CLOUD = (function () {
   }
 
   function localSave() {
-    return (window.SAVE && typeof window.SAVE.get === 'function') ? window.SAVE.get() : null;
+    return window.SAVE && typeof window.SAVE.get === 'function' ? window.SAVE.get() : null;
   }
 
   function localProfile() {
-    return (window.SAVE && typeof window.SAVE.getProfile === 'function')
+    return window.SAVE && typeof window.SAVE.getProfile === 'function'
       ? window.SAVE.getProfile()
       : { id: '', name: 'Jugador', created: 0 };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Utilidades de cuenta (usuario + contraseña, sin correo visible)     */
+  /* ------------------------------------------------------------------ */
+
+  function canonicalUser(name) {
+    let s = String(name == null ? '' : name)
+      .replace(/\s+/g, ' ')
+      .trim();
+    try {
+      s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    } catch (e) {}
+    return s.toLowerCase().replace(/\s+/g, ' ').trim();
+  }
+
+  // Firebase Auth exige un correo. Se deriva del usuario de forma determinista
+  // y nunca se muestra ni se usa para enviar mensajes: es solo el identificador
+  // interno de la cuenta. La contraseña la guarda Firebase, nunca este código.
+  function base64Url(text) {
+    let bin = '';
+    try {
+      bin = unescape(encodeURIComponent(text));
+    } catch (e) {
+      bin = text;
+    }
+    let out = '';
+    try {
+      out = btoa(bin);
+    } catch (e) {
+      out = '';
+      for (let i = 0; i < bin.length; i++) out += String.fromCharCode(bin.charCodeAt(i));
+      out = btoa(out);
+    }
+    return out.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  }
+
+  function emailFor(name) {
+    return 'u_' + base64Url(canonicalUser(name)) + '@piovuelo.local';
+  }
+
+  function cleanUser(raw) {
+    const original = String(raw == null ? '' : raw)
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!original) return { ok: false, msg: 'Escribe tu usuario.' };
+    if (original.length < 2)
+      return { ok: false, msg: 'El usuario debe tener al menos 2 caracteres.' };
+    if (original.length > 16)
+      return { ok: false, msg: 'El usuario admite como máximo 16 caracteres.' };
+    const nm =
+      window.SAVE && typeof window.SAVE.cleanName === 'function'
+        ? window.SAVE.cleanName(original)
+        : original;
+    if (!nm || nm !== original) {
+      return {
+        ok: false,
+        msg: 'Solo letras, números, espacios, punto, guion y guion bajo.',
+      };
+    }
+    return { ok: true, name: nm, key: nameKey(nm) };
+  }
+
+  function passwordOk(pass) {
+    return typeof pass === 'string' && pass.length >= 6 && pass.length <= 128;
+  }
+
+  function authMessage(err) {
+    const code = String((err && err.code) || '');
+    if (
+      code === 'auth/email-already-in-use' ||
+      code === 'auth/credential-already-in-use' ||
+      code === 'auth/account-exists-with-different-credential'
+    ) {
+      return 'Ese usuario ya existe. Elige otro nombre o inicia sesión.';
+    }
+    if (
+      code === 'auth/invalid-credential' ||
+      code === 'auth/wrong-password' ||
+      code === 'auth/user-not-found' ||
+      code === 'auth/invalid-login-credentials'
+    ) {
+      return 'Usuario o contraseña incorrectos.';
+    }
+    if (code === 'auth/weak-password') return 'La contraseña debe tener al menos 6 caracteres.';
+    if (code === 'auth/too-many-requests')
+      return 'Demasiados intentos. Espera un momento y vuelve a probar.';
+    if (code === 'auth/network-request-failed')
+      return 'Sin conexión. Revisa tu red e inténtalo de nuevo.';
+    if (code === 'auth/operation-not-allowed')
+      return 'El acceso con usuario y contraseña no está activado en el servidor.';
+    if (code === 'auth/requires-recent-login') return 'Por seguridad, vuelve a iniciar sesión.';
+    if (code === 'auth/user-disabled') return 'Esta cuenta está desactivada.';
+    return 'No se pudo completar la operación' + (code ? ' (' + code + ')' : '') + '.';
+  }
+
+  function safeParse(raw) {
+    try {
+      const obj = JSON.parse(String(raw || ''));
+      return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function totalXpOf(save) {
+    const s = save || {};
+    const level = Math.max(1, Math.floor(Number(s.level) || 1));
+    let sum = 0;
+    for (let l = 1; l < level; l++) sum += Math.floor(55 * Math.pow(l, 1.35) + 30);
+    return sum + Math.max(0, Math.floor(Number(s.xp) || 0));
+  }
+
+  function saveStats(save) {
+    return save && save.stats && typeof save.stats === 'object' ? save.stats : {};
+  }
+
+  function isFreshSave(save) {
+    if (!save) return true;
+    const st = saveStats(save);
+    return (
+      !(Number(st.flights) > 0) &&
+      !(Number(st.best) > 0) &&
+      !(Number(save.level) > 1) &&
+      !(Number(save.xp) > 0) &&
+      !(Number(save.coinsEarned) > 0) &&
+      !(Number(save.parts) > 0)
+    );
+  }
+
+  function summarizeSave(save) {
+    const s = save || {};
+    const st = saveStats(s);
+    return {
+      name: String((s.profile && s.profile.name) || 'Jugador'),
+      level: Math.max(1, Math.floor(Number(s.level) || 1)),
+      xp: totalXpOf(s),
+      coins: Math.max(0, Math.floor(Number(s.coins) || 0)),
+      best: Math.max(0, Math.floor(Number(st.best) || 0)),
+      flights: Math.max(0, Math.floor(Number(st.flights) || 0)),
+    };
+  }
+
+  // Compara dos progresos de la MISMA cuenta/dispositivo. Solo se usan
+  // contadores que nunca bajan al jugar (vuelos, XP, récord, monedas ganadas).
+  function compareSaves(a, b) {
+    const va = progressVector(a);
+    const vb = progressVector(b);
+    for (let i = 0; i < va.length; i++) {
+      if (va[i] !== vb[i]) return va[i] < vb[i] ? -1 : 1;
+    }
+    return 0;
+  }
+
+  function progressVector(save) {
+    const s = save || {};
+    const st = saveStats(s);
+    return [
+      Math.max(0, Math.floor(Number(st.flights) || 0)),
+      totalXpOf(s),
+      Math.max(0, Math.floor(Number(st.best) || 0)),
+      Math.max(0, Math.floor(Number(st.coinsGot) || 0)) +
+        Math.max(0, Math.floor(Number(st.spent) || 0)),
+      Math.max(0, Math.floor(Number(st.pipes) || 0)),
+      Math.max(0, Math.floor(Number(st.dist) || 0)),
+    ];
+  }
+
+  function byteLength(text) {
+    const s = String(text || '');
+    if (typeof TextEncoder !== 'undefined') {
+      try {
+        return new TextEncoder().encode(s).length;
+      } catch (e) {}
+    }
+    return s.length * 2;
+  }
+
+  // La copia de la nube no puede pasar de 1 MB. Si el guardado crece (replay,
+  // historial), se recortan primero los datos prescindibles.
+  function serializeSave(save) {
+    let copy = JSON.parse(JSON.stringify(save));
+    let raw = JSON.stringify(copy);
+    if (byteLength(raw) <= ACCOUNT_SAVE_MAX) return raw;
+    if (copy.replay) {
+      copy.replay = {
+        score: copy.replay.score,
+        seed: copy.replay.seed,
+        date: copy.replay.date,
+        map: copy.replay.map,
+        taps: [],
+      };
+      raw = JSON.stringify(copy);
+      if (byteLength(raw) <= ACCOUNT_SAVE_MAX) return raw;
+    }
+    copy.replay = null;
+    if (Array.isArray(copy.knownNames)) copy.knownNames = copy.knownNames.slice(-100);
+    if (Array.isArray(copy.history)) copy.history = copy.history.slice(0, 10);
+    if (Array.isArray(copy.runs)) copy.runs = copy.runs.slice(0, 10);
+    if (Array.isArray(copy.players)) copy.players = copy.players.slice(0, 5);
+    raw = JSON.stringify(copy);
+    return byteLength(raw) <= ACCOUNT_SAVE_MAX ? raw : '';
+  }
+
+  function restoreCloud(cloudRaw) {
+    const local = localSave();
+    if (local && JSON.stringify(local) === cloudRaw) return false;
+    state.restoring = true;
+    try {
+      const r =
+        window.SAVE && typeof window.SAVE.importData === 'function'
+          ? window.SAVE.importData(cloudRaw)
+          : { ok: false };
+      if (!r || !r.ok) {
+        state.restoring = false;
+        return false;
+      }
+      if (state.username && window.SAVE && typeof window.SAVE.setProfileName === 'function') {
+        window.SAVE.setProfileName(state.username);
+      }
+      setTimeout(function () {
+        try {
+          if (typeof location !== 'undefined' && typeof location.reload === 'function')
+            location.reload();
+        } catch (e) {}
+      }, 60);
+      return true;
+    } catch (err) {
+      state.restoring = false;
+      warn('restoreCloud:', err);
+      return false;
+    }
+  }
+
+  async function readAccount() {
+    if (!db || !state.uid) return null;
+    const snap = await M.fsMod.getDoc(M.fsMod.doc(db, 'accounts', state.uid));
+    return snap.exists() ? snap.data() || null : null;
+  }
+
+  async function writeAccount(username) {
+    if (!state.account || !db || !state.uid) return false;
+    const save = localSave();
+    if (!save) return false;
+    const raw = serializeSave(save);
+    if (!raw) {
+      warn('El guardado es demasiado grande para la nube.');
+      return false;
+    }
+    const st = saveStats(save);
+    const name = String(
+      username || state.username || (save.profile && save.profile.name) || 'Jugador',
+    ).slice(0, 16);
+    try {
+      await M.fsMod.setDoc(
+        M.fsMod.doc(db, 'accounts', state.uid),
+        {
+          uid: state.uid,
+          username: name,
+          nameKey: nameKey(name),
+          save: raw,
+          saveLevel: Math.max(1, Math.min(999, Math.floor(Number(save.level) || 1))),
+          saveBest: Math.max(0, Math.min(10000000, Math.floor(Number(st.best) || 0))),
+          saveFlights: Math.max(0, Math.min(100000000, Math.floor(Number(st.flights) || 0))),
+          saveAt: Date.now(),
+          updatedAt: M.fsMod.serverTimestamp(),
+          schema: ACCOUNT_SCHEMA,
+        },
+        { merge: true },
+      );
+      state.hasAccount = true;
+      state.lastSync = Date.now();
+      return true;
+    } catch (err) {
+      warn('writeAccount:', err);
+      return false;
+    }
+  }
+
+  async function uploadSave() {
+    if (!state.account || state.pending || state.restoring) return false;
+    if (!featureEnabled('cloudSave')) return false;
+    return writeAccount(state.username);
+  }
+
+  /* Propiedad de mapas en RTDB: las reglas de las salas pueden comprobar que
+     un jugador solo compite con escenarios que realmente ha adquirido. */
+  let entTimer = null;
+  function entitledMaps() {
+    const save = localSave();
+    const out = { day: true };
+    const owned = save && Array.isArray(save.mapsOwned) ? save.mapsOwned : [];
+    owned.forEach(function (e) {
+      const id = typeof e === 'string' ? e : e && e.id;
+      if (id && /^[a-z0-9_-]{1,32}$/i.test(id)) out[id] = true;
+    });
+    return out;
+  }
+
+  function ownsLocalMap(id) {
+    if (!id || id === 'day') return true;
+    const save = localSave();
+    const owned = save && Array.isArray(save.mapsOwned) ? save.mapsOwned : [];
+    return owned.some(function (e) {
+      const v = typeof e === 'string' ? e : e && e.id;
+      return v === id;
+    });
+  }
+
+  async function syncEntitlements() {
+    if (!state.ready || !rtdb || !state.uid) return false;
+    try {
+      await M.rtdbMod.set(M.rtdbMod.ref(rtdb, 'entitlements/' + state.uid), {
+        maps: entitledMaps(),
+        updatedAt: Date.now(),
+      });
+      return true;
+    } catch (err) {
+      warn('syncEntitlements:', err);
+      return false;
+    }
+  }
+  function scheduleEntitlements() {
+    if (!state.ready || !rtdb || !state.uid) return;
+    if (entTimer) clearTimeout(entTimer);
+    entTimer = setTimeout(function () {
+      entTimer = null;
+      syncEntitlements();
+    }, 1200);
+  }
+
+  function scheduleSaveSync() {
+    scheduleEntitlements();
+    if (!state.account || !state.ready || state.pending || state.restoring) return;
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () {
+      saveTimer = null;
+      uploadSave();
+    }, 2500);
   }
 
   function status() {
@@ -101,12 +473,31 @@ window.CLOUD = (function () {
       ready: state.ready,
       uid: state.uid,
       name: state.name,
+      account: state.account,
+      username: state.username,
+      hasAccount: state.hasAccount,
+      pending: state.pending,
       error: state.error,
       lastSync: state.lastSync,
       configured: configured(),
-      online: (typeof navigator === 'undefined' || navigator.onLine !== false),
-      board: OPT.board || 'global'
+      online: typeof navigator === 'undefined' || navigator.onLine !== false,
+      board: OPT.board || 'global',
     };
+  }
+
+  function signedOutFlag() {
+    try {
+      return localStorage.getItem(SIGNED_OUT_KEY) === '1';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function setSignedOutFlag(on) {
+    try {
+      if (on) localStorage.setItem(SIGNED_OUT_KEY, '1');
+      else localStorage.removeItem(SIGNED_OUT_KEY);
+    } catch (e) {}
   }
 
   /* Limpia una fila antes de pintarla o guardarla en la caché local. */
@@ -115,22 +506,31 @@ window.CLOUD = (function () {
     const best = clampInt(v.best, 0, 10000000);
     if (best <= 0) return null;
     return {
-      uid: String((v.uid || id || '')).slice(0, 128),
-      name: String(v.name == null ? 'Jugador' : v.name).replace(/[<>]/g, '').trim().slice(0, 16) || 'Jugador',
+      uid: String(v.uid || id || '').slice(0, 128),
+      name:
+        String(v.name == null ? 'Jugador' : v.name)
+          .replace(/[<>]/g, '')
+          .trim()
+          .slice(0, 16) || 'Jugador',
       best: best,
       last: clampInt(v.last, 0, 10000000),
       games: clampInt(v.games, 0, 100000000),
       level: clampInt(v.level, 1, 999),
-      updatedAt: (typeof v.updatedAt === 'number' && isFinite(v.updatedAt)) ? v.updatedAt : 0,
-      me: !!v.me
+      updatedAt: typeof v.updatedAt === 'number' && isFinite(v.updatedAt) ? v.updatedAt : 0,
+      me: !!v.me,
     };
   }
 
   function cleanRows(rows) {
     if (!Array.isArray(rows)) return [];
-    return rows.map(function (r) { return cleanRow(r, r && r.uid); })
+    return rows
+      .map(function (r) {
+        return cleanRow(r, r && r.uid);
+      })
       .filter(Boolean)
-      .sort(function (a, b) { return b.best - a.best || b.last - a.last || a.name.localeCompare(b.name); })
+      .sort(function (a, b) {
+        return b.best - a.best || b.last - a.last || a.name.localeCompare(b.name);
+      })
       .slice(0, BOARD_CACHE_MAX);
   }
 
@@ -140,12 +540,17 @@ window.CLOUD = (function () {
 
   function cacheBoard(board, rows) {
     try {
-      localStorage.setItem(BOARD_CACHE_KEY, JSON.stringify({
-        board: String(board || OPT.board || 'global'),
-        at: Date.now(),
-        rows: cleanRows(rows)
-      }));
-    } catch (e) { /* espacio lleno o modo privado */ }
+      localStorage.setItem(
+        BOARD_CACHE_KEY,
+        JSON.stringify({
+          board: String(board || OPT.board || 'global'),
+          at: Date.now(),
+          rows: cleanRows(rows),
+        }),
+      );
+    } catch (e) {
+      /* espacio lleno o modo privado */
+    }
   }
 
   function cachedLeaderboard(boardId) {
@@ -154,17 +559,23 @@ window.CLOUD = (function () {
       const obj = JSON.parse(localStorage.getItem(BOARD_CACHE_KEY) || 'null');
       if (!obj || obj.board !== board || !Array.isArray(obj.rows)) return [];
       return cleanRows(obj.rows).map(function (r) {
-        return Object.assign({}, r, { me: !!(state.uid && r.uid === state.uid) });
+        return Object.assign({}, r, {
+          me: !!(state.uid && r.uid === state.uid),
+        });
       });
-    } catch (e) { return []; }
+    } catch (e) {
+      return [];
+    }
   }
 
   function cachedLeaderboardAt(boardId) {
     const board = boardId || OPT.board || 'global';
     try {
       const obj = JSON.parse(localStorage.getItem(BOARD_CACHE_KEY) || 'null');
-      return (obj && obj.board === board && typeof obj.at === 'number') ? obj.at : 0;
-    } catch (e) { return 0; }
+      return obj && obj.board === board && typeof obj.at === 'number' ? obj.at : 0;
+    } catch (e) {
+      return 0;
+    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -175,12 +586,16 @@ window.CLOUD = (function () {
     try {
       const raw = localStorage.getItem(QUEUE_KEY);
       const list = raw ? JSON.parse(raw) : [];
-      return Array.isArray(list) ? list.filter(r => r && typeof r.score === 'number') : [];
-    } catch (e) { return []; }
+      return Array.isArray(list) ? list.filter((r) => r && typeof r.score === 'number') : [];
+    } catch (e) {
+      return [];
+    }
   }
 
   function writeQueue(list) {
-    try { localStorage.setItem(QUEUE_KEY, JSON.stringify(list.slice(-QUEUE_MAX))); } catch (e) { }
+    try {
+      localStorage.setItem(QUEUE_KEY, JSON.stringify(list.slice(-QUEUE_MAX)));
+    } catch (e) {}
   }
 
   function enqueue(run) {
@@ -207,48 +622,143 @@ window.CLOUD = (function () {
       const version = CFG.sdkVersion || '11.0.2';
       const base = 'https://www.gstatic.com/firebasejs/' + version + '/';
 
-      const [appMod, authMod, fsMod, rtdbMod] = await Promise.all([
+      const [appMod, authMod, fsMod, rtdbMod, functionsMod] = await Promise.all([
         import(base + 'firebase-app.js'),
         import(base + 'firebase-auth.js'),
         import(base + 'firebase-firestore.js'),
-        import(base + 'firebase-database.js')
+        import(base + 'firebase-database.js'),
+        import(base + 'firebase-functions.js'),
       ]);
 
       /* Reutiliza la app si un reintento ocurre tras un fallo parcial. */
       if (!app) {
         let existing = [];
-        try { existing = appMod.getApps ? appMod.getApps() : []; } catch (e) { existing = []; }
+        try {
+          existing = appMod.getApps ? appMod.getApps() : [];
+        } catch (e) {
+          existing = [];
+        }
         app = existing.length ? appMod.getApp() : appMod.initializeApp(CONF);
       }
       auth = authMod.getAuth(app);
+      /* El emulador de Auth se conecta ANTES de tocar la persistencia: al
+         recargar con una sesión guardada, Firebase intenta restaurarla y, si
+         el emulador aún no está conectado, la petición se iría a producción
+         con la apiKey de demo y la sesión se perdería. */
+      if (CFG.emulators && CFG.emulators.auth) {
+        try {
+          authMod.connectAuthEmulator(auth, CFG.emulators.auth, {
+            disableWarnings: true,
+          });
+        } catch (e) {
+          warn('emulador auth:', e);
+        }
+      }
       try {
         await authMod.setPersistence(auth, authMod.browserLocalPersistence);
-      } catch (e) { /* algunos navegadores privados lo bloquean */ }
+      } catch (e) {
+        /* algunos navegadores privados lo bloquean */
+      }
+
+      /* Espera a que Firebase restaure la sesión guardada antes de decidir.
+         Sin esto, una recarga puede crear un invitado nuevo o no encontrar la
+         cuenta, y el progreso de la nube se sobrescribe con uno vacío. */
+      try {
+        if (typeof authMod.authStateReady === 'function') await authMod.authStateReady(auth);
+      } catch (e) {}
 
       try {
         db = fsMod.initializeFirestore(app, {
           localCache: fsMod.persistentLocalCache({
-            tabManager: fsMod.persistentMultipleTabManager()
-          })
+            tabManager: fsMod.persistentMultipleTabManager(),
+          }),
         });
       } catch (e) {
         db = fsMod.getFirestore(app);
       }
 
       rtdb = rtdbMod.getDatabase(app);
-      M = { appMod: appMod, authMod: authMod, fsMod: fsMod, rtdbMod: rtdbMod };
+      try {
+        rtdbMod.onValue(rtdbMod.ref(rtdb, '.info/serverTimeOffset'), function (snap) {
+          const v = Number(snap.val());
+          if (isFinite(v)) serverTimeOffset = v;
+        });
+      } catch (e) {
+        warn('serverTimeOffset:', e);
+      }
+      functions = functionsMod.getFunctions(app, CFG.functionsRegion || 'us-central1');
+      M = {
+        appMod: appMod,
+        authMod: authMod,
+        fsMod: fsMod,
+        rtdbMod: rtdbMod,
+        functionsMod: functionsMod,
+      };
 
-      if (!auth.currentUser) await authMod.signInAnonymously(auth);
-      state.uid = auth.currentUser.uid;
+      /* Solo para pruebas locales: permite apuntar a los emuladores sin
+         tocar la configuración de producción. Auth ya se conectó arriba. */
+      if (CFG.emulators) {
+        try {
+          if (CFG.emulators.firestore) {
+            const hp = String(CFG.emulators.firestore).split(':');
+            fsMod.connectFirestoreEmulator(db, hp[0], Number(hp[1] || 8080));
+          }
+        } catch (e) {
+          warn('emulador firestore:', e);
+        }
+        try {
+          if (CFG.emulators.database) {
+            const hp = String(CFG.emulators.database).split(':');
+            rtdbMod.connectDatabaseEmulator(rtdb, hp[0], Number(hp[1] || 9000));
+          }
+        } catch (e) {
+          warn('emulador database:', e);
+        }
+        try {
+          if (CFG.emulators.functions) {
+            const hp = String(CFG.emulators.functions).split(':');
+            functionsMod.connectFunctionsEmulator(functions, hp[0], Number(hp[1] || 5001));
+          }
+        } catch (e) {
+          warn('emulador functions:', e);
+        }
+      }
+
+      /* Con la sesión cerrada a propósito no se crea un invitado anónimo:
+         el jugador sigue en modo local hasta que vuelva a iniciar sesión. */
+      if (!auth.currentUser && !signedOutFlag()) await authMod.signInAnonymously(auth);
+
       state.name = localProfile().name || 'Jugador';
 
       authMod.onAuthStateChanged(auth, function (user) {
         state.uid = user ? user.uid : null;
+        state.account = !!(user && !user.isAnonymous);
         if (!user) {
           state.ready = false;
           state.status = 'off';
+          state.username = '';
+          state.hasAccount = false;
         }
       });
+
+      if (!auth.currentUser) {
+        state.uid = null;
+        state.account = false;
+        state.username = '';
+        state.hasAccount = false;
+        state.ready = false;
+        state.status = 'off';
+        state.error = null;
+        emit('cloudstatus', status());
+        return status();
+      }
+
+      state.uid = auth.currentUser.uid;
+      state.account = !auth.currentUser.isAnonymous;
+      if (state.account) {
+        /* El nombre de la cuenta se completa al leer accounts/{uid}. */
+        state.username = '';
+      }
 
       await ensurePlayer();
       state.ready = true;
@@ -259,16 +769,26 @@ window.CLOUD = (function () {
       emit('cloudready', status());
       emit('cloudstatus', status());
 
+      if (state.account) {
+        const boot = await bootAccount();
+        if (boot && boot.stop) return status();
+      } else {
+        state.username = '';
+      }
+
       await syncProfile();
+      await syncEntitlements();
       await syncLeaderboard();
       await flushQueue();
+      // Los invitados ya no reservan nombres: el nombre solo se fija al crear
+      // una cuenta, y la sección para cambiarlo se retiró del perfil.
       if (OPT.presence) startPresence();
       return status();
     })().catch(function (err) {
       state.status = 'error';
       state.ready = false;
       state.error = String((err && err.message) || err);
-      initPromise = null;              // permite reintentar cuando vuelva la red
+      initPromise = null; // permite reintentar cuando vuelva la red
       warn('No se pudo inicializar Firebase:', err);
       emit('clouderror', status());
       return status();
@@ -317,10 +837,10 @@ window.CLOUD = (function () {
         skin: String(s.skin || ''),
         hat: String(s.hat || ''),
         fx: String(s.fx || ''),
-        map: String(s.map || '')
+        map: String(s.map || ''),
       },
       schema: 1,
-      app: '3.1'
+      app: '3.1',
     };
   }
 
@@ -339,13 +859,565 @@ window.CLOUD = (function () {
     const payload = profilePayload();
     if (!payload) return false;
     try {
-      await M.fsMod.setDoc(M.fsMod.doc(db, 'players', state.uid), payload, { merge: true });
+      await M.fsMod.setDoc(M.fsMod.doc(db, 'players', state.uid), payload, {
+        merge: true,
+      });
       state.lastSync = Date.now();
       return true;
     } catch (err) {
       warn('syncProfile:', err);
       return false;
     }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Nombres únicos a nivel global                                        */
+  /* ------------------------------------------------------------------ */
+
+  function nameKey(name) {
+    if (window.SAVE && typeof window.SAVE.nameKey === 'function') return window.SAVE.nameKey(name);
+    const nm = String(name == null ? '' : name)
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!nm) return '';
+    let key = nm;
+    try {
+      key = nm.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    } catch (e) {
+      key = nm;
+    }
+    key = key.toLowerCase().replace(/\s+/g, ' ').trim();
+    try {
+      return 'n_' + encodeURIComponent(key);
+    } catch (e) {
+      return '';
+    }
+  }
+
+  /* Consulta si un nombre está libre. No reserva nada. */
+  async function checkName(name) {
+    if (!configured()) return { ok: true, available: true, local: true };
+    const key = nameKey(name);
+    if (!key) return { ok: false, available: false, msg: 'Nombre no válido.' };
+    try {
+      if (!state.ready) await init();
+      if (!state.ready || !db) return { ok: true, available: true, offline: true, key: key };
+      const snap = await M.fsMod.getDoc(M.fsMod.doc(db, 'names', key));
+      if (!snap.exists()) return { ok: true, available: true, key: key };
+      const d = snap.data() || {};
+      if (d.uid && d.uid !== state.uid) {
+        return {
+          ok: false,
+          available: false,
+          taken: true,
+          owner: String(d.name || ''),
+          key: key,
+        };
+      }
+      return { ok: true, available: true, mine: true, key: key };
+    } catch (err) {
+      warn('checkName:', err);
+      return {
+        ok: true,
+        available: true,
+        offline: true,
+        error: String((err && err.message) || err),
+        key: key,
+      };
+    }
+  }
+
+  /* Reserva el nombre de forma transaccional y libera el anterior del mismo
+     uid. Si otro jugador ya lo tiene, devuelve { ok:false, taken:true }. */
+  async function claimName(name) {
+    if (!configured()) return { ok: true, local: true };
+    const key = nameKey(name);
+    if (!key) return { ok: false, msg: 'Nombre no válido.' };
+    try {
+      if (!state.ready) await init();
+      if (!state.ready || !db || !state.uid) return { ok: true, offline: true, key: key };
+
+      const prev = localProfile();
+      const oldKey = prev && prev.name ? nameKey(prev.name) : '';
+      let taken = false;
+      let owner = '';
+
+      await M.fsMod.runTransaction(db, async function (tx) {
+        const newRef = M.fsMod.doc(db, 'names', key);
+        const oldRef = oldKey && oldKey !== key ? M.fsMod.doc(db, 'names', oldKey) : null;
+        const newSnap = await tx.get(newRef);
+        const oldSnap = oldRef ? await tx.get(oldRef) : null;
+
+        if (newSnap.exists()) {
+          const d = newSnap.data() || {};
+          if (d.uid && d.uid !== state.uid) {
+            taken = true;
+            owner = String(d.name || '');
+            return;
+          }
+          if (oldSnap && oldSnap.exists() && (oldSnap.data() || {}).uid === state.uid)
+            tx.delete(oldRef);
+          tx.set(
+            newRef,
+            {
+              key: key,
+              name: name,
+              uid: state.uid,
+              createdAt: d.createdAt || M.fsMod.serverTimestamp(),
+              updatedAt: M.fsMod.serverTimestamp(),
+            },
+            { merge: true },
+          );
+          return;
+        }
+
+        if (oldSnap && oldSnap.exists() && (oldSnap.data() || {}).uid === state.uid)
+          tx.delete(oldRef);
+        tx.set(newRef, {
+          key: key,
+          name: name,
+          uid: state.uid,
+          createdAt: M.fsMod.serverTimestamp(),
+          updatedAt: M.fsMod.serverTimestamp(),
+        });
+      });
+
+      if (taken) return { ok: false, taken: true, owner: owner, key: key };
+      return { ok: true, key: key };
+    } catch (err) {
+      // Sin red no se puede verificar: se permite el guardado local y la UI
+      // avisa de que la unicidad global se comprobará al reconectar.
+      warn('claimName:', err);
+      return {
+        ok: true,
+        offline: true,
+        error: String((err && err.message) || err),
+        key: key,
+      };
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Cuenta: registro, inicio de sesión y progreso completo en la nube   */
+  /* ------------------------------------------------------------------ */
+
+  function accountPayloadSummary(save) {
+    return summarizeSave(save);
+  }
+
+  /* Decide qué hacer al arrancar con una cuenta ya recordada por el SDK. */
+  async function bootAccount() {
+    let acc = null;
+    try {
+      acc = await readAccount();
+    } catch (err) {
+      warn('bootAccount:', err);
+    }
+
+    if (!acc) {
+      // Cuenta autenticada sin copia en la nube (por ejemplo, creada antes de
+      // esta versión): se sube el progreso actual como primera copia.
+      state.username = (localProfile().name || 'Jugador').slice(0, 16);
+      await writeAccount(state.username);
+      return { stop: false };
+    }
+
+    state.hasAccount = true;
+    state.username = String(acc.username || localProfile().name || 'Jugador').slice(0, 16);
+    const cloudRaw = typeof acc.save === 'string' && acc.save ? acc.save : '';
+    const cloudSave = safeParse(cloudRaw);
+    const local = localSave();
+
+    // El panel de admin marca cada reinicio de progreso con resetAt (ver
+    // admin/app.js -> progResetAll/plBulkResetProgress). Es una orden directa
+    // y no una simple diferencia de progreso: se aplica siempre, sin comparar
+    // nada ni preguntarle al jugador, para que el reinicio nunca se deshaga
+    // solo porque este dispositivo todavía tenía el progreso viejo en caché
+    // (que es justo lo que pasaba antes: al no coincidir, se le preguntaba
+    // "¿cuál progreso quieres?" y si elegía "este dispositivo" volvía a subir
+    // el progreso viejo, deshaciendo el reinicio; o, si la respuesta tardaba,
+    // cada recarga repetía la misma pregunta sin fin).
+    if (cloudSave && Number(acc.resetAt) > 0) {
+      const appliedKey = RESET_APPLIED_PREFIX + state.uid;
+      let applied = 0;
+      try {
+        applied = Number(localStorage.getItem(appliedKey)) || 0;
+      } catch (e) {}
+      if (Number(acc.resetAt) > applied) {
+        try {
+          localStorage.setItem(appliedKey, String(acc.resetAt));
+        } catch (e) {}
+        if (restoreCloud(cloudRaw)) return { stop: true };
+      }
+    }
+
+    if (!cloudSave) {
+      await writeAccount(state.username);
+      return { stop: false };
+    }
+    if (!local) return { stop: false };
+
+    if (JSON.stringify(local) === cloudRaw) return { stop: false };
+
+    // Un dispositivo nuevo (sin partidas) recupera la cuenta sin preguntar.
+    if (isFreshSave(local)) {
+      if (restoreCloud(cloudRaw)) return { stop: true };
+      await writeAccount(state.username);
+      return { stop: false };
+    }
+
+    const sameDevice = !!(
+      local.profile &&
+      cloudSave.profile &&
+      local.profile.id &&
+      local.profile.id === cloudSave.profile.id
+    );
+    if (sameDevice) {
+      // Mismo jugador: el progreso más avanzado manda sin molestar.
+      if (compareSaves(local, cloudSave) < 0) {
+        if (restoreCloud(cloudRaw)) return { stop: true };
+      }
+      await writeAccount(state.username);
+      return { stop: false };
+    }
+
+    // Dos progresos distintos: se pregunta antes de descartar ninguno.
+    pendingLogin = {
+      username: state.username,
+      cloudRaw: cloudRaw,
+      local: summarizeSave(local),
+      cloud: summarizeSave(cloudSave),
+      reason: 'boot',
+    };
+    state.pending = true;
+    emit('accountchoice', {
+      reason: 'boot',
+      username: state.username,
+      local: pendingLogin.local,
+      cloud: pendingLogin.cloud,
+    });
+    return { stop: true };
+  }
+
+  async function finishLogin(username) {
+    state.pending = false;
+    pendingLogin = null;
+    // Reclama el nombre antes de cambiarlo en local, para liberar la reserva
+    // anterior del mismo uid (por ejemplo, el nombre aleatorio de invitado).
+    const claim = await claimName(username);
+    if (window.SAVE && typeof window.SAVE.setProfileName === 'function') {
+      window.SAVE.setProfileName(username);
+    }
+    state.name = username;
+    state.username = username;
+    await writeAccount(username);
+    await syncProfile();
+    await syncLeaderboard();
+    await flushQueue();
+    if (OPT.presence) startPresence();
+    if (claim && claim.taken) {
+      emit('nameconflict', { name: username, owner: claim.owner });
+      return { ok: true, warning: 'name_taken' };
+    }
+    return { ok: true };
+  }
+
+  /* Crea una cuenta nueva vinculando la sesión anónima actual (mismo uid),
+     de modo que el nombre y el progreso que ya existen no se pierdan. */
+  async function register(rawName, password) {
+    if (!configured()) return { ok: false, msg: 'La nube no está configurada.' };
+    await init();
+    const u = cleanUser(rawName);
+    if (!u.ok) return u;
+    if (!passwordOk(password))
+      return {
+        ok: false,
+        msg: 'La contraseña debe tener entre 6 y 128 caracteres.',
+      };
+    if (!M || !auth || !db)
+      return {
+        ok: false,
+        msg: 'Sin conexión con la nube. Revisa tu red e inténtalo de nuevo.',
+      };
+    if (state.account)
+      return {
+        ok: false,
+        msg: 'Ya hay una sesión iniciada. Cierra sesión para crear otra cuenta.',
+      };
+
+    setSignedOutFlag(false);
+    if (!auth.currentUser) {
+      try {
+        await M.authMod.signInAnonymously(auth);
+      } catch (err) {
+        return { ok: false, msg: authMessage(err) };
+      }
+    }
+    state.uid = auth.currentUser.uid;
+    state.ready = true;
+    state.status = 'online';
+
+    // Comprueba el nombre antes de crear la cuenta: si ya está ocupado no se
+    // deja una cuenta huérfana con un correo interno ya gastado.
+    const chk = await checkName(u.name);
+    if (chk && chk.taken)
+      return {
+        ok: false,
+        msg: 'Ese nombre ya lo usa otro jugador. Elige otro.',
+      };
+    if (chk && chk.offline)
+      return {
+        ok: false,
+        msg: 'Sin conexión: no se pudo comprobar si el nombre está libre.',
+      };
+
+    const email = emailFor(u.name);
+    const cred = M.authMod.EmailAuthProvider.credential(email, password);
+    try {
+      if (auth.currentUser && auth.currentUser.isAnonymous) {
+        await M.authMod.linkWithCredential(auth.currentUser, cred);
+      } else {
+        await M.authMod.createUserWithEmailAndPassword(auth, email, password);
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        msg: authMessage(err),
+        code: String((err && err.code) || ''),
+      };
+    }
+
+    state.uid = auth.currentUser.uid;
+    state.account = true;
+    state.ready = true;
+    state.status = 'online';
+    state.error = null;
+    state.username = u.name;
+
+    const claim = await claimName(u.name);
+    if (window.SAVE && typeof window.SAVE.setProfileName === 'function')
+      window.SAVE.setProfileName(u.name);
+    state.name = u.name;
+    await writeAccount(u.name);
+    await syncProfile();
+    await syncLeaderboard();
+    await flushQueue();
+    if (OPT.presence) startPresence();
+    state.hasAccount = true;
+    emit('accountchanged', status());
+
+    if (claim && claim.taken) {
+      emit('nameconflict', { name: u.name, owner: claim.owner });
+      return { ok: true, username: u.name, warning: 'name_taken' };
+    }
+    return { ok: true, username: u.name };
+  }
+
+  /* Inicia sesión en cualquier dispositivo. Devuelve needsChoice cuando hay
+     progreso local y progreso en la nube distintos: la interfaz pregunta. */
+  async function login(rawName, password) {
+    if (!configured()) return { ok: false, msg: 'La nube no está configurada.' };
+    await init();
+    const u = cleanUser(rawName);
+    if (!u.ok) return u;
+    if (!passwordOk(password))
+      return { ok: false, msg: 'Escribe tu contraseña (mínimo 6 caracteres).' };
+    if (!M || !auth || !db)
+      return {
+        ok: false,
+        msg: 'Sin conexión con la nube. Revisa tu red e inténtalo de nuevo.',
+      };
+
+    setSignedOutFlag(false);
+    if (
+      auth.currentUser &&
+      !auth.currentUser.isAnonymous &&
+      auth.currentUser.email === emailFor(u.name)
+    ) {
+      return { ok: true, username: state.username || u.name, already: true };
+    }
+
+    if (auth.currentUser) {
+      try {
+        await M.authMod.signOut(auth);
+      } catch (e) {}
+    }
+    state.ready = false;
+    state.status = 'connecting';
+    state.error = null;
+
+    try {
+      await M.authMod.signInWithEmailAndPassword(auth, emailFor(u.name), password);
+    } catch (err) {
+      // Si el intento falla, se recupera una sesión de invitado para que el
+      // juego y el ranking sigan funcionando sin obligar a nada.
+      try {
+        if (!auth.currentUser) await M.authMod.signInAnonymously(auth);
+        state.uid = auth.currentUser ? auth.currentUser.uid : null;
+        state.account = false;
+        state.ready = !!state.uid;
+        state.status = state.uid ? 'online' : 'off';
+      } catch (e2) {
+        state.ready = false;
+        state.status = 'off';
+      }
+      return {
+        ok: false,
+        msg: authMessage(err),
+        code: String((err && err.code) || ''),
+      };
+    }
+
+    state.uid = auth.currentUser.uid;
+    state.account = true;
+    state.ready = true;
+    state.status = 'online';
+    state.error = null;
+
+    let acc = null;
+    try {
+      acc = await readAccount();
+    } catch (err) {
+      warn('login/readAccount:', err);
+    }
+    const username = String((acc && acc.username) || u.name).slice(0, 16);
+    state.username = username;
+    state.hasAccount = !!acc;
+
+    const cloudRaw = acc && typeof acc.save === 'string' && acc.save ? acc.save : '';
+    const cloudSave = safeParse(cloudRaw);
+    const local = localSave();
+
+    // Mismo reinicio de admin que en bootAccount(): si el panel marcó esta
+    // cuenta como reiniciada y este dispositivo aún no lo aplicó, manda sin
+    // preguntar (ver el comentario completo en bootAccount).
+    if (acc && cloudSave && Number(acc.resetAt) > 0) {
+      const appliedKey = RESET_APPLIED_PREFIX + state.uid;
+      let applied = 0;
+      try {
+        applied = Number(localStorage.getItem(appliedKey)) || 0;
+      } catch (e) {}
+      if (Number(acc.resetAt) > applied) {
+        try {
+          localStorage.setItem(appliedKey, String(acc.resetAt));
+        } catch (e) {}
+        if (restoreCloud(cloudRaw)) return { ok: true, username: username, restored: true };
+      }
+    }
+
+    if (!cloudSave) {
+      const done = await finishLogin(username);
+      return {
+        ok: true,
+        username: username,
+        needsChoice: false,
+        warning: done.warning,
+      };
+    }
+
+    const localJson = (function () {
+      try {
+        return localStorage.getItem('piovuelo_v1') || '';
+      } catch (e) {
+        return '';
+      }
+    })();
+
+    if (isFreshSave(local) && localJson !== cloudRaw) {
+      if (restoreCloud(cloudRaw)) return { ok: true, username: username, restored: true };
+    }
+    if (localJson === cloudRaw) {
+      const done = await finishLogin(username);
+      return {
+        ok: true,
+        username: username,
+        needsChoice: false,
+        warning: done.warning,
+      };
+    }
+
+    pendingLogin = {
+      username: username,
+      cloudRaw: cloudRaw,
+      local: summarizeSave(local),
+      cloud: summarizeSave(cloudSave),
+      reason: 'login',
+    };
+    state.pending = true;
+    emit('accountchanged', status());
+    return {
+      ok: true,
+      username: username,
+      needsChoice: true,
+      local: pendingLogin.local,
+      cloud: pendingLogin.cloud,
+    };
+  }
+
+  /* Resuelve la elección de progreso: 'cloud' descarga la copia de la cuenta
+     y 'local' sube la copia de este dispositivo. */
+  async function resolveLogin(mode) {
+    if (!pendingLogin) return { ok: false, msg: 'No hay ningún progreso pendiente.' };
+    const p = pendingLogin;
+    if (mode === 'cloud') {
+      if (restoreCloud(p.cloudRaw)) {
+        pendingLogin = null;
+        state.pending = false;
+        return { ok: true, restoring: true };
+      }
+      pendingLogin = null;
+      state.pending = false;
+      return { ok: false, msg: 'No se pudo cargar el progreso de la cuenta.' };
+    }
+    const done = await finishLogin(p.username);
+    setTimeout(function () {
+      try {
+        if (typeof location !== 'undefined' && typeof location.reload === 'function')
+          location.reload();
+      } catch (e) {}
+    }, 80);
+    return { ok: true, warning: done.warning };
+  }
+
+  async function logout() {
+    if (!state.account) return { ok: false, msg: 'No hay ninguna sesión iniciada.' };
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    await writeAccount(state.username); // última copia antes de salir
+    stopPresence();
+    try {
+      if (M && auth) await M.authMod.signOut(auth);
+    } catch (e) {}
+    setSignedOutFlag(true);
+    pendingLogin = null;
+    state.pending = false;
+    state.account = false;
+    state.username = '';
+    state.hasAccount = false;
+    state.uid = null;
+    state.ready = false;
+    state.status = 'off';
+    state.error = null;
+    emit('accountchanged', status());
+    emit('cloudstatus', status());
+    return { ok: true };
+  }
+
+  function session() {
+    return {
+      signedIn: !!state.uid,
+      uid: state.uid || '',
+      account: !!state.account,
+      anonymous: !!state.uid && !state.account,
+      username: state.username || '',
+      name: localProfile().name || 'Jugador',
+      hasAccount: !!state.hasAccount,
+      pending: !!state.pending,
+      configured: configured(),
+      status: state.status,
+    };
   }
 
   /* ------------------------------------------------------------------ */
@@ -363,12 +1435,13 @@ window.CLOUD = (function () {
       last: clampInt(lastScore, 0, 10000000),
       games: clampInt(st.flights, 0, 100000000),
       level: clampInt(s.level, 1, 999),
-      updatedAt: M.fsMod.serverTimestamp()
+      updatedAt: M.fsMod.serverTimestamp(),
     };
   }
 
   async function syncLeaderboard(lastScore) {
     if (!state.ready || !db || !state.uid) return false;
+    if (!featureEnabled('leaderboard')) return false;
     const board = OPT.board || 'global';
     const ref = M.fsMod.doc(db, 'leaderboards', board, 'entries', state.uid);
     const payload = leaderboardPayload(lastScore);
@@ -385,7 +1458,7 @@ window.CLOUD = (function () {
           best: Math.max(clampInt(prev.best, 0, 10000000), payload.best),
           last: hasLast ? payload.last : clampInt(prev.last, 0, 10000000),
           games: Math.max(clampInt(prev.games, 0, 100000000), payload.games),
-          updatedAt: M.fsMod.serverTimestamp()
+          updatedAt: M.fsMod.serverTimestamp(),
         });
         tx.set(ref, merged, { merge: true });
       });
@@ -398,12 +1471,15 @@ window.CLOUD = (function () {
   }
 
   function rowFromDoc(d, source) {
-    const v = d.data ? (d.data() || {}) : (d || {});
+    const v = d.data ? d.data() || {} : d || {};
     const id = (d && d.id) || source || v.uid || '';
-    return cleanRow(Object.assign({}, v, {
-      uid: v.uid || id,
-      me: !!(state.uid && (v.uid === state.uid || id === state.uid))
-    }), id);
+    return cleanRow(
+      Object.assign({}, v, {
+        uid: v.uid || id,
+        me: !!(state.uid && (v.uid === state.uid || id === state.uid)),
+      }),
+      id,
+    );
   }
 
   function topQuery(board, max) {
@@ -411,21 +1487,31 @@ window.CLOUD = (function () {
       M.fsMod.collection(db, 'leaderboards', board, 'entries'),
       M.fsMod.where('best', '>', 0),
       M.fsMod.orderBy('best', 'desc'),
-      M.fsMod.limit(clampInt(max || BOARD_CACHE_MAX, 1, 100))
+      M.fsMod.limit(clampInt(max || BOARD_CACHE_MAX, 1, 100)),
     );
   }
 
   async function leaderboard(boardId, max, onError) {
     await init();
     const board = boardId || OPT.board || 'global';
+    if (!featureEnabled('leaderboard')) return cachedLeaderboard(board);
     if (!state.ready) {
-      const err = new Error(state.error || ((typeof navigator !== 'undefined' && navigator.onLine === false) ? 'Sin conexión' : 'Firebase no disponible'));
+      const err = new Error(
+        state.error ||
+          (typeof navigator !== 'undefined' && navigator.onLine === false
+            ? 'Sin conexión'
+            : 'Firebase no disponible'),
+      );
       if (typeof onError === 'function') onError(err);
       return cachedLeaderboard(board);
     }
     try {
       const snap = await M.fsMod.getDocs(topQuery(board, max));
-      const rows = snap.docs.map(function (d) { return rowFromDoc(d); }).filter(Boolean);
+      const rows = snap.docs
+        .map(function (d) {
+          return rowFromDoc(d);
+        })
+        .filter(Boolean);
       cacheBoard(board, rows);
       state.lastSync = Date.now();
       return rows;
@@ -437,36 +1523,60 @@ window.CLOUD = (function () {
   }
 
   function watchLeaderboard(boardId, cb, max, onError) {
-    if (typeof cb !== 'function') return function () { };
+    if (typeof cb !== 'function') return function () {};
     const board = boardId || OPT.board || 'global';
-    init().then(function () {
-      if (!state.ready) {
-        const err = new Error(state.error || ((typeof navigator !== 'undefined' && navigator.onLine === false) ? 'Sin conexión' : 'Firebase no disponible'));
-        if (typeof onError === 'function') onError(err, cachedLeaderboard(board));
-        else cb(cachedLeaderboard(board));
-        return;
-      }
-      stopWatchLeaderboard();
-      boardUnsub = M.fsMod.onSnapshot(topQuery(board, max), function (snap) {
-        const rows = snap.docs.map(function (d) { return rowFromDoc(d); }).filter(Boolean);
-        cacheBoard(board, rows);
-        state.lastSync = Date.now();
-        cb(rows);
-      }, function (err) {
-        warn('watchLeaderboard:', err);
+    if (!featureEnabled('leaderboard')) {
+      cb(cachedLeaderboard(board));
+      return function () {};
+    }
+    init()
+      .then(function () {
+        if (!state.ready) {
+          const err = new Error(
+            state.error ||
+              (typeof navigator !== 'undefined' && navigator.onLine === false
+                ? 'Sin conexión'
+                : 'Firebase no disponible'),
+          );
+          if (typeof onError === 'function') onError(err, cachedLeaderboard(board));
+          else cb(cachedLeaderboard(board));
+          return;
+        }
+        stopWatchLeaderboard();
+        boardUnsub = M.fsMod.onSnapshot(
+          topQuery(board, max),
+          function (snap) {
+            const rows = snap.docs
+              .map(function (d) {
+                return rowFromDoc(d);
+              })
+              .filter(Boolean);
+            cacheBoard(board, rows);
+            state.lastSync = Date.now();
+            cb(rows);
+          },
+          function (err) {
+            warn('watchLeaderboard:', err);
+            if (typeof onError === 'function') onError(err, cachedLeaderboard(board));
+            else cb(cachedLeaderboard(board));
+          },
+        );
+      })
+      .catch(function (err) {
+        warn('watchLeaderboard init:', err);
         if (typeof onError === 'function') onError(err, cachedLeaderboard(board));
         else cb(cachedLeaderboard(board));
       });
-    }).catch(function (err) {
-      warn('watchLeaderboard init:', err);
-      if (typeof onError === 'function') onError(err, cachedLeaderboard(board));
-      else cb(cachedLeaderboard(board));
-    });
     return stopWatchLeaderboard;
   }
 
   function stopWatchLeaderboard() {
-    if (boardUnsub) { try { boardUnsub(); } catch (e) { } boardUnsub = null; }
+    if (boardUnsub) {
+      try {
+        boardUnsub();
+      } catch (e) {}
+      boardUnsub = null;
+    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -482,7 +1592,7 @@ window.CLOUD = (function () {
       mode: cleanMode(mode),
       seed: clampInt(seed, 0, 2147483647),
       createdAt: M.fsMod.serverTimestamp(),
-      verified: false
+      verified: false,
     };
   }
 
@@ -507,7 +1617,7 @@ window.CLOUD = (function () {
       dist: clampInt(dist, 0, 100000000),
       mode: cleanMode(mode),
       seed: clampInt(seed, 0, 2147483647),
-      date: Date.now()
+      date: Date.now(),
     };
 
     if (!state.ready) {
@@ -554,17 +1664,18 @@ window.CLOUD = (function () {
     const s = localSave() || {};
     const st = s.stats || {};
     return {
-      name: localProfile().name || 'Jugador',
+      name: state.username || localProfile().name || 'Jugador',
       level: clampInt(s.level, 1, 999),
       online: true,
       lastSeen: Date.now(),
       board: String(OPT.board || 'global').slice(0, 32),
-      best: clampInt(st.best, 0, 10000000)
+      best: clampInt(st.best, 0, 10000000),
     };
   }
 
   function startPresence() {
     if (!state.ready || !rtdb || !M) return;
+    if (!featureEnabled('presence')) return;
     if (presenceTimer) clearInterval(presenceTimer);
     presenceRef = M.rtdbMod.ref(rtdb, 'presence/' + state.uid);
     try {
@@ -575,14 +1686,21 @@ window.CLOUD = (function () {
         online: false,
         lastSeen: Date.now(),
         board: presenceData().board,
-        best: presenceData().best
+        best: presenceData().best,
       });
-    } catch (err) { warn('presence:', err); }
+    } catch (err) {
+      warn('presence:', err);
+    }
 
-    presenceTimer = setInterval(function () {
-      if (document.visibilityState === 'hidden') return;
-      try { M.rtdbMod.set(presenceRef, presenceData()); } catch (e) { }
-    }, clampInt(OPT.heartbeatMs, 15000, 300000));
+    presenceTimer = setInterval(
+      function () {
+        if (document.visibilityState === 'hidden') return;
+        try {
+          M.rtdbMod.set(presenceRef, presenceData());
+        } catch (e) {}
+      },
+      clampInt(OPT.heartbeatMs, 15000, 300000),
+    );
 
     if (!presenceHooked) {
       presenceHooked = true;
@@ -591,11 +1709,27 @@ window.CLOUD = (function () {
           const d = presenceData();
           d.online = false;
           M.rtdbMod.set(presenceRef, d);
-        } catch (e) { }
+        } catch (e) {}
       });
     }
 
     updateLiveBoard();
+  }
+
+  function stopPresence() {
+    if (presenceTimer) {
+      clearInterval(presenceTimer);
+      presenceTimer = null;
+    }
+    if (presenceRef && M && M.rtdbMod) {
+      try {
+        const d = presenceData();
+        d.online = false;
+        M.rtdbMod.set(presenceRef, d);
+        M.rtdbMod.onDisconnect(presenceRef).cancel();
+      } catch (e) {}
+    }
+    presenceRef = null;
   }
 
   function updateLiveBoard() {
@@ -603,12 +1737,15 @@ window.CLOUD = (function () {
     const d = presenceData();
     if (d.best <= 0) return;
     try {
-      M.rtdbMod.set(M.rtdbMod.ref(rtdb, 'leaderboard_live/' + (OPT.board || 'global') + '/' + state.uid), {
-        name: d.name,
-        best: d.best,
-        updatedAt: Date.now()
-      });
-    } catch (e) { }
+      M.rtdbMod.set(
+        M.rtdbMod.ref(rtdb, 'leaderboard_live/' + (OPT.board || 'global') + '/' + state.uid),
+        {
+          name: d.name,
+          best: d.best,
+          updatedAt: Date.now(),
+        },
+      );
+    } catch (e) {}
   }
 
   async function liveLeaderboard(boardId, max) {
@@ -616,11 +1753,13 @@ window.CLOUD = (function () {
     if (!state.ready || !rtdb) return [];
     const board = boardId || OPT.board || 'global';
     try {
-      const snap = await M.rtdbMod.get(M.rtdbMod.query(
-        M.rtdbMod.ref(rtdb, 'leaderboard_live/' + board),
-        M.rtdbMod.orderByChild('best'),
-        M.rtdbMod.limitToLast(clampInt(max || 25, 1, 100))
-      ));
+      const snap = await M.rtdbMod.get(
+        M.rtdbMod.query(
+          M.rtdbMod.ref(rtdb, 'leaderboard_live/' + board),
+          M.rtdbMod.orderByChild('best'),
+          M.rtdbMod.limitToLast(clampInt(max || 25, 1, 100)),
+        ),
+      );
       const out = [];
       snap.forEach(function (child) {
         const v = child.val() || {};
@@ -629,7 +1768,7 @@ window.CLOUD = (function () {
           name: v.name || 'Jugador',
           best: clampInt(v.best, 0, 10000000),
           updatedAt: v.updatedAt || 0,
-          me: child.key === state.uid
+          me: child.key === state.uid,
         });
       });
       return out.reverse();
@@ -643,111 +1782,1603 @@ window.CLOUD = (function () {
   /* Duelos en tiempo real                                               */
   /* ------------------------------------------------------------------ */
 
-  function randomCode() {
-    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    let out = '';
-    for (let i = 0; i < 6; i++) out += alphabet.charAt(Math.floor(Math.random() * alphabet.length));
-    return out;
+  const DUEL_START_DELAY = 3500; // margen para que ambos clientes reciban el inicio
+  // Una sala "esperando" sin invitado y sin actividad por más de esto se
+  // considera abandonada (el anfitrión cerró la app) y se libera el código.
+  const DUEL_ABANDONED_MS = 20 * 60 * 1000;
+
+  function duelMaps() {
+    try {
+      if (window.DAT && Array.isArray(DAT.MAPS) && DAT.MAPS.length)
+        return DAT.MAPS.map(function (m) {
+          return m.id;
+        });
+    } catch (e) {}
+    return null;
   }
 
-  async function createDuel() {
+  // Hora "real" (servidor) estimada en este dispositivo: úsala para calcular
+  // cuentas atrás y comparar contra startAt/updatedAt de una sala de duelo en
+  // vez de Date.now(), así no importa si el reloj del móvil está mal puesto.
+  function serverNow() {
+    return Date.now() + serverTimeOffset;
+  }
+
+  function duelDiffs() {
+    try {
+      if (window.DAT && Array.isArray(DAT.DIFFS) && DAT.DIFFS.length)
+        return DAT.DIFFS.map(function (d) {
+          return d.id;
+        });
+    } catch (e) {}
+    return null;
+  }
+
+  function duelConfig(raw) {
+    const opts = { maps: duelMaps(), diffs: duelDiffs() };
+    if (window.MP && typeof MP.normalizeConfig === 'function') return MP.normalizeConfig(raw, opts);
+    // Respaldo mínimo si mp.js no estuviera cargado (nunca debería ocurrir).
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const mode = src.mode === 'free' ? 'free' : 'goal';
+    const winBy = src.winBy === 'goal' || src.winBy === 'score' ? src.winBy : 'survival';
+    return {
+      mode: winBy === 'goal' ? 'goal' : mode,
+      winBy: winBy,
+      pipes: clampInt(src.pipes || 12, 0, 100),
+      time: clampInt(src.time || 0, 0, 3600),
+      map: String(src.map || 'day').slice(0, 32),
+      diff: String(src.diff || 'normal'),
+      tools: src.tools !== false,
+      enemies: src.enemies !== false,
+      powers: src.powers !== false,
+      seedMode: src.seedMode === 'manual' ? 'manual' : 'daily',
+      seed: clampInt(src.seed || Date.now() % 2147483646, 1, 2147483646),
+    };
+  }
+
+  function duelSide(uid, name) {
+    if (window.MP && typeof MP.emptySide === 'function') return MP.emptySide(uid, name);
+    return {
+      uid: uid,
+      name: name,
+      score: 0,
+      pipes: 0,
+      kills: 0,
+      dist: 0,
+      alt: 0,
+      alive: true,
+      finished: false,
+      disconnected: false,
+      deathAt: 0,
+      deathCause: '',
+      goalAt: 0,
+      finishedBy: '',
+      time: 0,
+    };
+  }
+
+  function cleanDuelCode(code) {
+    if (window.MP && typeof MP.cleanCode === 'function') return MP.cleanCode(code);
+    return String(code || '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 6);
+  }
+
+  async function createDuel(config) {
     await init();
     if (!state.ready || !rtdb) throw new Error('Firebase no está conectado');
-    const code = randomCode();
-    const now = Date.now();
-    const ref = M.rtdbMod.ref(rtdb, 'duels/' + code);
-    await M.rtdbMod.set(ref, {
-      code: code,
-      seed: now % 2147483647,
-      state: 'waiting',
-      createdAt: now,
-      updatedAt: now,
-      host: { uid: state.uid, name: localProfile().name || 'Jugador', score: 0 },
-      guest: null
-    });
-    return code;
+    if (!featureEnabled('duels')) throw new Error('Los duelos están desactivados temporalmente');
+    const cfg = duelConfig(config);
+    if (!ownsLocalMap(cfg.map)) throw new Error('Ese mapa no está desbloqueado en tu cuenta');
+    await syncEntitlements();
+    const name = localProfile().name || 'Jugador';
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const code = window.MP && MP.randomCode ? MP.randomCode() : 'ABC234';
+      const now = serverNow();
+      const ref = M.rtdbMod.ref(rtdb, 'duels/' + code);
+      const result = await M.rtdbMod.runTransaction(ref, function (cur) {
+        if (cur) return; // código ocupado: se aborta y se prueba otro
+        return {
+          code: code,
+          seed: cfg.seed,
+          state: 'waiting',
+          createdAt: now,
+          updatedAt: now,
+          startAt: 0,
+          winner: '',
+          config: cfg,
+          host: duelSide(state.uid, name),
+          guest: null,
+        };
+      });
+      if (result && result.committed && result.snapshot && result.snapshot.exists()) {
+        return result.snapshot.val();
+      }
+    }
+    throw new Error('No se pudo crear la sala; inténtalo otra vez');
+  }
+
+  async function getDuel(code) {
+    await init();
+    if (!state.ready || !rtdb) throw new Error('Firebase no está conectado');
+    const key = cleanDuelCode(code);
+    if (!key || key.length !== 6) throw new Error('Código inválido');
+    const snap = await M.rtdbMod.get(M.rtdbMod.ref(rtdb, 'duels/' + key));
+    return snap.exists() ? snap.val() : null;
   }
 
   async function joinDuel(code) {
     await init();
     if (!state.ready || !rtdb) throw new Error('Firebase no está conectado');
-    const key = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    const key = cleanDuelCode(code);
     if (key.length !== 6) throw new Error('Código inválido');
+    await syncEntitlements();
     const ref = M.rtdbMod.ref(rtdb, 'duels/' + key);
-    const result = await M.rtdbMod.runTransaction(ref, function (cur) {
-      if (!cur) return null;
-      if (cur.host && cur.host.uid === state.uid) return cur;
-      if (cur.guest && cur.guest.uid !== state.uid) return;
-      if (cur.state === 'finished') return;
-      cur.guest = { uid: state.uid, name: localProfile().name || 'Jugador', score: 0 };
-      cur.state = 'playing';
-      cur.updatedAt = Date.now();
-      return cur;
-    });
-    if (!result || !result.snapshot || !result.snapshot.exists()) throw new Error('Sala no encontrada o completa');
-    return result.snapshot.val();
+    const name = localProfile().name || 'Jugador';
+    const snap = await M.rtdbMod.get(ref);
+    if (!snap.exists()) throw new Error('Sala no encontrada, completa o ya terminada');
+    const cur = snap.val();
+    // El invitado juega en el mapa que eligió el anfitrión aunque no lo tenga
+    // desbloqueado: la sala manda y no se le corta la partida por coleccionismo.
+    if (cur.host && cur.host.uid === state.uid) return cur; // reconexión del anfitrión
+    if (cur.guest && cur.guest.uid === state.uid) return cur; // reconexión del invitado
+    // Sala abandonada: el anfitrión la creó y nunca volvió (cerró la app antes
+    // de que alguien se uniera). Sin esto, un código viejo compartido después
+    // dejaba al nuevo invitado esperando para siempre a un anfitrión fantasma.
+    if (cur.state === 'waiting' && !(cur.guest && cur.guest.uid)) {
+      const age = serverNow() - (Number(cur.updatedAt) || Number(cur.createdAt) || 0);
+      // Solo el anfitrión puede borrar su propia sala (reglas de RTDB), así
+      // que un invitado no puede limpiarla; se trata como si no existiera
+      // para no dejarlo esperando para siempre a un anfitrión fantasma.
+      if (age > DUEL_ABANDONED_MS) {
+        throw new Error('Sala no encontrada, completa o ya terminada');
+      }
+    }
+    // El interruptor de "duelos" solo bloquea unirse a una sala nueva; a quien
+    // ya estaba dentro (arriba) se le deja reconectar para no cortarle la carrera.
+    if (!featureEnabled('duels')) throw new Error('Los duelos están desactivados temporalmente');
+    if (cur.guest && cur.guest.uid) throw new Error('La sala ya está completa');
+    if (cur.state === 'finished') throw new Error('La carrera ya terminó');
+    const guest = duelSide(state.uid, name);
+    const now = serverNow();
+    await M.rtdbMod.update(ref, { guest: guest, updatedAt: now });
+    return Object.assign({}, cur, { guest: guest, updatedAt: now });
   }
 
-  async function updateDuelScore(code, score) {
+  async function startDuel(code) {
     if (!state.ready || !rtdb) return false;
-    const key = String(code || '').toUpperCase().slice(0, 6);
+    const key = cleanDuelCode(code);
+    if (key.length !== 6) return false;
     const ref = M.rtdbMod.ref(rtdb, 'duels/' + key);
     try {
       const snap = await M.rtdbMod.get(ref);
-      const duel = snap.val();
-      if (!duel) return false;
-      let side = null;
-      if (duel.host && duel.host.uid === state.uid) side = 'host';
-      else if (duel.guest && duel.guest.uid === state.uid) side = 'guest';
-      if (!side) return false;
-      const patch = { updatedAt: Date.now() };
-      patch[side + '/score'] = clampInt(score, 0, 10000000);
-      await M.rtdbMod.update(ref, patch);
+      if (!snap.exists()) return false;
+      const cur = snap.val();
+      if (!cur.host || cur.host.uid !== state.uid) return false; // solo el anfitrión
+      if (!cur.guest || !cur.guest.uid) return false; // falta rival
+      if (cur.state === 'playing' || cur.state === 'finished') return true;
+      const now = serverNow();
+      await M.rtdbMod.update(ref, {
+        state: 'playing',
+        startAt: now + DUEL_START_DELAY,
+        updatedAt: now,
+      });
       return true;
     } catch (err) {
-      warn('updateDuelScore:', err);
+      warn('startDuel:', err);
       return false;
     }
   }
 
-  function watchDuel(code, cb) {
-    if (typeof cb !== 'function') return function () { };
-    const key = String(code || '').toUpperCase().slice(0, 6);
-    init().then(function () {
-      if (!state.ready || !rtdb) { cb(null); return; }
-      stopWatchDuel();
-      duelUnsub = M.rtdbMod.onValue(M.rtdbMod.ref(rtdb, 'duels/' + key), function (snap) {
-        cb(snap.exists() ? snap.val() : null);
-      }, function (err) {
-        warn('watchDuel:', err);
-        cb(null);
+  function duelWinner(room) {
+    if (!room || !room.host || !room.guest) return '';
+    const cfg = room.config || {};
+    // La resolución moderna entiende supervivencia y estados intermedios.
+    // Si aún no hay decisión devolvemos '' y NO caemos al juez antiguo, que
+    // declararía ganador al primero que "terminó" (aunque fuera por morir).
+    if (window.MP && typeof MP.resolve === 'function') {
+      const r = MP.resolve(room.host, room.guest, cfg);
+      return r.decided ? r.winner : '';
+    }
+    if (window.MP && typeof MP.judgeSides === 'function')
+      return MP.judgeSides(room.host, room.guest);
+    return '';
+  }
+
+  // ¿Los dos lados han terminado? (muerte o meta/tiempo)
+  function duelEnded(side) {
+    return !!side && (side.alive === false || side.finished === true);
+  }
+
+  // Fusiona el progreso recibido sin permitir retrocesos ni resurrecciones.
+  function mergeDuelSide(prev, p) {
+    const out = Object.assign({}, prev);
+    const n = (v) => {
+      const x = Number(v);
+      return isFinite(x) ? x : 0;
+    };
+    out.uid = prev.uid;
+    out.name = prev.name;
+    out.score = Math.max(clampInt(prev.score, 0, 10000000), clampInt(p.score, 0, 10000000));
+    out.pipes = Math.max(clampInt(prev.pipes, 0, 10000), clampInt(p.pipes, 0, 10000));
+    out.kills = Math.max(clampInt(prev.kills, 0, 10000), clampInt(p.kills, 0, 10000));
+    out.dist = Math.max(clampInt(prev.dist, 0, 10000000), clampInt(p.dist, 0, 10000000));
+    out.time = Math.max(Math.max(0, n(prev.time)), Math.max(0, n(p.time)));
+    const clampF = (v, min, max) => Math.max(min, Math.min(max, n(v)));
+    out.alt = clampF(p.alt !== undefined ? p.alt : prev.alt, 0, 1);
+    if (prev.alive === false) {
+      // Una vez caído no se revive: se conserva la marca de muerte.
+      out.alive = false;
+      out.finished = true;
+      out.deathAt = Math.max(0, n(prev.deathAt));
+      out.deathCause = prev.deathCause || 'choque';
+      out.finishedBy = prev.finishedBy || 'death';
+      out.goalAt = Math.max(0, n(prev.goalAt));
+      out.disconnected = prev.disconnected === true;
+      return out;
+    }
+    if (p.disconnected) out.disconnected = true;
+    if (p.alive === false) {
+      out.alive = false;
+      out.finished = true;
+      out.deathAt = Math.max(n(p.deathAt), n(prev.deathAt), n(p.time));
+      out.deathCause = String(p.deathCause || prev.deathCause || 'choque').slice(0, 16);
+      out.finishedBy = 'death';
+    } else if (p.finished || prev.finished) {
+      out.alive = true;
+      out.finished = true;
+      out.finishedBy = String(p.finishedBy || prev.finishedBy || 'finish').slice(0, 16);
+      if (p.finishedBy === 'goal') {
+        out.goalAt = Math.max(n(p.goalAt), n(prev.goalAt), n(p.time));
+      } else {
+        out.goalAt = Math.max(n(p.goalAt), n(prev.goalAt));
+      }
+    } else {
+      out.alive = prev.alive !== false;
+      out.finished = false;
+    }
+    if (out.goalAt === undefined) out.goalAt = 0;
+    return out;
+  }
+
+  async function updateDuelProgress(code, progress) {
+    if (!state.ready || !rtdb) return false;
+    const key = cleanDuelCode(code);
+    if (key.length !== 6) return false;
+    const ref = M.rtdbMod.ref(rtdb, 'duels/' + key);
+    const p = window.MP && MP.sanitizeProgress ? MP.sanitizeProgress(progress) : progress;
+    try {
+      // Transacción: dos clientes pueden reportar a la vez (o reconectar) sin
+      // duplicar el resultado ni pisar el ganador ya decidido.
+      const res = await M.rtdbMod.runTransaction(ref, function (cur) {
+        if (!cur) return;
+        const side =
+          cur.host && cur.host.uid === state.uid
+            ? 'host'
+            : cur.guest && cur.guest.uid === state.uid
+              ? 'guest'
+              : '';
+        if (!side) return;
+        const prev = cur[side] || {};
+        if (prev.finished && !p.finished) return; // no retroceder un resultado ya enviado
+        const next = Object.assign({}, cur);
+        next[side] = mergeDuelSide(prev, p);
+        next.updatedAt = Date.now();
+        if (next.state !== 'finished') {
+          if (duelEnded(next.host) && duelEnded(next.guest)) {
+            const winner = duelWinner(next);
+            next.state = 'finished';
+            next.winner = winner || 'draw';
+            next.finishedAt = next.updatedAt;
+          }
+        }
+        return next;
       });
+      return !!(res && res.committed);
+    } catch (err) {
+      warn('updateDuelProgress:', err);
+      return false;
+    }
+  }
+
+  // Compatibilidad con la API antigua: solo cambia la puntuación.
+  async function updateDuelScore(code, score) {
+    const key = cleanDuelCode(code);
+    const snap = await getDuel(key);
+    if (!snap) return false;
+    const side =
+      snap.host && snap.host.uid === state.uid
+        ? snap.host
+        : snap.guest && snap.guest.uid === state.uid
+          ? snap.guest
+          : null;
+    if (!side) return false;
+    return updateDuelProgress(key, {
+      score: clampInt(score, 0, 10000000),
+      pipes: side.pipes || 0,
+      dist: side.dist || 0,
+      alt: side.alt || 0,
+      alive: side.alive !== false,
+      finished: !!side.finished,
+      time: side.time || 0,
+    });
+  }
+
+  // Finaliza la partida propia y deja que la sala decida el ganador cuando
+  // ambos hayan terminado.
+  function finishDuel(code, result) {
+    return updateDuelProgress(code, result);
+  }
+
+  function watchDuel(code, cb) {
+    if (typeof cb !== 'function') return function () {};
+    const key = String(code || '')
+      .toUpperCase()
+      .slice(0, 6);
+    init().then(function () {
+      if (!state.ready || !rtdb) {
+        cb(null);
+        return;
+      }
+      stopWatchDuel();
+      duelUnsub = M.rtdbMod.onValue(
+        M.rtdbMod.ref(rtdb, 'duels/' + key),
+        function (snap) {
+          cb(snap.exists() ? snap.val() : null);
+        },
+        function (err) {
+          warn('watchDuel:', err);
+          cb(null);
+        },
+      );
     });
     return stopWatchDuel;
   }
 
   function stopWatchDuel() {
-    if (duelUnsub) { try { duelUnsub(); } catch (e) { } duelUnsub = null; }
+    if (duelUnsub) {
+      try {
+        duelUnsub();
+      } catch (e) {}
+      duelUnsub = null;
+    }
+  }
+
+  // Si el dispositivo pierde la conexión a mitad de carrera, RTDB marca la
+  // caída para que el rival no se quede esperando y no se pueda "escapar" ganando.
+  async function armDuelDisconnect(code) {
+    if (!state.ready || !rtdb) return false;
+    const key = cleanDuelCode(code);
+    if (key.length !== 6) return false;
+    try {
+      const snap = await M.rtdbMod.get(M.rtdbMod.ref(rtdb, 'duels/' + key));
+      if (!snap.exists()) return false;
+      const cur = snap.val();
+      const side =
+        cur.host && cur.host.uid === state.uid
+          ? 'host'
+          : cur.guest && cur.guest.uid === state.uid
+            ? 'guest'
+            : '';
+      if (!side || cur.state !== 'playing') return false;
+      disarmDuelDisconnect();
+      const sideRef = M.rtdbMod.ref(rtdb, 'duels/' + key + '/' + side);
+      duelDisc = M.rtdbMod.onDisconnect(sideRef);
+      await duelDisc.update({
+        disconnected: true,
+        alive: false,
+        finished: true,
+        deathCause: 'desconexión',
+        finishedBy: 'disconnect',
+      });
+      return true;
+    } catch (err) {
+      warn('armDuelDisconnect:', err);
+      return false;
+    }
+  }
+
+  function disarmDuelDisconnect() {
+    if (duelDisc) {
+      try {
+        duelDisc.cancel();
+      } catch (e) {}
+      duelDisc = null;
+    }
   }
 
   async function leaveDuel(code) {
     if (!state.ready || !rtdb) return false;
-    const key = String(code || '').toUpperCase().slice(0, 6);
+    const key = cleanDuelCode(code);
+    if (key.length !== 6) return false;
     const ref = M.rtdbMod.ref(rtdb, 'duels/' + key);
     try {
       const snap = await M.rtdbMod.get(ref);
-      const duel = snap.val();
-      if (!duel) return false;
-      if (duel.host && duel.host.uid === state.uid) {
-        await M.rtdbMod.remove(ref);
-      } else if (duel.guest && duel.guest.uid === state.uid) {
-        await M.rtdbMod.update(ref, { guest: null, state: 'waiting', updatedAt: Date.now() });
+      if (!snap.exists()) return true; // la sala ya no está: nada que liberar
+      const cur = snap.val();
+      const now = Date.now();
+      const side =
+        cur.host && cur.host.uid === state.uid
+          ? 'host'
+          : cur.guest && cur.guest.uid === state.uid
+            ? 'guest'
+            : '';
+      if (!side) return false;
+      const otherKey = side === 'host' ? 'guest' : 'host';
+
+      if (cur.state === 'playing') {
+        // Abandonar la carrera cuenta como caída: nunca se gana por
+        // desconectar. El rival que siga vivo gana por supervivencia.
+        const me = Object.assign({}, cur[side] || {});
+        me.alive = false;
+        me.finished = true;
+        me.disconnected = true;
+        me.finishedBy = 'disconnect';
+        me.deathCause = 'desconexión';
+        me.deathAt = Math.max(Number(me.time) || 0, Number(me.deathAt) || 0);
+        const next = Object.assign({}, cur);
+        next[side] = me;
+        let winner = duelWinner(next);
+        if (!winner) winner = next[otherKey] && next[otherKey].uid ? otherKey : 'draw';
+        const patch = {
+          state: 'finished',
+          winner: winner || 'draw',
+          finishedAt: now,
+          updatedAt: now,
+        };
+        patch[side + '/alive'] = false;
+        patch[side + '/finished'] = true;
+        patch[side + '/disconnected'] = true;
+        patch[side + '/finishedBy'] = 'disconnect';
+        patch[side + '/deathCause'] = 'desconexión';
+        patch[side + '/deathAt'] = me.deathAt;
+        await M.rtdbMod.update(ref, patch);
+        return true;
+      }
+
+      if (side === 'host') {
+        await M.rtdbMod.remove(ref); // sala en espera: se cierra
+      } else {
+        await M.rtdbMod.update(ref, { guest: null, updatedAt: now }); // queda libre
       }
       return true;
     } catch (err) {
       warn('leaveDuel:', err);
       return false;
     }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Notificaciones y récords globales de eliminaciones                  */
+  /* ------------------------------------------------------------------ */
+
+  async function sendNotification(uid, data) {
+    if (!state.ready || !rtdb || !uid) return false;
+    try {
+      const now = Date.now();
+      const ref = M.rtdbMod.ref(rtdb, 'notifications/' + uid);
+      const id = M.rtdbMod.push(ref).key;
+      await M.rtdbMod.set(M.rtdbMod.ref(rtdb, 'notifications/' + uid + '/' + id), {
+        type: String(data.type || 'info').slice(0, 16),
+        title: String(data.title || 'Pío Vuelo').slice(0, 64),
+        body: String(data.body || '').slice(0, 160),
+        from: String(data.from || state.uid).slice(0, 64),
+        fromName: String(data.fromName || '').slice(0, 16),
+        record: clampInt(data.record, 0, 10000),
+        at: now,
+        read: false,
+      });
+      return true;
+    } catch (err) {
+      warn('sendNotification:', err);
+      return false;
+    }
+  }
+
+  // Récord mundial de eliminaciones con validación monotónica en RTDB.
+  async function submitKillRecord(kills) {
+    await init();
+    if (!state.ready || !rtdb || !state.uid) return { ok: false, reason: 'offline' };
+    const k = clampInt(kills, 0, 10000);
+    if (k <= 0) return { ok: false, reason: 'empty' };
+    const uid = state.uid;
+    const name = localProfile().name || 'Jugador';
+    const now = Date.now();
+    try {
+      let previous = null;
+      const res = await M.rtdbMod.runTransaction(
+        M.rtdbMod.ref(rtdb, 'records/kills'),
+        function (cur) {
+          const curK = cur ? clampInt(cur.kills, 0, 10000) : 0;
+          if (k <= curK) return; // no es récord global: se aborta
+          if (cur && cur.uid && cur.uid !== uid) {
+            previous = {
+              uid: cur.uid,
+              name: cur.name || 'Jugador',
+              kills: curK,
+            };
+          }
+          return { kills: k, uid: uid, name: name, at: now };
+        },
+      );
+      const isGlobal = !!(res && res.committed);
+      if (isGlobal) {
+        // Tabla personal + historial + aviso al jugador superado.
+        await M.rtdbMod.runTransaction(M.rtdbMod.ref(rtdb, 'recordBoard/' + uid), function (cur) {
+          const curK = cur ? clampInt(cur.kills, 0, 10000) : 0;
+          if (k <= curK) return;
+          return { name: name, kills: k, at: now };
+        });
+        const histRef = M.rtdbMod.ref(rtdb, 'recordHistory');
+        const hid = M.rtdbMod.push(histRef).key;
+        await M.rtdbMod.set(M.rtdbMod.ref(rtdb, 'recordHistory/' + hid), {
+          uid: uid,
+          name: name,
+          kills: k,
+          at: now,
+        });
+        if (previous) {
+          await sendNotification(previous.uid, {
+            type: 'record',
+            title: '¡Te han superado el récord!',
+            body:
+              name + ' ha logrado ' + k + ' eliminaciones (tu récord era ' + previous.kills + ').',
+            from: uid,
+            fromName: name,
+            record: k,
+          });
+        }
+      }
+      return { ok: true, global: isGlobal, kills: k, previous: previous };
+    } catch (err) {
+      warn('submitKillRecord:', err);
+      return { ok: false, reason: 'error' };
+    }
+  }
+
+  async function getKillRecord() {
+    await init();
+    if (!state.ready || !rtdb) return null;
+    try {
+      const snap = await M.rtdbMod.get(M.rtdbMod.ref(rtdb, 'records/kills'));
+      return snap.exists() ? snap.val() : null;
+    } catch (err) {
+      warn('getKillRecord:', err);
+      return null;
+    }
+  }
+
+  // Clasificación global de eliminaciones (mejores marcas por jugador).
+  async function getKillBoard(limit) {
+    await init();
+    if (!state.ready || !rtdb) return [];
+    try {
+      const snap = await M.rtdbMod.get(M.rtdbMod.ref(rtdb, 'recordBoard'));
+      if (!snap.exists()) return [];
+      const val = snap.val() || {};
+      const max = clampInt(limit, 1, 50);
+      return Object.keys(val)
+        .map(function (uid) {
+          const b = val[uid] || {};
+          return {
+            uid: uid,
+            name: String(b.name || 'Jugador').slice(0, 16),
+            kills: clampInt(b.kills, 0, 10000),
+            at: Math.max(0, Number(b.at) || 0),
+          };
+        })
+        .filter(function (p) {
+          return p.kills > 0;
+        })
+        .sort(function (a, b) {
+          return b.kills - a.kills || a.name.localeCompare(b.name);
+        })
+        .slice(0, max);
+    } catch (err) {
+      warn('getKillBoard:', err);
+      return [];
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Config remota, eventos y sanciones (panel admin)                    */
+  /* ------------------------------------------------------------------ */
+
+  let appConfigCache = null;
+  let appConfigAt = 0;
+
+  function normalizeAppConfig(raw) {
+    const c = raw && typeof raw === 'object' ? raw : {};
+    const f = c.features && typeof c.features === 'object' ? c.features : {};
+    return {
+      coinMul: Math.max(0.1, Math.min(10, Number(c.coinMul) || 1)),
+      xpMul: Math.max(0.1, Math.min(10, Number(c.xpMul) || 1)),
+      rewardMul: Math.max(0.1, Math.min(10, Number(c.rewardMul) || 1)),
+      shopBase: Math.max(1, Math.min(100000, Number(c.shopBase) || 100)),
+      // Probabilidad (en %) de que la Caja Sorpresa dé una variante dorada
+      // en vez de un objeto normal; por defecto el 5% histórico del juego.
+      // Number.isFinite evita que un 0 válido (desactivar lo dorado del
+      // todo) se confunda con "no vino nada" y se sustituya por el 5.
+      goldenChance: Math.max(
+        0,
+        Math.min(100, Number.isFinite(Number(c.goldenChance)) ? Number(c.goldenChance) : 5),
+      ),
+      events: c.events !== false,
+      maintenance: c.maintenance === true,
+      // Mantenimiento por sistema (v3.16.0): permite apagar solo la tienda
+      // o solo los mapas sin bloquear el juego entero, más un mensaje
+      // personalizado que sustituye al aviso genérico en los tres casos.
+      maintenanceShop: c.maintenanceShop === true,
+      maintenanceMaps: c.maintenanceMaps === true,
+      maintenanceMsg: String(c.maintenanceMsg || '').slice(0, 140),
+      notice: String(c.notice || '').slice(0, 160),
+      version: String(c.version || '').slice(0, 16),
+      minVersion: String(c.minVersion || '').slice(0, 16),
+      features: {
+        leaderboard: f.leaderboard !== false,
+        presence: f.presence !== false,
+        cloudSave: f.cloudSave !== false,
+        catalog: f.catalog !== false,
+        duels: f.duels !== false,
+      },
+      updatedAt: Math.max(0, Number(c.updatedAt) || 0),
+    };
+  }
+
+  async function fetchAppConfig(force) {
+    const now = Date.now();
+    if (!force && appConfigCache && now - appConfigAt < 60000) return appConfigCache;
+    if (!configured()) return appConfigCache || normalizeAppConfig({});
+    try {
+      await init();
+      if (!state.ready || !db) return appConfigCache || normalizeAppConfig({});
+      const snap = await M.fsMod.getDoc(M.fsMod.doc(db, 'config', 'app'));
+      appConfigCache = normalizeAppConfig(snap.exists() ? snap.data() : {});
+      appConfigAt = now;
+      emit('config', appConfigCache);
+      return appConfigCache;
+    } catch (err) {
+      warn('fetchAppConfig:', err);
+      return appConfigCache || normalizeAppConfig({});
+    }
+  }
+
+  function getAppConfig() {
+    return appConfigCache || normalizeAppConfig({});
+  }
+
+  let appConfigUnsub = null;
+  // Tiempo real: precios base, multiplicadores, avisos, mantenimiento e
+  // interruptores de función se aplican en cuanto el panel los guarda, sin
+  // esperar el refresco de 45s ni recargar la página.
+  function watchAppConfig(cb) {
+    if (typeof cb !== 'function') return function () {};
+    if (!configured()) {
+      cb(normalizeAppConfig({}));
+      return function () {};
+    }
+    let stopped = false;
+    init()
+      .then(function () {
+        if (stopped) return;
+        if (!state.ready || !db) {
+          cb(appConfigCache || normalizeAppConfig({}));
+          return;
+        }
+        if (appConfigUnsub) {
+          try {
+            appConfigUnsub();
+          } catch (e) {}
+        }
+        appConfigUnsub = M.fsMod.onSnapshot(
+          M.fsMod.doc(db, 'config', 'app'),
+          function (snap) {
+            appConfigCache = normalizeAppConfig(snap.exists() ? snap.data() : {});
+            appConfigAt = Date.now();
+            emit('config', appConfigCache);
+            cb(appConfigCache);
+          },
+          function (err) {
+            warn('watchAppConfig:', err);
+          },
+        );
+      })
+      .catch(function (err) {
+        warn('watchAppConfig init:', err);
+        cb(appConfigCache || normalizeAppConfig({}));
+      });
+    return function () {
+      stopped = true;
+      if (appConfigUnsub) {
+        try {
+          appConfigUnsub();
+        } catch (e) {}
+        appConfigUnsub = null;
+      }
+    };
+  }
+
+  /* Interruptores remotos del panel de administración (config.app.features).
+     Antes se guardaban y normalizaban pero ninguna parte del juego los
+     consultaba: activarlos o desactivarlos en el panel no tenía efecto
+     real. "Activado" por defecto si aún no se cargó la configuración. */
+  function featureEnabled(name) {
+    const c = appConfigCache;
+    if (!c || !c.features) return true;
+    return c.features[name] !== false;
+  }
+
+  // Repetición automática de eventos: en vez de que el admin tenga que
+  // reactivar un evento a mano cada semana, el evento guarda una regla y el
+  // cliente calcula si "ahora" cae dentro de una de sus repeticiones.
+  // Devuelve null si el evento no tiene (o no entiende) una regla de
+  // repetición, para que fetchActiveEvents siga usando start/end como antes.
+  function isRecurrenceActiveNow(rec, now) {
+    if (!rec || !rec.type || rec.type === 'none') return null;
+    if (rec.type === 'weekly') {
+      const days = Array.isArray(rec.days) ? rec.days : [];
+      if (!days.length) return false;
+      const startHour = Math.max(0, Math.min(23, Math.floor(Number(rec.startHour)) || 0));
+      const durationHours = Math.max(1, Math.min(24 * 14, Number(rec.durationHours) || 24));
+      // Revisa hoy y los días anteriores que podrían seguir activos si la
+      // duración cruza la medianoche (p. ej. "todo el fin de semana").
+      const lookback = Math.ceil(durationHours / 24) + 1;
+      for (let back = 0; back <= lookback; back++) {
+        const dayCheck = new Date(now - back * 86400000);
+        if (days.indexOf(dayCheck.getDay()) === -1) continue;
+        const occStart = new Date(
+          dayCheck.getFullYear(),
+          dayCheck.getMonth(),
+          dayCheck.getDate(),
+          startHour,
+          0,
+          0,
+          0,
+        ).getTime();
+        const occEnd = occStart + durationHours * 3600000;
+        if (now >= occStart && now < occEnd) return true;
+      }
+      return false;
+    }
+    if (rec.type === 'interval') {
+      const anchor = Math.max(0, Number(rec.anchorDate) || 0);
+      const everyDays = Math.max(1, Math.min(365, Number(rec.everyDays) || 7));
+      const durationHours = Math.max(1, Math.min(24 * 30, Number(rec.durationHours) || 24));
+      if (!anchor || now < anchor) return false;
+      const cycleMs = everyDays * 86400000;
+      const sinceCycleStart = (now - anchor) % cycleMs;
+      return sinceCycleStart < durationHours * 3600000;
+    }
+    return null;
+  }
+  function sanitizeRecurrence(rec) {
+    if (!rec || typeof rec !== 'object' || !rec.type || rec.type === 'none') return null;
+    if (rec.type === 'weekly') {
+      const days = Array.isArray(rec.days)
+        ? rec.days.map((d) => clampInt(d, 0, 6)).filter((d, i, a) => a.indexOf(d) === i)
+        : [];
+      if (!days.length) return null;
+      return {
+        type: 'weekly',
+        days: days.slice(0, 7),
+        startHour: clampInt(rec.startHour, 0, 23),
+        durationHours: Math.max(1, Math.min(24 * 14, Number(rec.durationHours) || 24)),
+      };
+    }
+    if (rec.type === 'interval') {
+      const anchor = Math.max(0, Number(rec.anchorDate) || 0);
+      if (!anchor) return null;
+      return {
+        type: 'interval',
+        anchorDate: anchor,
+        everyDays: Math.max(1, Math.min(365, Number(rec.everyDays) || 7)),
+        durationHours: Math.max(1, Math.min(24 * 30, Number(rec.durationHours) || 24)),
+      };
+    }
+    return null;
+  }
+  // Meta comunitaria: todos los jugadores suman al mismo contador mientras el
+  // evento está activo (ver contributeEventProgress), y se reparten
+  // recompensas por tramos cuando se alcanza cada meta.
+  function sanitizeCommunityGoal(cg) {
+    if (!cg || typeof cg !== 'object') return null;
+    const metric = ['runs', 'pipes', 'coins'].indexOf(cg.metric) !== -1 ? cg.metric : null;
+    if (!metric) return null;
+    const tiers = (Array.isArray(cg.tiers) ? cg.tiers : [])
+      .filter((t) => t && typeof t.at === 'number' && t.at > 0)
+      .slice(0, 10)
+      .map((t) => ({
+        at: clampInt(t.at, 1, 999999999),
+        reward: sanitizeSeasonReward(t.reward),
+      }))
+      .filter((t) => t.reward)
+      .sort((a, b) => a.at - b.at);
+    if (!tiers.length) return null;
+    return { metric, tiers };
+  }
+
+  // Convierte un doc crudo de adminEvents en el objeto que consume el juego.
+  // Compartido por fetchActiveEvents (lectura única) y watchActiveEvents
+  // (tiempo real), para que ambos se comporten exactamente igual.
+  function parseEventDoc(d) {
+    const e = d.data() || {};
+    // Recompensas de catálogo elegidas con el selector múltiple del panel
+    // (skins/sombreros/estelas/herramientas concretos, no solo monedas/XP).
+    const rewardsRaw = Array.isArray(e.rewards) ? e.rewards : [];
+    const rewards = rewardsRaw
+      .filter(function (r) {
+        return r && ['skin', 'hat', 'fx', 'tool'].indexOf(r.type) !== -1 && r.id;
+      })
+      .slice(0, 12)
+      .map(function (r) {
+        return {
+          type: String(r.type),
+          id: String(r.id).slice(0, 64),
+          qty: clampInt(r.qty, 1, 20) || 1,
+        };
+      });
+    const recurrence = sanitizeRecurrence(e.recurrence);
+    const exclusiveMapId = e.exclusiveMapId ? String(e.exclusiveMapId).slice(0, 64) : null;
+    const communityGoal = sanitizeCommunityGoal(e.communityGoal);
+    return {
+      id: d.id,
+      name: String(e.name || 'Evento').slice(0, 48),
+      icon: String(e.icon || '🎉').slice(0, 4),
+      desc: String(e.desc || '').slice(0, 160),
+      kind: String(e.kind || 'reto').slice(0, 16),
+      coins: clampInt(e.coins, 0, 999999),
+      xp: clampInt(e.xp, 0, 999999),
+      mult: Math.max(1, Math.min(5, Number(e.mult) || 1)),
+      rewards: rewards,
+      active: e.active !== false,
+      start: Math.max(0, Number(e.start) || 0),
+      end: Math.max(0, Number(e.end) || 0),
+      // Repetición automática (semanal/intervalo): si el evento la
+      // define, manda sobre start/end para decidir si está activo
+      // ahora mismo, pero start/end se conservan para mostrarlos.
+      recurrence: recurrence,
+      // Reto especial: mapa exclusivo jugable gratis mientras dura el
+      // evento, y/o meta comunitaria con recompensas por tramos.
+      exclusiveMapId: exclusiveMapId,
+      communityGoal: communityGoal,
+    };
+  }
+  function activeEventsFromDocs(docs, max) {
+    const now = Date.now();
+    const lim = clampInt(max, 1, 20);
+    return docs
+      .map(parseEventDoc)
+      .filter(function (e) {
+        if (!e.active) return false;
+        const recActive = isRecurrenceActiveNow(e.recurrence, now);
+        if (recActive !== null) return recActive;
+        return (!e.start || e.start <= now) && (!e.end || e.end >= now);
+      })
+      .sort(function (a, b) {
+        return (a.start || 0) - (b.start || 0);
+      })
+      .slice(0, lim);
+  }
+  async function fetchActiveEvents(max) {
+    if (!configured()) return [];
+    try {
+      await init();
+      if (!state.ready || !db) return [];
+      const snap = await M.fsMod.getDocs(M.fsMod.collection(db, 'adminEvents'));
+      return activeEventsFromDocs(snap.docs, max);
+    } catch (err) {
+      warn('fetchActiveEvents:', err);
+      return [];
+    }
+  }
+
+  let eventsUnsub = null;
+  // Tiempo real: cualquier evento que el panel cree, edite, active/desactive
+  // o borre se refleja en el juego en cuanto Firestore lo propaga (sin
+  // esperar al refresco periódico ni recargar la página).
+  function watchActiveEvents(cb, max) {
+    if (typeof cb !== 'function') return function () {};
+    if (!configured()) {
+      cb([]);
+      return function () {};
+    }
+    let stopped = false;
+    init()
+      .then(function () {
+        if (stopped) return;
+        if (!state.ready || !db) {
+          cb([]);
+          return;
+        }
+        if (eventsUnsub) {
+          try {
+            eventsUnsub();
+          } catch (e) {}
+        }
+        eventsUnsub = M.fsMod.onSnapshot(
+          M.fsMod.collection(db, 'adminEvents'),
+          function (snap) {
+            cb(activeEventsFromDocs(snap.docs, max));
+          },
+          function (err) {
+            warn('watchActiveEvents:', err);
+          },
+        );
+      })
+      .catch(function (err) {
+        warn('watchActiveEvents init:', err);
+        cb([]);
+      });
+    return function () {
+      stopped = true;
+      if (eventsUnsub) {
+        try {
+          eventsUnsub();
+        } catch (e) {}
+        eventsUnsub = null;
+      }
+    };
+  }
+
+  /* Meta comunitaria de un evento: todos los jugadores suman al mismo
+     contador (adminEvents/{id}/community/counter), que se crea cuando el
+     admin publica el evento y solo se puede incrementar (nunca bajar ni
+     sobrescribir), según firestore.rules. Si el documento aún no existe
+     (evento viejo sin meta comunitaria, o el admin no la configuró) se
+     trata como progreso 0 sin error. */
+  async function fetchEventCommunityProgress(eventId) {
+    if (!configured() || !eventId) return 0;
+    try {
+      await init();
+      if (!state.ready || !db) return 0;
+      const snap = await M.fsMod.getDoc(
+        M.fsMod.doc(db, 'adminEvents', String(eventId), 'community', 'counter'),
+      );
+      if (!snap.exists()) return 0;
+      return Math.max(0, Number(snap.data().progress) || 0);
+    } catch (err) {
+      warn('fetchEventCommunityProgress:', err);
+      return 0;
+    }
+  }
+  // Suma la contribución de esta partida a la meta comunitaria del evento.
+  // Usa el campo atómico increment() de Firestore: no hace falta leer antes
+  // de escribir, así que varios jugadores pueden contribuir a la vez sin
+  // pisarse. "Mejor esfuerzo": si falla (sin conexión, reglas, etc.) no
+  // rompe el fin de partida, solo se pierde esa contribución puntual.
+  async function contributeEventProgress(eventId, amount) {
+    if (!configured() || !eventId) return;
+    const n = Math.max(0, Math.min(999999, Math.floor(Number(amount) || 0)));
+    if (!n) return;
+    try {
+      await init();
+      if (!state.ready || !db) return;
+      await M.fsMod.setDoc(
+        M.fsMod.doc(db, 'adminEvents', String(eventId), 'community', 'counter'),
+        {
+          progress: M.fsMod.increment(n),
+          updatedAt: M.fsMod.serverTimestamp(),
+        },
+        { merge: true },
+      );
+    } catch (err) {
+      warn('contributeEventProgress:', err);
+    }
+  }
+
+  // Analíticas de compras para el panel de admin: cada compra confirmada
+  // suma +1 al contador del objeto y su precio al ingreso virtual
+  // acumulado. "Mejor esfuerzo": si falla (sin conexión, reglas) la compra
+  // en sí ya se aplicó en el progreso local, solo se pierde ese dato de
+  // analítica puntual.
+  const PURCHASE_CATALOG_TYPE = {
+    skin: 'skins',
+    hat: 'hats',
+    fx: 'effects',
+    map: 'maps',
+    tool: 'tools',
+    decor: 'decor',
+    egg: 'eggs',
+  };
+  async function recordPurchase(type, id, price) {
+    const col = PURCHASE_CATALOG_TYPE[type];
+    if (!configured() || !col || !id) return;
+    const amount = Math.max(0, Math.min(100000, Math.floor(Number(price) || 0)));
+    try {
+      await init();
+      if (!state.ready || !db) return;
+      // updateDoc (no setDoc/merge) a propósito: si el objeto nunca pasó por
+      // el panel de admin, su doc en catalog/ todavía no existe, y por
+      // reglas de seguridad los jugadores solo pueden INCREMENTAR un doc que
+      // ya existe, nunca crear uno (así nadie puede colar un objeto falso en
+      // la tienda escribiendo directo a Firestore). Esa compra puntual
+      // simplemente no suma a las analíticas hasta que un admin abra y
+      // guarde ese objeto una vez en el catálogo.
+      await M.fsMod.updateDoc(M.fsMod.doc(db, 'catalog', col, 'items', String(id)), {
+        purchases: M.fsMod.increment(1),
+        revenue: M.fsMod.increment(amount),
+      });
+    } catch (err) {
+      warn('recordPurchase:', err);
+    }
+  }
+
+  // Limpia una recompensa de nivel de pase tal como la arma el panel:
+  // {xp, reward:{coins,parts,shields,items:[{type,id,qty}]}}. Nunca se confía
+  // en el cliente para inventar objetos: solo pasan los tipos conocidos.
+  function sanitizeSeasonReward(r) {
+    if (!r || typeof r !== 'object') return null;
+    const out = {};
+    if (r.coins) out.coins = clampInt(r.coins, 0, 999999);
+    if (r.parts) out.parts = clampInt(r.parts, 0, 50);
+    if (r.shields) out.shields = clampInt(r.shields, 0, 50);
+    const items = Array.isArray(r.items) ? r.items : [];
+    const cleanItems = items
+      .filter(function (it) {
+        return it && ['skin', 'hat', 'fx', 'tool'].indexOf(it.type) !== -1 && it.id;
+      })
+      .slice(0, 12)
+      .map(function (it) {
+        return {
+          type: String(it.type),
+          id: String(it.id).slice(0, 64),
+          qty: clampInt(it.qty, 1, 20) || 1,
+        };
+      });
+    if (cleanItems.length) out.items = cleanItems;
+    return Object.keys(out).length ? out : null;
+  }
+  function sanitizeSeasonTiers(arr) {
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter(function (t) {
+        return t && typeof t.xp === 'number' && t.xp >= 0;
+      })
+      .slice(0, 40)
+      .map(function (t) {
+        return {
+          xp: clampInt(t.xp, 0, 9999999),
+          reward: sanitizeSeasonReward(t.reward),
+        };
+      })
+      .filter(function (t) {
+        return t.reward;
+      });
+  }
+
+  // Pase y temporada armados desde el panel (editor de niveles con selección
+  // múltiple). Si no hay nada configurado, el juego sigue usando sus niveles
+  // generados automáticamente (ver DAT.passTiers / DAT.SEASON_TIERS).
+  // Convierte el doc seasons/{key} en el objeto que consume el juego.
+  // Compartido por fetchActiveSeason (lectura única) y watchActiveSeason
+  // (tiempo real).
+  function parseSeasonDoc(key, s) {
+    s = s || {};
+    return {
+      key: key,
+      name: String(s.name || '').slice(0, 48),
+      passName: String(s.passName || '').slice(0, 48),
+      icon: String(s.icon || '').slice(0, 8),
+      accent: String(s.accent || '').slice(0, 16),
+      premiumPrice: s.premiumPrice ? clampInt(s.premiumPrice, 0, 999999) : 0,
+      months: String(s.months || '').slice(0, 32),
+      year: clampInt(s.year, 2020, 2100) || new Date().getFullYear(),
+      tiers: sanitizeSeasonTiers(s.tiers),
+      premiumTiers: sanitizeSeasonTiers(s.premiumTiers),
+      seasonTiers: sanitizeSeasonTiers(s.seasonTiers),
+    };
+  }
+  async function fetchActiveSeason() {
+    if (!configured()) return null;
+    try {
+      await init();
+      if (!state.ready || !db) return null;
+      const curSnap = await M.fsMod.getDoc(M.fsMod.doc(db, 'seasons', 'current'));
+      const key = curSnap.exists() ? String(curSnap.data().key || '').slice(0, 40) : '';
+      if (!key) return null;
+      const snap = await M.fsMod.getDoc(M.fsMod.doc(db, 'seasons', key));
+      if (!snap.exists()) return null;
+      return parseSeasonDoc(key, snap.data());
+    } catch (err) {
+      warn('fetchActiveSeason:', err);
+      return null;
+    }
+  }
+
+  let seasonCurUnsub = null;
+  let seasonDocUnsub = null;
+  // Tiempo real: el editor de Pase/Temporada del panel (niveles, precio del
+  // Pase Prémium, recompensas) se aplica en cuanto se publica, encadenando
+  // dos escuchas: el puntero seasons/current y, cuando cambia, el documento
+  // de esa temporada.
+  function watchActiveSeason(cb) {
+    if (typeof cb !== 'function') return function () {};
+    if (!configured()) {
+      cb(null);
+      return function () {};
+    }
+    let stopped = false;
+    function stopDoc() {
+      if (seasonDocUnsub) {
+        try {
+          seasonDocUnsub();
+        } catch (e) {}
+        seasonDocUnsub = null;
+      }
+    }
+    init()
+      .then(function () {
+        if (stopped) return;
+        if (!state.ready || !db) {
+          cb(null);
+          return;
+        }
+        if (seasonCurUnsub) {
+          try {
+            seasonCurUnsub();
+          } catch (e) {}
+        }
+        seasonCurUnsub = M.fsMod.onSnapshot(
+          M.fsMod.doc(db, 'seasons', 'current'),
+          function (curSnap) {
+            const key = curSnap.exists() ? String(curSnap.data().key || '').slice(0, 40) : '';
+            stopDoc();
+            if (!key) {
+              cb(null);
+              return;
+            }
+            seasonDocUnsub = M.fsMod.onSnapshot(
+              M.fsMod.doc(db, 'seasons', key),
+              function (snap) {
+                cb(snap.exists() ? parseSeasonDoc(key, snap.data()) : null);
+              },
+              function (err) {
+                warn('watchActiveSeason (doc):', err);
+              },
+            );
+          },
+          function (err) {
+            warn('watchActiveSeason (current):', err);
+          },
+        );
+      })
+      .catch(function (err) {
+        warn('watchActiveSeason init:', err);
+        cb(null);
+      });
+    return function () {
+      stopped = true;
+      stopDoc();
+      if (seasonCurUnsub) {
+        try {
+          seasonCurUnsub();
+        } catch (e) {}
+        seasonCurUnsub = null;
+      }
+    };
+  }
+
+  // Catálogo editable desde el panel: precios/visibilidad de objetos que ya
+  // existen en el juego, más (para logros y misiones) activar/desactivar, y
+  // (para dificultades) los multiplicadores de velocidad/espacio/aparición.
+  // Nunca se confía en el cliente para crear objetos nuevos de la nada.
+  const CATALOG_TYPES = [
+    'skins',
+    'hats',
+    'effects',
+    'maps',
+    'tools',
+    'eggs',
+    'decor',
+    'achievements',
+    'missions',
+    'difficulties',
+  ];
+  // Convierte un doc de catalog/{type}/items/{id} en la entrada que consume
+  // el juego. Compartido por fetchAdminCatalog (lectura única) y
+  // watchAdminCatalog (tiempo real).
+  function catalogEntryFromDoc(type, d) {
+    const v = d.data() || {};
+    const id = String(v.id || d.id).slice(0, 64);
+    if (type === 'difficulties') {
+      // Multiplicadores de dificultad: sin precio ni activo/inactivo, solo
+      // el ajuste fino de velocidad/hueco/gravedad/aparición/monedas.
+      const clampMul = (n, def) => {
+        const x = Number(n);
+        return isFinite(x) && x > 0 ? Math.max(0.3, Math.min(3, x)) : def;
+      };
+      return {
+        id: id,
+        gapMul: v.gapMul != null ? clampMul(v.gapMul, 1) : undefined,
+        speedMul: v.speedMul != null ? clampMul(v.speedMul, 1) : undefined,
+        gravityMul: v.gravityMul != null ? clampMul(v.gravityMul, 1) : undefined,
+        spawnMul: v.spawnMul != null ? clampMul(v.spawnMul, 1) : undefined,
+        coinMul: v.coinMul != null ? clampMul(v.coinMul, 1) : undefined,
+      };
+    }
+    if (type === 'achievements' || type === 'missions') {
+      return {
+        id: id,
+        enabled: v.enabled !== false,
+        name: v.name ? String(v.name).slice(0, 64) : undefined,
+      };
+    }
+    const entry = {
+      id: id,
+      price: Math.max(0, Math.floor(Number(v.price) || 0)),
+      enabled: v.enabled !== false,
+    };
+    if (v.name) entry.name = String(v.name).slice(0, 64);
+    if (v.rarity) entry.rarity = String(v.rarity).toLowerCase().slice(0, 16);
+    if (v.icon) entry.icon = String(v.icon).slice(0, 8);
+    // Campos propios de un objeto nuevo creado desde el panel (solo tienen
+    // efecto si el id todavía no existe en el juego).
+    if (type === 'skins') {
+      ['body', 'wing', 'belly', 'beak', 'cheek'].forEach(function (k) {
+        if (v[k]) entry[k] = String(v[k]).slice(0, 16);
+      });
+      if (v.desc) entry.desc = String(v.desc).slice(0, 160);
+    } else if (type === 'hats') {
+      if (v.emoji) entry.emoji = String(v.emoji).slice(0, 8);
+    } else if (type === 'effects') {
+      if (v.color) entry.color = String(v.color).slice(0, 16);
+    }
+    return entry;
+  }
+  async function fetchAdminCatalog() {
+    if (!configured()) return {};
+    try {
+      await init();
+      if (!state.ready || !db) return {};
+      const out = {};
+      for (let i = 0; i < CATALOG_TYPES.length; i++) {
+        const type = CATALOG_TYPES[i];
+        const snap = await M.fsMod.getDocs(M.fsMod.collection(db, 'catalog', type, 'items'));
+        out[type] = {};
+        snap.docs.forEach(function (d) {
+          out[type][String(d.data().id || d.id).slice(0, 64)] = catalogEntryFromDoc(type, d);
+        });
+      }
+      return out;
+    } catch (err) {
+      warn('fetchAdminCatalog:', err);
+      return {};
+    }
+  }
+
+  let catalogUnsubs = [];
+  // Tiempo real: cualquier objeto nuevo, precio, activación o cambio de
+  // catálogo (skins, sombreros, efectos, mapas, herramientas, dificultades,
+  // logros, misiones...) se aplica en cuanto el panel lo guarda. Son 10
+  // colecciones separadas, así que se escuchan todas y se agrupa el aviso al
+  // jugador (un pequeño retardo) para no refrescar la tienda 10 veces seguidas
+  // cuando el admin guarda varias cosas de golpe o al conectar por primera vez.
+  function watchAdminCatalog(cb) {
+    if (typeof cb !== 'function') return function () {};
+    if (!configured()) {
+      cb({});
+      return function () {};
+    }
+    const out = {};
+    CATALOG_TYPES.forEach(function (t) {
+      out[t] = {};
+    });
+    let notifyTimer = null;
+    function scheduleNotify() {
+      if (notifyTimer) return;
+      notifyTimer = setTimeout(function () {
+        notifyTimer = null;
+        cb(out);
+      }, 250);
+    }
+    let stopped = false;
+    init()
+      .then(function () {
+        if (stopped) return;
+        if (!state.ready || !db) {
+          cb(out);
+          return;
+        }
+        stopAll();
+        CATALOG_TYPES.forEach(function (type) {
+          const unsub = M.fsMod.onSnapshot(
+            M.fsMod.collection(db, 'catalog', type, 'items'),
+            function (snap) {
+              const fresh = {};
+              snap.docs.forEach(function (d) {
+                fresh[String(d.data().id || d.id).slice(0, 64)] = catalogEntryFromDoc(type, d);
+              });
+              out[type] = fresh;
+              scheduleNotify();
+            },
+            function (err) {
+              warn('watchAdminCatalog (' + type + '):', err);
+            },
+          );
+          catalogUnsubs.push(unsub);
+        });
+      })
+      .catch(function (err) {
+        warn('watchAdminCatalog init:', err);
+        cb(out);
+      });
+    function stopAll() {
+      catalogUnsubs.forEach(function (u) {
+        try {
+          u();
+        } catch (e) {}
+      });
+      catalogUnsubs = [];
+    }
+    return function () {
+      stopped = true;
+      if (notifyTimer) {
+        clearTimeout(notifyTimer);
+        notifyTimer = null;
+      }
+      stopAll();
+    };
+  }
+
+  /* Cupones canjeables publicados desde el panel (colección `coupons`).
+     Transaccional para que dos canjeos a la vez no dejen pasar más usos de
+     los permitidos, y para que el mismo jugador no pueda canjear el mismo
+     código dos veces (se guarda un recibo en coupons/{code}/redemptions/{uid}). */
+  function normalizeCouponCode(code) {
+    return String(code || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9-]/g, '')
+      .slice(0, 24);
+  }
+  async function redeemCoupon(code) {
+    const key = normalizeCouponCode(code);
+    if (!key) return { ok: false, msg: 'Código no válido.' };
+    if (!configured()) return { ok: false, msg: 'Sin conexión con el servidor.' };
+    try {
+      await init();
+      if (!state.ready || !db || !state.uid)
+        return { ok: false, msg: 'Sin conexión con el servidor.' };
+      let result = { ok: false, msg: 'Código no válido.' };
+      await M.fsMod.runTransaction(db, async function (tx) {
+        const couponRef = M.fsMod.doc(db, 'coupons', key);
+        const redRef = M.fsMod.doc(db, 'coupons', key, 'redemptions', state.uid);
+        const [snap, redSnap] = await Promise.all([tx.get(couponRef), tx.get(redRef)]);
+        if (!snap.exists()) {
+          result = { ok: false, msg: 'Código no válido.' };
+          return;
+        }
+        const c = snap.data() || {};
+        const now = Date.now();
+        if (c.active === false) {
+          result = { ok: false, msg: 'Este código ya no está activo.' };
+          return;
+        }
+        if (c.expires && Number(c.expires) > 0 && Number(c.expires) < now) {
+          result = { ok: false, msg: 'Este código ya venció.' };
+          return;
+        }
+        const maxUses = Math.max(0, Math.floor(Number(c.maxUses) || 0));
+        const uses = Math.max(0, Math.floor(Number(c.uses) || 0));
+        if (maxUses > 0 && uses >= maxUses) {
+          result = { ok: false, msg: 'Este código ya se agotó.' };
+          return;
+        }
+        if (redSnap.exists()) {
+          result = { ok: false, msg: 'Ya canjeaste este código.' };
+          return;
+        }
+        const rewardsRaw = Array.isArray(c.rewards) ? c.rewards : [];
+        const rewards = rewardsRaw
+          .filter((r) => r && ['skin', 'hat', 'fx', 'tool'].indexOf(r.type) !== -1 && r.id)
+          .slice(0, 12)
+          .map((r) => ({
+            type: String(r.type),
+            id: String(r.id).slice(0, 64),
+            qty: clampInt(r.qty, 1, 20) || 1,
+          }));
+        tx.set(couponRef, { uses: uses + 1 }, { merge: true });
+        tx.set(redRef, { uid: state.uid, at: now });
+        result = {
+          ok: true,
+          coins: clampInt(c.coins, 0, 999999),
+          xp: clampInt(c.xp, 0, 999999),
+          rewards: rewards,
+        };
+      });
+      return result;
+    } catch (err) {
+      warn('redeemCoupon:', err);
+      return { ok: false, msg: 'No se pudo canjear. Intenta de nuevo.' };
+    }
+  }
+
+  async function fetchDailyChallenge(dateStr) {
+    if (!configured()) return null;
+    try {
+      await init();
+      if (!state.ready || !db) return null;
+      const id = String(dateStr || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(id)) return null;
+      const snap = await M.fsMod.getDoc(M.fsMod.doc(db, 'dailyChallenges', id));
+      if (!snap.exists()) return null;
+      const c = snap.data() || {};
+      return {
+        date: id,
+        seed: Math.max(1, Math.floor(Number(c.seed) || 1)),
+        mode: cleanMode(c.mode || 'challenge'),
+        target: clampInt(c.target, 1, 1000),
+        coins: clampInt(c.coins, 0, 999999),
+        active: c.active !== false,
+      };
+    } catch (err) {
+      warn('fetchDailyChallenge:', err);
+      return null;
+    }
+  }
+
+  async function getMyBan() {
+    await init();
+    if (!state.ready || !rtdb || !state.uid) return { active: false };
+    try {
+      const snap = await M.rtdbMod.get(M.rtdbMod.ref(rtdb, 'bans/' + state.uid));
+      if (!snap.exists()) return { active: false };
+      const b = snap.val() || {};
+      return {
+        active: b.active === true,
+        reason: String(b.reason || '').slice(0, 160),
+        at: Math.max(0, Number(b.at) || 0),
+      };
+    } catch (err) {
+      warn('getMyBan:', err);
+      return { active: false };
+    }
+  }
+
+  function watchMyBan(cb) {
+    if (typeof cb !== 'function') return function () {};
+    let stop = function () {};
+    (async function () {
+      await init();
+      if (!state.ready || !rtdb || !state.uid) return;
+      const ref = M.rtdbMod.ref(rtdb, 'bans/' + state.uid);
+      const handler = function (snap) {
+        const b = snap.exists() ? snap.val() || {} : {};
+        cb({
+          active: b.active === true,
+          reason: String(b.reason || '').slice(0, 160),
+          at: Math.max(0, Number(b.at) || 0),
+        });
+      };
+      M.rtdbMod.onValue(ref, handler, function (err) {
+        warn('watchMyBan:', err);
+      });
+      stop = function () {
+        try {
+          M.rtdbMod.off(ref, 'value', handler);
+        } catch (e) {}
+      };
+    })().catch(function (err) {
+      warn('watchMyBan init:', err);
+    });
+    return function () {
+      try {
+        stop();
+      } catch (e) {}
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Backend dedicado (Cloud Functions)                                  */
+  /* ------------------------------------------------------------------ */
+
+  function backendReason(err) {
+    const code = String((err && (err.code || err.message)) || 'error');
+    return code.replace(/^functions\//, '');
+  }
+
+  // Permisos reales del operador, para que el panel no prometa lo que el
+  // backend va a rechazar.
+  async function getAdminStatus() {
+    await init();
+    if (!state.ready || !functions || !auth || !auth.currentUser) {
+      return { ok: false, admin: false, reason: 'offline' };
+    }
+    try {
+      const call = M.functionsMod.httpsCallable(functions, 'getAdminStatus');
+      const res = await call({});
+      return Object.assign({ ok: true }, res.data || {});
+    } catch (err) {
+      warn('getAdminStatus:', err);
+      return { ok: false, admin: false, reason: backendReason(err) };
+    }
+  }
+
+  // Envía un aviso real a cualquier buzón. El backend comprueba la sesión,
+  // los permisos de administrador y el límite de envíos; el cliente nunca
+  // escribe directamente en el buzón de otra cuenta.
+  async function sendAdminNotification(uid, data) {
+    const d = data || {};
+    await init();
+    if (!state.ready || !functions || !auth || !auth.currentUser) {
+      return {
+        ok: false,
+        reason: 'offline',
+        message: 'Sin conexión con el backend.',
+      };
+    }
+    try {
+      const call = M.functionsMod.httpsCallable(functions, 'sendAdminNotification');
+      const res = await call({
+        uid: String(uid || '').slice(0, 128),
+        title: String(d.title || '').slice(0, 64),
+        body: String(d.body || '').slice(0, 160),
+        type: String(d.type || 'admin').slice(0, 16),
+      });
+      return Object.assign({ ok: true }, res.data || {});
+    } catch (err) {
+      warn('sendAdminNotification:', err);
+      return {
+        ok: false,
+        reason: backendReason(err),
+        message: (err && err.message) || 'No se pudo enviar el aviso.',
+      };
+    }
+  }
+
+  async function markNotificationRead(id) {
+    if (!state.ready || !rtdb || !state.uid || !id) return false;
+    try {
+      await M.rtdbMod.update(M.rtdbMod.ref(rtdb, 'notifications/' + state.uid + '/' + id), {
+        read: true,
+      });
+      return true;
+    } catch (err) {
+      warn('markNotificationRead:', err);
+      return false;
+    }
+  }
+
+  let notifUnsub = null;
+  function stopNotifications() {
+    if (notifUnsub) {
+      try {
+        notifUnsub();
+      } catch (e) {}
+      notifUnsub = null;
+    }
+  }
+  function watchNotifications(cb) {
+    if (typeof cb !== 'function') return function () {};
+    init().then(function () {
+      if (!state.ready || !rtdb || !state.uid) {
+        cb([]);
+        return;
+      }
+      stopNotifications();
+      notifUnsub = M.rtdbMod.onValue(
+        M.rtdbMod.ref(rtdb, 'notifications/' + state.uid),
+        function (snap) {
+          const v = snap.exists() ? snap.val() : null;
+          const list = [];
+          if (v && typeof v === 'object') {
+            Object.keys(v).forEach(function (id) {
+              if (v[id] && typeof v[id] === 'object') list.push(Object.assign({ id: id }, v[id]));
+            });
+          }
+          list.sort(function (a, b) {
+            return (Number(b.at) || 0) - (Number(a.at) || 0);
+          });
+          cb(list.slice(0, 30));
+        },
+        function (err) {
+          warn('watchNotifications:', err);
+          cb([]);
+        },
+      );
+    });
+    return stopNotifications;
   }
 
   /* ------------------------------------------------------------------ */
@@ -764,7 +3395,9 @@ window.CLOUD = (function () {
         const out = originalEndRun.apply(this, arguments);
         try {
           submitRun(score, pipes, coins, dist, mode, Date.now() % 2147483647);
-        } catch (e) { warn('hook endRun:', e); }
+        } catch (e) {
+          warn('hook endRun:', e);
+        }
         return out;
       };
     }
@@ -775,7 +3408,11 @@ window.CLOUD = (function () {
         const out = originalRename.apply(this, arguments);
         if (out && out.ok) {
           state.name = out.name || state.name;
-          try { syncProfile(); syncLeaderboard(); updateLiveBoard(); } catch (e) { }
+          try {
+            syncProfile();
+            syncLeaderboard();
+            updateLiveBoard();
+          } catch (e) {}
         }
         return out;
       };
@@ -785,7 +3422,11 @@ window.CLOUD = (function () {
     if (typeof originalReset === 'function') {
       S.reset = function () {
         const out = originalReset.apply(this, arguments);
-        try { syncProfile(); syncLeaderboard(0); updateLiveBoard(); } catch (e) { }
+        try {
+          syncProfile();
+          syncLeaderboard(0);
+          updateLiveBoard();
+        } catch (e) {}
         return out;
       };
     }
@@ -802,16 +3443,39 @@ window.CLOUD = (function () {
     window.addEventListener('online', function () {
       emit('cloudstatus', status());
       if (state.ready) flushQueue();
-      else retry().then(function () { return flushQueue(); });
+      else
+        retry().then(function () {
+          return flushQueue();
+        });
     });
-    window.addEventListener('offline', function () { emit('cloudstatus', status()); });
-    window.addEventListener('piovuelo:saveerror', function () { if (state.ready) syncProfile(); });
+    window.addEventListener('offline', function () {
+      emit('cloudstatus', status());
+    });
+    window.addEventListener('piovuelo:saveerror', function () {
+      if (state.ready) syncProfile();
+    });
+    window.addEventListener('piovuelo:saved', function () {
+      scheduleSaveSync();
+    });
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'hidden' && state.account && !state.pending) {
+          if (saveTimer) {
+            clearTimeout(saveTimer);
+            saveTimer = null;
+          }
+          uploadSave();
+        }
+      });
+    }
   }
 
   if (configured()) {
     const boot = function () {
       hookSave();
-      setTimeout(function () { init(); }, 1200);
+      setTimeout(function () {
+        init();
+      }, 1200);
     };
     if (document.readyState === 'complete') boot();
     else window.addEventListener('load', boot, { once: true });
@@ -822,8 +3486,17 @@ window.CLOUD = (function () {
     init: init,
     retry: retry,
     status: status,
+    session: session,
+    register: register,
+    login: login,
+    logout: logout,
+    resolveLogin: resolveLogin,
+    uploadSave: uploadSave,
     syncProfile: syncProfile,
+    syncEntitlements: syncEntitlements,
     syncLeaderboard: syncLeaderboard,
+    checkName: checkName,
+    claimName: claimName,
     submitRun: submitRun,
     flushQueue: flushQueue,
     leaderboard: leaderboard,
@@ -834,10 +3507,43 @@ window.CLOUD = (function () {
     liveLeaderboard: liveLeaderboard,
     updateLiveBoard: updateLiveBoard,
     createDuel: createDuel,
+    getDuel: getDuel,
     joinDuel: joinDuel,
+    startDuel: startDuel,
+    updateDuelProgress: updateDuelProgress,
+    finishDuel: finishDuel,
     updateDuelScore: updateDuelScore,
     watchDuel: watchDuel,
     stopWatchDuel: stopWatchDuel,
-    leaveDuel: leaveDuel
+    serverNow: serverNow,
+    leaveDuel: leaveDuel,
+    armDuelDisconnect: armDuelDisconnect,
+    disarmDuelDisconnect: disarmDuelDisconnect,
+    submitKillRecord: submitKillRecord,
+    getKillRecord: getKillRecord,
+    getKillBoard: getKillBoard,
+    sendNotification: sendNotification,
+    sendAdminNotification: sendAdminNotification,
+    getAdminStatus: getAdminStatus,
+    markNotificationRead: markNotificationRead,
+    watchNotifications: watchNotifications,
+    stopNotifications: stopNotifications,
+    fetchAppConfig: fetchAppConfig,
+    watchAppConfig: watchAppConfig,
+    getAppConfig: getAppConfig,
+    featureEnabled: featureEnabled,
+    fetchActiveEvents: fetchActiveEvents,
+    watchActiveEvents: watchActiveEvents,
+    fetchEventCommunityProgress: fetchEventCommunityProgress,
+    contributeEventProgress: contributeEventProgress,
+    recordPurchase: recordPurchase,
+    fetchActiveSeason: fetchActiveSeason,
+    watchActiveSeason: watchActiveSeason,
+    fetchDailyChallenge: fetchDailyChallenge,
+    fetchAdminCatalog: fetchAdminCatalog,
+    watchAdminCatalog: watchAdminCatalog,
+    redeemCoupon: redeemCoupon,
+    getMyBan: getMyBan,
+    watchMyBan: watchMyBan,
   };
 })();

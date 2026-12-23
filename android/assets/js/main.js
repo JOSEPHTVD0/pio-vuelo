@@ -2,7 +2,7 @@
 window.APP = (function () {
   'use strict';
 
-  const $ = id => document.getElementById(id);
+  const $ = (id) => document.getElementById(id);
 
   /* --- Carga con barra de progreso --- */
   const TIPS = [
@@ -13,9 +13,9 @@ window.APP = (function () {
     '¡Cuidado! Un solo choque acaba la partida.',
     'Esquiva tubos y enemigos: no hay segundas oportunidades.',
     'Atrapa poder: ✨ doble puntos, 💰 doble monedas, 🧲 imán y ⏳ cámara lenta.',
-    'Modo DUELO 🆚: cruza 12 tubos antes que la IA.',
+    'Modo JEFE 👹: vence al jefe antes de que se acabe el tiempo.',
     'Desbloquea mapas alcanzando nuevos récords.',
-    'El desafío del día 🌙 cambia cada día: ¡vuelve mañana!'
+    'El desafío del día 🌙 cambia cada día: ¡vuelve mañana!',
   ];
 
   function runLoading() {
@@ -48,7 +48,261 @@ window.APP = (function () {
     c.clearRect(0, 0, 120, 100);
     const skin = DAT.getSkin('classic');
     const flap = 0.5 + 0.4 * Math.sin(Date.now() / 90);
-    ENTS.drawBird(c, 60, 50, { skin, hat: null, t: Date.now() / 700, wingPhase: flap, squash: 1, rot: Math.sin(Date.now() / 200) * 0.08, r: 20 });
+    ENTS.drawBird(c, 60, 50, {
+      skin,
+      hat: null,
+      t: Date.now() / 700,
+      wingPhase: flap,
+      squash: 1,
+      rot: Math.sin(Date.now() / 200) * 0.08,
+      r: 20,
+    });
+  }
+
+  /* --- Avisos reales de la nube (récords superados y panel admin) --- */
+  let notificationStop = null;
+  let banStop = null;
+  const seenNotifications = new Set();
+  function startNotifications() {
+    if (!window.CLOUD || typeof CLOUD.watchNotifications !== 'function') return;
+    if (notificationStop) {
+      try {
+        notificationStop();
+      } catch (e) {}
+      notificationStop = null;
+    }
+    notificationStop = CLOUD.watchNotifications(function (list) {
+      let shown = 0;
+      (list || [])
+        .slice()
+        .reverse()
+        .forEach(function (n) {
+          if (!n || !n.id || n.read === true || seenNotifications.has(n.id) || shown >= 3) return;
+          shown++;
+          seenNotifications.add(n.id);
+          const title = String(n.title || 'Pío Vuelo').slice(0, 64);
+          const body = String(n.body || '').slice(0, 160);
+          const icon = n.type === 'record' ? '🏆 ' : n.type === 'event' ? '🎪 ' : '🔔 ';
+          UI.toast(
+            icon + title + (body ? ' · ' + body : ''),
+            n.type === 'record' ? 'good' : 'info',
+          );
+          if (typeof CLOUD.markNotificationRead === 'function') {
+            CLOUD.markNotificationRead(n.id);
+          }
+        });
+    });
+  }
+
+  // El panel puede bloquear una cuenta en tiempo real. Si el jugador está
+  // volando, lo devolvemos al menú y mostramos el motivo.
+  function applyBanState(ban) {
+    const b =
+      ban && ban.active
+        ? { active: true, reason: String(ban.reason || '') }
+        : { active: false, reason: '' };
+    if (UI.setRemoteState) UI.setRemoteState({ ban: b });
+    if (b.active) {
+      UI.toast('⛔ Tu cuenta está bloqueada' + (b.reason ? ': ' + b.reason : ''), 'warning');
+      if (G.isPlay && G.isPlay()) {
+        try {
+          G.goMenu();
+        } catch (e) {}
+      }
+    }
+    if (UI.refreshHome) UI.refreshHome();
+  }
+
+  function startBanWatch() {
+    if (!window.CLOUD || typeof CLOUD.watchMyBan !== 'function') return;
+    if (banStop) {
+      try {
+        banStop();
+      } catch (e) {}
+      banStop = null;
+    }
+    banStop = CLOUD.watchMyBan(applyBanState);
+  }
+
+  function localDateStr() {
+    const d = new Date();
+    return (
+      d.getFullYear() +
+      '-' +
+      String(d.getMonth() + 1).padStart(2, '0') +
+      '-' +
+      String(d.getDate()).padStart(2, '0')
+    );
+  }
+
+  // Configuración global, eventos activos y bloqueo publicados por el panel.
+  async function refreshRemoteState() {
+    if (!window.CLOUD || typeof CLOUD.configured !== 'function' || !CLOUD.configured()) return;
+    try {
+      const cfg =
+        typeof CLOUD.fetchAppConfig === 'function' ? await CLOUD.fetchAppConfig(true) : null;
+      const events =
+        typeof CLOUD.fetchActiveEvents === 'function' ? await CLOUD.fetchActiveEvents(8) : [];
+      const ban = typeof CLOUD.getMyBan === 'function' ? await CLOUD.getMyBan() : { active: false };
+      const daily =
+        typeof CLOUD.fetchDailyChallenge === 'function'
+          ? await CLOUD.fetchDailyChallenge(localDateStr())
+          : null;
+      if (typeof SAVE.setRemoteDailyChallenge === 'function') SAVE.setRemoteDailyChallenge(daily);
+      if (cfg && typeof SAVE.applyRemoteConfig === 'function') SAVE.applyRemoteConfig(cfg);
+      if (typeof SAVE.setEventBoost === 'function') {
+        const maxMult = (events || []).reduce((m, e) => Math.max(m, Number(e.mult) || 1), 1);
+        SAVE.setEventBoost(maxMult);
+      }
+      // Mapa exclusivo de eventos con reto especial: si el evento que lo
+      // concedía ya no está activo, se revierte el mapa equipado si hace
+      // falta (ver SAVE.equipEventMap / js/ui.js renderMaps).
+      if (typeof SAVE.ensureMapOwnershipOrFallback === 'function') {
+        const exclusiveIds = (events || []).map((e) => e.exclusiveMapId).filter(Boolean);
+        SAVE.ensureMapOwnershipOrFallback(exclusiveIds);
+      }
+      const catalogOn = !cfg || !cfg.features || cfg.features.catalog !== false;
+      if (
+        catalogOn &&
+        typeof CLOUD.fetchAdminCatalog === 'function' &&
+        window.DAT &&
+        typeof DAT.applyAdminCatalog === 'function'
+      ) {
+        const catalog = await CLOUD.fetchAdminCatalog();
+        DAT.applyAdminCatalog(catalog);
+      }
+      if (
+        typeof CLOUD.fetchActiveSeason === 'function' &&
+        window.DAT &&
+        typeof DAT.applyAdminSeason === 'function'
+      ) {
+        const season = await CLOUD.fetchActiveSeason();
+        DAT.applyAdminSeason(season);
+      }
+      if (UI.setRemoteState)
+        UI.setRemoteState({
+          config: cfg || {},
+          events: events || [],
+          ban: ban || { active: false },
+        });
+      if (cfg && cfg.maintenance)
+        UI.toast(
+          '🛠️ ' +
+            (cfg.maintenanceMsg || 'Mantenimiento en curso. Algunas funciones pueden fallar.'),
+          'warning',
+        );
+      if (cfg && cfg.notice) UI.toast('📢 ' + String(cfg.notice).slice(0, 120), 'info');
+      if (ban && ban.active) applyBanState(ban);
+      if (UI.refreshHome) UI.refreshHome();
+    } catch (e) {
+      /* sin red: se juega igual */
+    }
+  }
+
+  // Lo que se configura en el panel de admin (precios, catálogo, eventos,
+  // dificultades, avisos) debe notarse en el juego sin tener que reiniciarlo.
+  // Antes solo se leía una vez al arrancar; ahora se refresca sola cada rato
+  // mientras la pestaña está activa (se pausa en segundo plano para no gastar
+  // batería/datos sin necesidad).
+  let remoteRefreshTimer = null;
+  let lastRemoteRefreshAt = 0;
+  function throttledRefreshRemoteState() {
+    const now = Date.now();
+    if (now - lastRemoteRefreshAt < 8000) return; // evita ráfagas si se abre/cierra rápido
+    lastRemoteRefreshAt = now;
+    refreshRemoteState();
+  }
+  function startRemoteRefreshLoop() {
+    if (remoteRefreshTimer) return;
+    remoteRefreshTimer = setInterval(() => {
+      if (!document.hidden) throttledRefreshRemoteState();
+    }, 45000);
+    window.addEventListener('piovuelo:openstore', throttledRefreshRemoteState);
+  }
+
+  // Si hay una pantalla de tienda/mapas/pase/eventos abierta cuando llega un
+  // cambio en vivo del panel, se vuelve a dibujar con los datos nuevos al
+  // instante (en vez de esperar a que el jugador la cierre y la reabra).
+  function rerenderOpenScreenIfAny() {
+    const kind = window.UI && UI.current && UI.current();
+    if (kind && UI.openGeneric) UI.openGeneric(kind);
+  }
+
+  // Tiempo real: todo lo que se cree/edite/active en el panel de admin se
+  // aplica en el juego en cuanto Firestore lo propaga, sin esperar al
+  // refresco periódico (que se deja como red de seguridad) ni recargar la
+  // página. Extiende el mismo patrón de watch* ya usado por las notificaciones
+  // y el estado de baneo (ver startNotifications/startBanWatch).
+  let liveSyncStarted = false;
+  function startLiveAdminSync() {
+    if (liveSyncStarted) return;
+    if (!window.CLOUD || typeof CLOUD.configured !== 'function' || !CLOUD.configured()) return;
+    liveSyncStarted = true;
+    let firstConfig = true;
+    if (typeof CLOUD.watchAppConfig === 'function') {
+      CLOUD.watchAppConfig((cfg) => {
+        if (cfg && typeof SAVE.applyRemoteConfig === 'function') SAVE.applyRemoteConfig(cfg);
+        if (UI.setRemoteState) UI.setRemoteState({ config: cfg || {} });
+        // El primer aviso llega justo al conectar (refreshRemoteState() ya
+        // mostró el mantenimiento/aviso en el arranque); solo se avisa de
+        // nuevo si cambia mientras se está jugando.
+        if (!firstConfig) {
+          if (cfg && cfg.maintenance)
+            UI.toast(
+              '🛠️ ' +
+                (cfg.maintenanceMsg || 'Mantenimiento en curso. Algunas funciones pueden fallar.'),
+              'warning',
+            );
+          if (cfg && cfg.notice) UI.toast('📢 ' + String(cfg.notice).slice(0, 120), 'info');
+          rerenderOpenScreenIfAny();
+        }
+        firstConfig = false;
+        if (UI.refreshHome) UI.refreshHome();
+      });
+    }
+    let firstEvents = true;
+    if (typeof CLOUD.watchActiveEvents === 'function') {
+      CLOUD.watchActiveEvents((events) => {
+        if (typeof SAVE.setEventBoost === 'function') {
+          const maxMult = (events || []).reduce((m, e) => Math.max(m, Number(e.mult) || 1), 1);
+          SAVE.setEventBoost(maxMult);
+        }
+        if (typeof SAVE.ensureMapOwnershipOrFallback === 'function') {
+          const exclusiveIds = (events || []).map((e) => e.exclusiveMapId).filter(Boolean);
+          SAVE.ensureMapOwnershipOrFallback(exclusiveIds);
+        }
+        if (UI.setRemoteState) UI.setRemoteState({ events: events || [] });
+        if (!firstEvents) rerenderOpenScreenIfAny();
+        firstEvents = false;
+        if (UI.refreshHome) UI.refreshHome();
+      }, 8);
+    }
+    let firstCatalog = true;
+    if (typeof CLOUD.watchAdminCatalog === 'function') {
+      CLOUD.watchAdminCatalog((catalog) => {
+        const cfg = UI.getRemoteConfig ? UI.getRemoteConfig() : null;
+        const catalogOn = !cfg || !cfg.features || cfg.features.catalog !== false;
+        if (catalogOn && window.DAT && typeof DAT.applyAdminCatalog === 'function') {
+          DAT.applyAdminCatalog(catalog);
+        }
+        if (!firstCatalog) {
+          rerenderOpenScreenIfAny();
+          if (UI.refreshHome) UI.refreshHome();
+        }
+        firstCatalog = false;
+      });
+    }
+    let firstSeason = true;
+    if (typeof CLOUD.watchActiveSeason === 'function') {
+      CLOUD.watchActiveSeason((season) => {
+        if (window.DAT && typeof DAT.applyAdminSeason === 'function') DAT.applyAdminSeason(season);
+        if (!firstSeason) {
+          rerenderOpenScreenIfAny();
+          if (UI.refreshHome) UI.refreshHome();
+        }
+        firstSeason = false;
+      });
+    }
   }
 
   function finishLoading() {
@@ -64,16 +318,51 @@ window.APP = (function () {
       UI.toast('⚠️ No se pudo guardar el progreso (almacenamiento lleno o bloqueado).', 'warning');
     });
     if (SAVE.lastLoadError && SAVE.lastLoadError()) {
-      setTimeout(() => UI.toast('⚠️ No se pudo leer el progreso guardado; se empieza de cero.', 'warning'), 1200);
+      setTimeout(
+        () => UI.toast('⚠️ No se pudo leer el progreso guardado; se empieza de cero.', 'warning'),
+        1200,
+      );
     } else if (SAVE.lastSaveError && SAVE.lastSaveError()) {
-      setTimeout(() => UI.toast('⚠️ El progreso no se está guardando en este dispositivo.', 'warning'), 1200);
+      setTimeout(
+        () => UI.toast('⚠️ El progreso no se está guardando en este dispositivo.', 'warning'),
+        1200,
+      );
     }
+    // La nube avisa si el nombre de la cuenta ya estaba reservado.
+    window.addEventListener('piovuelo:nameconflict', (ev) => {
+      const d = (ev && ev.detail) || {};
+      setTimeout(() => {
+        UI.toast(
+          '⚠️ El nombre «' + (d.name || SAVE.getProfile().name) + '» ya lo usa otro jugador.',
+          'warning',
+        );
+      }, 1400);
+    });
+    // Hay dos progresos distintos (dispositivo y cuenta): se pregunta cuál usar.
+    window.addEventListener('piovuelo:accountchoice', (ev) => {
+      UI.accountChoice((ev && ev.detail) || {});
+    });
+    // La sesión cambió (registro o cierre): refresca el perfil si está abierto
+    // y vuelve a escuchar el buzón de la cuenta activa.
+    window.addEventListener('piovuelo:accountchanged', () => {
+      if (UI.current() === 'profile') UI.openGeneric('profile');
+      startNotifications();
+      startBanWatch();
+      refreshRemoteState();
+    });
+    // Escucha el buzón privado: el backend entrega ahí los avisos de récord
+    // y los mensajes del panel. Sin nube configurada no se hace ninguna red.
+    startNotifications();
+    startBanWatch();
+    refreshRemoteState();
+    startLiveAdminSync();
     const st = SAVE.get().set;
     SND.setSfx(st.sfx);
     SND.setMusic(st.music);
     SND.setVolumes(st.volS, st.volM, st.volG);
     FX.setReduced(!!st.reduced);
     ENTS.setHC(!!st.hc);
+    if (ENTS.setArtStyle) ENTS.setArtStyle(st.artStyle || 'classic');
     document.body.classList.toggle('no-ui-anim', st.uiAnim === false);
     G.setMode(st.mode || 'free');
     G.resize();
@@ -84,211 +373,212 @@ window.APP = (function () {
       }, 500);
     }
     requestAnimationFrame(G.loop);
-    setTimeout(() => { $('screen-loading').classList.add('hidden'); }, 260);
+    setTimeout(() => {
+      $('screen-loading').classList.add('hidden');
+    }, 260);
   }
 
   /* --- Entrada --- */
   function bindInput() {
     const canvas = G.canvas;
-    const down = e => {
+    const down = (e) => {
       e.preventDefault();
       SND.unlock();
       if (!G.isPlay() || G.isPaused()) return;
+      // Ratón: clic derecho dispara igual que F/J y el botón de disparo.
+      if (e.pointerType === 'mouse' && e.button === 2) {
+        G.shoot();
+        return;
+      }
       if (SAVE.get().set.lift !== true) G.flap();
     };
-    const up = e => {
+    const up = (e) => {
       SND.unlock();
       if (!G.isPlay() || G.isPaused()) return;
       if (SAVE.get().set.lift === true) G.flap();
     };
     canvas.addEventListener('pointerdown', down);
     canvas.addEventListener('pointerup', up);
-    window.addEventListener('keydown', e => {
+    window.addEventListener('keydown', (e) => {
       if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'ArrowDown') {
         e.preventDefault();
       }
       if (e.code === 'Space' || e.code === 'ArrowUp') {
         SND.unlock();
         if (G.isPlay() && !G.isPaused()) G.flap();
-        if (e.code === 'Space' && UI.current() === null &&
-          $('adminModal').classList.contains('hidden') && G.getState() === 'menu') UI.showModePick();
+        if (e.code === 'Space' && UI.current() === null && G.getState() === 'menu')
+          UI.showModePick();
+      }
+      if (e.code === 'KeyF' || e.code === 'KeyJ') {
+        if (G.isPlay() && !G.isPaused()) {
+          e.preventDefault();
+          SND.unlock();
+          G.shoot();
+        }
       }
       if (e.code === 'KeyP' || e.code === 'Escape') {
-        if (G.isPlay()) { SND.sfx.click(); G.togglePause(); }
+        if (G.isPlay()) {
+          SND.sfx.click();
+          G.togglePause();
+        }
       }
     });
-    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    const shootBtn = document.getElementById('btnShoot');
+    if (shootBtn) {
+      shootBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        SND.unlock();
+        if (G.isPlay() && !G.isPaused()) G.shoot();
+      });
+    }
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     // Solo bloquear el scroll del navegador sobre el canvas (durante el juego).
     // Las pantallas (tienda, mapas, progreso, ajustes) quedan libres para desplazarse.
-    canvas.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
-
-    // primer gesto desbloquea audio
-    window.addEventListener('pointerdown', () => { SND.unlock(); }, { once: false });
-
-    // Panel de administración: sostener 3 dedos en la pantalla
-    const activeTouches = new Set();
-    let threeTimer = null;
-    window.addEventListener('touchstart', e => {
-      for (let i = 0; i < e.changedTouches.length; i++) activeTouches.add(e.changedTouches[i].identifier);
-      if (activeTouches.size >= 3 && !threeTimer && $('adminModal').classList.contains('hidden')) {
-        threeTimer = setTimeout(() => {
-          threeTimer = null;
-          if (activeTouches.size >= 3) openAdmin();
-        }, 450);
-      }
-    }, { passive: true });
-    window.addEventListener('touchend', e => {
-      for (let i = 0; i < e.changedTouches.length; i++) activeTouches.delete(e.changedTouches[i].identifier);
-      if (activeTouches.size < 3 && threeTimer) { clearTimeout(threeTimer); threeTimer = null; }
-    }, { passive: true });
-    window.addEventListener('touchcancel', e => {
-      for (let i = 0; i < e.changedTouches.length; i++) activeTouches.delete(e.changedTouches[i].identifier);
-      if (threeTimer) { clearTimeout(threeTimer); threeTimer = null; }
-    }, { passive: true });
-  }
-
-  /* --- Panel de administración (3 dedos + PIN) --- */
-  const ADMIN_PIN = '5102';
-  let adminUnlocked = false;
-  let adminPausedGame = false;
-
-  function openAdmin() {
-    SND.unlock();
-    if (G.isPlay()) {
-      if (!G.isPaused()) G.togglePause();
-      adminPausedGame = true;
-    }
-    if (!adminUnlocked) {
-      $('adminLock').classList.remove('hidden');
-      $('adminPerks').classList.add('hidden');
-      $('adminPin').value = '';
-    } else {
-      $('adminLock').classList.add('hidden');
-      $('adminPerks').classList.remove('hidden');
-    }
-    if (UI.isModePickOpen()) UI.closeModePick(); // fija la bandera si el menú de modos estaba abierto
-    UI.hideAllScreens();
-    $('adminModal').classList.remove('hidden');
-    SND.sfx.click();
-  }
-
-  function closeAdmin() {
-    $('adminModal').classList.add('hidden');
-    if (adminPausedGame) {
-      if (G.isPaused()) G.togglePause();
-      adminPausedGame = false;
-    }
-    if (G.getState() === 'menu') UI.showHome();
-  }
-
-  function adminToast(msg, kind) {
-    UI.toast('🛠 ' + msg, kind || 'good');
-  }
-
-  function bindAdmin() {
-    $('adminUnlock').onclick = () => {
-      const pin = ($('adminPin').value || '').trim();
-      if (pin === ADMIN_PIN) {
-        adminUnlocked = true;
-        $('adminLock').classList.add('hidden');
-        $('adminPerks').classList.remove('hidden');
-        SND.sfx.level();
-        adminToast('Acceso concedido 🔓');
-        $('adminPin').value = '';
-      } else {
-        SND.sfx.deny();
-        adminToast('Código incorrecto ✖', '');
-      }
-    };
-    $('adminClose1').onclick = closeAdmin;
-    $('adminClose2').onclick = closeAdmin;
-    $('adminPin').addEventListener('keydown', e => {
-      if (e.key === 'Enter') $('adminUnlock').onclick();
+    canvas.addEventListener('touchmove', (e) => e.preventDefault(), {
+      passive: false,
     });
 
-    $('admCoins').onclick = () => {
-      SAVE.addCoins(1000);
-      adminToast('+1000 🪙 añadidas');
-      UI.refreshHome();
+    // primer gesto desbloquea audio
+    window.addEventListener(
+      'pointerdown',
+      () => {
+        SND.unlock();
+      },
+      { once: false },
+    );
+  }
+
+  /* --- Aviso de registro en el primer vuelo --- */
+  let pendingFirstRun = null;
+
+  // Un bloqueo del panel impide iniciar cualquier partida, incluso sin red
+  // (mientras la sesión siga siendo la del jugador sancionado).
+  function isBanned() {
+    const ban = (UI.getRemoteBan && UI.getRemoteBan()) || {};
+    return ban.active === true;
+  }
+
+  function warnBan() {
+    const ban = (UI.getRemoteBan && UI.getRemoteBan()) || {};
+    UI.toast('⛔ Tu cuenta está bloqueada' + (ban.reason ? ': ' + ban.reason : ''), 'warning');
+  }
+
+  function isMaintenance() {
+    const cfg = (UI.getRemoteConfig && UI.getRemoteConfig()) || {};
+    return cfg.maintenance === true;
+  }
+
+  function canPlay() {
+    if (isBanned()) {
+      warnBan();
+      return false;
+    }
+    if (UI.isAppOutdated && UI.isAppOutdated()) {
+      UI.toast('⬆️ Hay una nueva versión disponible. Actualiza para poder jugar.', 'warning');
+      if (UI.confirm)
+        UI.confirm(
+          '⬆️ Actualización necesaria',
+          'Hay una nueva versión de Pío Vuelo. Actualiza la página para poder seguir jugando.',
+          [
+            {
+              label: 'Actualizar ahora',
+              style: 'btn-play',
+              cb: () => location.reload(),
+            },
+          ],
+        );
+      return false;
+    }
+    if (isMaintenance()) {
+      const cfg = (UI.getRemoteConfig && UI.getRemoteConfig()) || {};
+      UI.toast(
+        '🛠️ ' +
+          (cfg.maintenanceMsg ||
+            'El juego está en mantenimiento. Inténtalo de nuevo en unos minutos.'),
+        'warning',
+      );
+      return false;
+    }
+    return true;
+  }
+
+  function startPlaySafe(mode) {
+    if (!canPlay()) return false;
+    G.startPlay(mode);
+    return true;
+  }
+
+  // Solo para usuarios nuevos de verdad: sin cuenta, sin vuelos y sin haber
+  // visto ya el aviso. No exige que la sesión de invitado esté lista todavía,
+  // para que el aviso no se pierda si el jugador pulsa Jugar muy rápido.
+  function firstRunNeedsAccount() {
+    if (!window.CLOUD || typeof CLOUD.session !== 'function') return false;
+    if (typeof CLOUD.configured === 'function' && !CLOUD.configured()) return false;
+    const sess = CLOUD.session();
+    if (sess.account) return false;
+    const s = SAVE.get();
+    if (s.registrationPrompted === true) return false;
+    return (s.stats.flights || 0) === 0;
+  }
+
+  // Si es su primer vuelo, muestra el aviso y guarda la acción pendiente.
+  function guardFirstRun(next) {
+    if (!canPlay()) return true;
+    if (!firstRunNeedsAccount()) {
+      next();
+      return false;
+    }
+    pendingFirstRun = next;
+    $('registerPrompt').classList.remove('hidden');
+    SND.sfx.click();
+    return true;
+  }
+
+  function closeRegisterPrompt() {
+    $('registerPrompt').classList.add('hidden');
+  }
+
+  function bindRegistrationPrompt() {
+    const goAccount = () => {
+      SND.sfx.click();
+      SAVE.markRegistrationPrompted();
+      pendingFirstRun = null;
+      closeRegisterPrompt();
+      UI.openGeneric('profile');
     };
-    $('admCoins10k').onclick = () => {
-      SAVE.addCoins(10000);
-      adminToast('+10.000 🪙 añadidas');
-      UI.refreshHome();
-    };
-    $('admTools').onclick = () => {
-      SAVE.giveTools(5);
-      adminToast('+5 de cada herramienta 🎒');
-      UI.refreshHome();
-    };
-    $('admTools20').onclick = () => {
-      SAVE.giveTools(20);
-      adminToast('+20 de cada herramienta 🎒');
-      UI.refreshHome();
-    };
-    $('admUnlock').onclick = () => {
-      SAVE.unlockAll();
-      adminToast('Todo desbloqueado 🌟');
-      UI.refreshHome();
-    };
-    $('admXp').onclick = () => {
-      const ups = SAVE.addXp((SAVE.xpFor(SAVE.get().level)) * 4);
-      adminToast('Subiste ' + ups + ' niveles ⬆');
-      UI.refreshHome();
-    };
-    $('admXp5k').onclick = () => {
-      SAVE.addXp(5000);
-      adminToast('+5.000 XP ⚡');
-      UI.refreshHome();
-    };
-    $('admLevel20').onclick = () => {
-      SAVE.setLevel(20);
-      adminToast('Nivel fijado en 20 🚀');
-      UI.refreshHome();
-    };
-    $('admStreak').onclick = () => {
-      SAVE.adminSetStreak();
-      adminToast('Racha diaria = 7 🔥 (reclama tu regalo)');
-      UI.refreshHome();
-    };
-    $('admReset').onclick = () => {
-      SAVE.reset();
-      adminUnlocked = false;
-      closeAdmin();
-      location.reload();
-    };
-    $('admMaxUpg').onclick = () => {
-      SAVE.giveAllUpg();
-      adminToast('Todas las herramientas al nivel 5 ⭐');
-      UI.refreshHome();
-    };
-    $('admAchAll').onclick = () => {
-      const rw = SAVE.achAll();
-      adminToast('Logros desbloqueados (+' + rw + ' 🪙) 🏆');
-      UI.refreshHome();
-    };
-    $('admSeasonAll').onclick = () => {
-      const n = SAVE.claimPassAll() + SAVE.claimSeasonAll();
-      adminToast('Pase y Temporada reclamados (' + n + ' recompensas) 🎫');
-      SAVE.checkAch().forEach(a => UI.popAch(a));
-      UI.refreshHome();
-    };
-    $('admChalReset').onclick = () => {
-      SAVE.chalReset();
-      adminToast('Desafío de hoy reiniciado 🌙');
-      UI.refreshHome();
+    $('regPromptCreate').onclick = goAccount;
+    $('regPromptLogin').onclick = goAccount;
+    $('regPromptGuest').onclick = () => {
+      SND.sfx.click();
+      SAVE.markRegistrationPrompted();
+      closeRegisterPrompt();
+      const next = pendingFirstRun;
+      pendingFirstRun = null;
+      if (typeof next === 'function') next();
+      else UI.showModePick();
     };
   }
 
   function bindButtons() {
-    const startMode = m => {
+    const startMode = (m) => {
       SND.sfx.click();
+      if (!canPlay()) return;
       G.setMode(m);
-      G.startPlay();
+      startPlaySafe();
     };
-    $('btnPlay').onclick = () => { SND.sfx.click(); UI.showModePick(); };
+    $('btnPlay').onclick = () => {
+      SND.sfx.click();
+      guardFirstRun(() => UI.showModePick());
+    };
     $('mpFree').onclick = () => startMode('free');
-    $('mpDuel').onclick = () => startMode('duel');
+    // Con metas, Rompe récords y Duelo (vs IA) quedan ocultos y sin acceso.
+    // Multijugador online se reactivó en v3.17.1: abre el lobby de salas.
+    if ($('mpPvp'))
+      $('mpPvp').onclick = () => {
+        SND.sfx.click();
+        UI.openMultiplayer();
+      };
     $('mpDaily').onclick = () => {
       if (SAVE.challengePlayedToday()) {
         UI.toast('Ya jugaste el desafío de hoy 🌙 ¡Vuelve mañana!', 'info');
@@ -299,44 +589,89 @@ window.APP = (function () {
     $('mpZen').onclick = () => startMode('zen');
     $('mpBoss').onclick = () => startMode('boss');
     $('mpWind').onclick = () => startMode('wind');
-    $('btnModeBack').onclick = () => { SND.sfx.click(); UI.closeModePick(); };
+    $('btnModeBack').onclick = () => {
+      SND.sfx.click();
+      UI.closeModePick();
+    };
     const btnReplay = document.getElementById('btnReplay');
-    if (btnReplay) btnReplay.onclick = () => { SND.sfx.click(); G.startPlay('replay'); };
+    if (btnReplay)
+      btnReplay.onclick = () => {
+        SND.sfx.click();
+        startPlaySafe('replay');
+      };
     const btnContinue = document.getElementById('btnContinue');
-    if (btnContinue) btnContinue.onclick = () => {
-      SND.sfx.click();
-      const m = SAVE.get().set.mode || 'free';
-      const safeMode = ['free', 'duel', 'challenge', 'zen', 'boss', 'wind'].indexOf(m) !== -1 ? m : 'free';
-      if (safeMode === 'challenge' && SAVE.challengePlayedToday()) {
-        UI.toast('Ya jugaste el desafío de hoy 🌙 Elige otro modo', 'info');
-        UI.showModePick();
-        return;
-      }
-      G.setMode(safeMode);
-      G.startPlay();
-    };
+    if (btnContinue)
+      btnContinue.onclick = () => {
+        SND.sfx.click();
+        const m = SAVE.get().set.mode || 'free';
+        const safeMode =
+          ['free', 'challenge', 'zen', 'boss', 'wind'].indexOf(m) !== -1 ? m : 'free';
+        if (safeMode === 'challenge' && SAVE.challengePlayedToday()) {
+          UI.toast('Ya jugaste el desafío de hoy 🌙 Elige otro modo', 'info');
+          UI.showModePick();
+          return;
+        }
+        guardFirstRun(() => {
+          G.setMode(safeMode);
+          startPlaySafe();
+        });
+      };
     const tutGuide = document.getElementById('btnTutorialGuide');
-    if (tutGuide) tutGuide.onclick = () => { SND.sfx.click(); UI.openGeneric('help'); };
+    if (tutGuide)
+      tutGuide.onclick = () => {
+        SND.sfx.click();
+        UI.openGeneric('help');
+      };
     const tutDone = document.getElementById('btnTutorialDone');
-    if (tutDone) tutDone.onclick = () => {
+    if (tutDone)
+      tutDone.onclick = () => {
+        SND.sfx.click();
+        SAVE.finishTutorial();
+        UI.refreshHome();
+        UI.toast('¡Listo! Pulsa JUGAR para empezar 🐤', 'good');
+      };
+    $('btnNextLevel').onclick = () => {
       SND.sfx.click();
-      SAVE.finishTutorial();
-      UI.refreshHome();
-      UI.toast('¡Listo! Pulsa JUGAR para empezar 🐤', 'good');
+      startPlaySafe();
     };
-    $('btnNextLevel').onclick = () => { SND.sfx.click(); G.startPlay(); };
-    $('btnClearHome').onclick = () => { SND.sfx.click(); G.goMenu(); };
-    $('btnPause').onclick = () => { SND.sfx.click(); G.togglePause(); };
-    $('btnResume').onclick = () => { SND.sfx.click(); G.togglePause(); };
-    $('btnRestart').onclick = () => { G.setPaused(false); SND.sfx.click(); G.startPlay(); };
-    $('btnExit').onclick = () => { G.setPaused(false); SND.sfx.click(); G.goMenu(); };
-    $('btnRetry').onclick = () => { SND.sfx.click(); G.startPlay(); };
-    $('btnOverHome').onclick = () => { SND.sfx.click(); G.goMenu(); };
+    $('btnClearHome').onclick = () => {
+      SND.sfx.click();
+      G.goMenu();
+    };
+    $('btnPause').onclick = () => {
+      SND.sfx.click();
+      G.togglePause();
+    };
+    $('btnResume').onclick = () => {
+      SND.sfx.click();
+      G.togglePause();
+    };
+    $('btnRestart').onclick = () => {
+      G.setPaused(false);
+      SND.sfx.click();
+      startPlaySafe();
+    };
+    $('btnExit').onclick = () => {
+      G.setPaused(false);
+      SND.sfx.click();
+      G.goMenu();
+    };
+    $('btnRetry').onclick = () => {
+      SND.sfx.click();
+      startPlaySafe();
+    };
+    $('btnOverHome').onclick = () => {
+      SND.sfx.click();
+      G.goMenu();
+    };
     $('btnShare').onclick = () => {
       SND.sfx.click();
       shareScore();
     };
-    $('btnGenBack').onclick = () => { SND.sfx.click(); UI.closeGeneric(); };
+    $('btnGenBack').onclick = () => {
+      SND.sfx.click();
+      UI.closeGeneric();
+    };
     $('btnHomeSound').onclick = () => {
       SND.sfx.click();
       const cur = SAVE.get().set.sfx;
@@ -347,11 +682,14 @@ window.APP = (function () {
     };
     $('dailyPill').onclick = () => {
       const r = SAVE.claimDaily();
-      if (!r) { UI.toast('Ya reclamaste tu recompensa de hoy 🎁', 'info'); return; }
+      if (!r) {
+        UI.toast('Ya reclamaste tu recompensa de hoy 🎁', 'info');
+        return;
+      }
       SND.sfx.level();
       UI.toast('🎁 Recompensa diaria: +' + r.reward + ' 🪙 (racha 🔥' + r.streak + ')', 'good');
       UI.refreshHome();
-      SAVE.checkAch().forEach(a => UI.popAch(a));
+      SAVE.checkAch().forEach((a) => UI.popAch(a));
     };
     $('dailyRunPill').onclick = () => {
       if (SAVE.challengePlayedToday()) {
@@ -359,35 +697,73 @@ window.APP = (function () {
         return;
       }
       SND.sfx.click();
-      G.startPlay('challenge');
+      guardFirstRun(() => startPlaySafe('challenge'));
     };
-    document.querySelectorAll('[data-nav]').forEach(b => {
-      b.onclick = () => { SND.sfx.click(); UI.openGeneric(b.getAttribute('data-nav'), b.getAttribute('data-tab')); };
+    document.querySelectorAll('[data-nav]').forEach((b) => {
+      b.onclick = () => {
+        SND.sfx.click();
+        UI.openGeneric(b.getAttribute('data-nav'), b.getAttribute('data-tab'));
+      };
     });
 
     // cerrar modal con click fuera
-    $('modal').addEventListener('click', e => { if (e.target === $('modal')) $('modal').classList.add('hidden'); });
+    $('modal').addEventListener('click', (e) => {
+      if (e.target === $('modal')) $('modal').classList.add('hidden');
+    });
 
-    // PWA
+    // PWA: el service worker ya hace skipWaiting()+clients.claim(), pero sin
+    // esto la pestaña abierta seguía usando los archivos viejos ya cargados
+    // en memoria hasta que el jugador cerraba y abría todo de nuevo a mano
+    // (por eso una actualización podía "no notarse"). Con este aviso, en
+    // cuanto el nuevo service worker toma el control se recarga una sola vez.
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
-      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => { });
+      navigator.serviceWorker
+        .register('sw.js', { updateViaCache: 'none' })
+        .then((reg) => {
+          if (reg && reg.update) reg.update().catch(() => {});
+        })
+        .catch(() => {});
+      let reloading = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (reloading) return;
+        reloading = true;
+        if (sessionStorage.getItem('swReloaded') === '1') return; // evita bucles
+        sessionStorage.setItem('swReloaded', '1');
+        location.reload();
+      });
+      window.addEventListener('load', () => {
+        setTimeout(() => sessionStorage.removeItem('swReloaded'), 4000);
+      });
     }
   }
 
   function shareScore() {
     const s = SAVE.get();
-    const msg = '🐤 Pío Vuelo: marqué ' + G.getScore() + ' pts 🏆 y volé ' + Math.floor(G.getDist()) + ' m. ¡Rétame!';
+    const msg =
+      '🐤 Pío Vuelo: marqué ' +
+      G.getScore() +
+      ' pts 🏆 y volé ' +
+      Math.floor(G.getDist()) +
+      ' m. ¡Rétame!';
     const done = () => {
-      if (!s.stats.shared) { s.stats.shared = 1; SAVE.save(); }
-      SAVE.checkAch().forEach(a => UI.popAch(a));
+      if (!s.stats.shared) {
+        s.stats.shared = 1;
+        SAVE.save();
+      }
+      SAVE.checkAch().forEach((a) => UI.popAch(a));
     };
     if (navigator.share) {
-      navigator.share({ title: 'Pío Vuelo', text: msg })
+      navigator
+        .share({ title: 'Pío Vuelo', text: msg })
         .then(done)
         .catch(() => UI.toast('Compartir cancelado', 'info'));
     } else if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(msg)
-        .then(() => { done(); UI.toast('📋 Marcador copiado al portapapeles', 'good'); })
+      navigator.clipboard
+        .writeText(msg)
+        .then(() => {
+          done();
+          UI.toast('📋 Marcador copiado al portapapeles', 'good');
+        })
         .catch(() => UI.toast('No se pudo compartir', ''));
     } else {
       UI.toast('Compartir no disponible en este dispositivo', '');
@@ -397,18 +773,36 @@ window.APP = (function () {
   /* --- Puente Android --- */
   window.__appBack = function () {
     const mp = document.getElementById('screen-modepick');
-    if (mp && !mp.classList.contains('hidden')) { UI.closeModePick(); return 'handled'; }
-    if (!$('adminModal').classList.contains('hidden')) { closeAdmin(); return 'handled'; }
-    if (!$('modal').classList.contains('hidden')) { $('modal').classList.add('hidden'); return 'handled'; }
-    if (G.getState() === 'cleared') { G.goMenu(); return 'handled'; }
+    if (mp && !mp.classList.contains('hidden')) {
+      UI.closeModePick();
+      return 'handled';
+    }
+    if (!$('registerPrompt').classList.contains('hidden')) {
+      closeRegisterPrompt();
+      return 'handled';
+    }
+    if (!$('modal').classList.contains('hidden')) {
+      $('modal').classList.add('hidden');
+      return 'handled';
+    }
+    if (G.getState() === 'cleared') {
+      G.goMenu();
+      return 'handled';
+    }
     if (G.isPlay()) {
       G.togglePause();
       return 'handled';
     }
-    if (UI.current()) { UI.closeGeneric(); return 'handled'; }
+    if (UI.current()) {
+      UI.closeGeneric();
+      return 'handled';
+    }
     const st = G.getState();
     if (st === 'menu') return 'exit';
-    if (st === 'over') { G.goMenu(); return 'handled'; }
+    if (st === 'over') {
+      G.goMenu();
+      return 'handled';
+    }
     return 'handled';
   };
   window.__appShouldExit = function () {
@@ -418,18 +812,29 @@ window.APP = (function () {
 
   function boot() {
     bindButtons();
-    bindAdmin();
+    bindRegistrationPrompt();
     bindInput();
+    if (window.RADAR && RADAR.init) RADAR.init();
+    // La portada también puede iniciar el desafío diario desde un aviso.
+    window.__pioFirstRunGuard = guardFirstRun;
     runLoading();
     window.addEventListener('resize', () => G.resize());
 
     // Pantalla apagada / app en segundo plano: paralizar bucle + música, y reanudar al volver
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) G.suspend();
-      else G.resumeLoop();
+      else {
+        G.resumeLoop();
+        throttledRefreshRemoteState(); // al volver, que la config/eventos/catálogo estén al día
+      }
     });
-    window.addEventListener('pagehide', () => { G.suspend(); });
-    window.addEventListener('pageshow', () => { G.resumeLoop(); });
+    startRemoteRefreshLoop();
+    window.addEventListener('pagehide', () => {
+      G.suspend();
+    });
+    window.addEventListener('pageshow', () => {
+      G.resumeLoop();
+    });
   }
 
   return { boot };
