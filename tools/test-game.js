@@ -2313,6 +2313,31 @@ section('25. MULTIJUGADOR ONLINE: LÓGICA BASE Y SALAS AJENAS');
   ok(G.getState() === 'play', 'startPvp con una sala propia arranca la carrera');
   G.goMenu();
   ok(G.getMode() !== 'pvp', 'salir al menú libera el modo multijugador');
+
+  // Bug real: al caer en multijugador, state sigue en 'play' a propósito
+  // (el superviviente sigue viéndose en pantalla), pero eso dejaba que el
+  // ave muerta siguiera "volando" porque flap() solo miraba el state.
+  G.setMode('free');
+  G.startPvp(myRoom);
+  G.flap(); // primer aleteo: arranca el vuelo (readyTap -> false)
+  // killBird() marca bird.dead = true antes de llamar a endRun() -> pvpDeath():
+  // se reproduce aquí mismo, ya que __test.pvpDeath() por sí solo no lo hace.
+  G.__test.bird().dead = true;
+  G.__test.pvpDeath('choque');
+  ok(G.getState() === 'play', 'tras morir en pvp la carrera sigue en pantalla (espectador)');
+  // flapPhys() siempre deja la misma vy (constante según la skin), así que
+  // comparar contra "la vy justo después de caer" no distinguiría un aleteo
+  // bloqueado de uno aplicado de nuevo. En su lugar se simula que el ave ya
+  // venía cayendo (vy positiva = hacia abajo) y se comprueba que aletear ya
+  // no la vuelve a impulsar hacia arriba.
+  G.__test.bird().vy = 400;
+  G.flap();
+  ok(
+    G.__test.bird().vy === 400,
+    'el aleteo ya no mueve al ave muerta en modo espectador',
+    'vy tras intentar aletear muerto: ' + G.__test.bird().vy,
+  );
+  G.goMenu();
 }
 
 /* ---------------- 26. Modo Con metas, récords y radar ---------------- */

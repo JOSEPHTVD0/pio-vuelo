@@ -1560,7 +1560,10 @@ window.G = (function () {
   }
 
   function flap() {
-    if (paused || resumeLeft > 0 || state !== 'play' || replayMode) return; // en el Replay los aleteos los pone la grabación
+    // En multijugador la muerte no cierra el duelo (state sigue en 'play' para
+    // que el superviviente siga viéndose en pantalla): sin este chequeo, al
+    // caído le seguía funcionando el aleteo como si su ave siguiera viva.
+    if (paused || resumeLeft > 0 || state !== 'play' || replayMode || !bird || bird.dead) return; // en el Replay los aleteos los pone la grabación
     SND.unlock();
     SND.sfx.flap();
     if (readyTap) {
