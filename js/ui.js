@@ -2364,6 +2364,9 @@ window.UI = (function () {
       lockedByWeek = {};
     list.forEach((item) => {
       if (SAVE.owns(ownedList, item.id)) owned.push(item);
+      // Objeto sin precio y que aún no se posee: nunca debería poder "comprarse"
+      // gratis (p.ej. restos de catálogo mal configurados). Se oculta.
+      else if (!(item.price > 0)) return;
       else if (item.week && !DAT.isUnlocked(item))
         (lockedByWeek[item.week] = lockedByWeek[item.week] || []).push(item);
       else avail.push(item);

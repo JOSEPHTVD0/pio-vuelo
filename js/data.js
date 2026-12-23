@@ -6092,6 +6092,9 @@ window.DAT = (function () {
         const o = group[id] || {};
         if (!it) {
           if (CREATABLE_CATALOG_TYPES.indexOf(type) === -1) return;
+          // Las variantes "-gold" son exclusivas de la Caja Sorpresa (ver makeGold):
+          // nunca deben poder crearse ni venderse como objeto de catálogo aparte.
+          if (type === 'skins' && /-gold$/.test(id)) return;
           it = buildNewCatalogItem(type, id, o);
           list.push(it);
         }

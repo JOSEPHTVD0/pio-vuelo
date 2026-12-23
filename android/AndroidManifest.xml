@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.piovuelo.game"
-    android:versionCode="60"
-    android:versionName="3.17.4">
+    android:versionCode="61"
+    android:versionName="3.17.5">
 
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.INTERNET" />
