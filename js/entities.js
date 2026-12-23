@@ -395,6 +395,173 @@ window.ENTS = (function () {
       ctx.fill();
     }
 
+    // Cuernos (Minotauro, Triceratops, Quimera): tres puntas en la cabeza.
+    if (skin.horns) {
+      ctx.fillStyle = skin.beak || '#5d4037';
+      [-r * 0.3, 0, r * 0.3].forEach((hx, i) => {
+        const hh = i === 1 ? r * 0.55 : r * 0.4;
+        ctx.beginPath();
+        ctx.moveTo(hx - r * 0.12, -r * 0.75);
+        ctx.lineTo(hx, -r * 0.75 - hh);
+        ctx.lineTo(hx + r * 0.12, -r * 0.75);
+        ctx.closePath();
+        ctx.fill();
+      });
+    }
+
+    // Orejas de búho: penachos triangulares + disco facial.
+    if (skin.owlEars) {
+      ctx.fillStyle = wingC;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.5, -r * 0.55);
+      ctx.lineTo(-r * 0.68, -r * 1.08);
+      ctx.lineTo(-r * 0.18, -r * 0.68);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(r * 0.1, -r * 0.62);
+      ctx.lineTo(r * 0.02, -r * 1.12);
+      ctx.lineTo(r * 0.48, -r * 0.72);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+      ctx.lineWidth = r * 0.08;
+      ctx.beginPath();
+      ctx.arc(eyeX, -r * 0.28, r * 0.52, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Orejas de zorro + cola esponjosa de punta clara (Zorro Ártico, Kitsune, Yeti).
+    if (skin.foxEars) {
+      ctx.fillStyle = wingC;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.35, -r * 0.6);
+      ctx.lineTo(-r * 0.5, -r * 1.15);
+      ctx.lineTo(-r * 0.05, -r * 0.72);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(r * 0.2, -r * 0.65);
+      ctx.lineTo(r * 0.4, -r * 1.15);
+      ctx.lineTo(r * 0.6, -r * 0.68);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.46, -r * 0.95);
+      ctx.lineTo(-r * 0.5, -r * 1.15);
+      ctx.lineTo(-r * 0.32, -r * 0.98);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(-r * 1.15, r * 0.35, r * 0.22, r * 0.18, -0.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Pico de rapaz: ceja marcada + pico ganchudo (Halcón, Cóndor, Cuervo, Milano).
+    if (skin.raptorBeak) {
+      ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+      ctx.lineWidth = r * 0.1;
+      ctx.beginPath();
+      ctx.moveTo(eyeX - r * 0.2, -r * 0.5);
+      ctx.lineTo(eyeX + r * 0.35, -r * 0.58);
+      ctx.stroke();
+      ctx.fillStyle = skin.beak;
+      ctx.beginPath();
+      ctx.moveTo(eyeX + r * 0.25, -r * 0.1);
+      ctx.quadraticCurveTo(eyeX + r * 0.95, r * 0.0, eyeX + r * 0.5, r * 0.22);
+      ctx.quadraticCurveTo(eyeX + r * 0.3, r * 0.12, eyeX + r * 0.25, -r * 0.1);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Cuello largo + cresta de nuca (Garza, Cisne, Flamenco, Faisán).
+    if (skin.longNeck) {
+      ctx.fillStyle = body;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.1, -r * 0.7);
+      ctx.quadraticCurveTo(r * 0.2, -r * 1.15, r * 0.42, -r * 1.35);
+      ctx.quadraticCurveTo(r * 0.58, -r * 1.15, r * 0.35, -r * 0.75);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = wingC;
+      ctx.lineWidth = r * 0.06;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.4, -r * 1.3);
+      ctx.lineTo(r * 0.55, -r * 1.48);
+      ctx.moveTo(r * 0.46, -r * 1.26);
+      ctx.lineTo(r * 0.66, -r * 1.4);
+      ctx.stroke();
+    }
+
+    // Pico enorme de colores (Tucán, Pelícano, Loro, Martín Pescador).
+    if (skin.bigBeak) {
+      ctx.fillStyle = skin.beak;
+      ctx.beginPath();
+      ctx.moveTo(eyeX + r * 0.2, -r * 0.18);
+      ctx.lineTo(eyeX + r * 1.15, r * 0.02);
+      ctx.lineTo(eyeX + r * 0.2, r * 0.32);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(eyeX + r * 0.25, r * 0.07);
+      ctx.lineTo(eyeX + r * 0.95, r * 0.09);
+      ctx.stroke();
+    }
+
+    // Tentáculos ondulantes (Kraken, Medusa, Pulpo).
+    if (skin.tentacles) {
+      ctx.strokeStyle = wingC;
+      ctx.lineWidth = r * 0.14;
+      ctx.lineCap = 'round';
+      for (let i = -1; i <= 1; i++) {
+        const bx = i * r * 0.45;
+        ctx.beginPath();
+        ctx.moveTo(bx, r * 0.55);
+        ctx.quadraticCurveTo(
+          bx + Math.sin(t * 3 + i) * r * 0.25,
+          r * 0.95,
+          bx + Math.sin(t * 3 + i + 1) * r * 0.15,
+          r * 1.3,
+        );
+        ctx.stroke();
+      }
+    }
+
+    // Grandes alas emplumadas desplegadas (Valkiria, Grifo, Arpía, Quimera).
+    if (skin.wingsFeather) {
+      ctx.save();
+      ctx.fillStyle = wingC;
+      ctx.globalAlpha *= 0.9;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.6, -r * 0.1);
+      ctx.quadraticCurveTo(-r * 1.2, -r * 0.4, -r * 1.35, r * 0.15);
+      ctx.quadraticCurveTo(-r * 1.0, r * 0.05, -r * 0.7, r * 0.35);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(r * 0.55, -r * 0.1);
+      ctx.quadraticCurveTo(r * 1.15, -r * 0.36, r * 1.3, r * 0.2);
+      ctx.quadraticCurveTo(r * 0.95, r * 0.08, r * 0.65, r * 0.35);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Cola de sirena en vez de patas (Sirena).
+    if (skin.mermaidTail) {
+      ctx.fillStyle = wingC;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.2, r * 0.55);
+      ctx.quadraticCurveTo(0, r * 1.05, r * 0.35, r * 0.95);
+      ctx.quadraticCurveTo(r * 0.1, r * 1.3, -r * 0.3, r * 1.25);
+      ctx.quadraticCurveTo(-r * 0.5, r * 0.9, -r * 0.2, r * 0.55);
+      ctx.closePath();
+      ctx.fill();
+    }
+
     // EVOLUCIÓN: etapa 2 añade un penacho dorado; etapa 3 (y toda dorada) añade aura y chispas
     if (opts.stage >= 2) {
       ctx.fillStyle = '#ffd54f';

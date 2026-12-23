@@ -389,6 +389,22 @@ function makeClient(ws) {
     await evalJs('G.__test.setPvp(null); G.__test.pvpGhostReset(); G.goMenu()');
     await sleep(200);
 
+    // Catálogo de skins (v3.17.4): tras quitar duplicados, reasignar formas
+    // nuevas (cuernos, orejas de búho/zorro, pico de rapaz, cuello largo,
+    // pico enorme, tentáculos, alas emplumadas, cola de sirena) y sumar aves
+    // nuevas, se dibuja CADA skin del catálogo real en un canvas aparte para
+    // confirmar que ninguna combinación de rasgos lanza un error en tiempo
+    // de ejecución (no solo que el archivo tenga sintaxis válida).
+    const skinDrawReport = await evalJs(
+      "(function(){const ids=DAT.SKINS.map(s=>s.id); const c=document.createElement('canvas'); c.width=c.height=80; const cx=c.getContext('2d'); const bad=[]; ids.forEach(id=>{try{const sk=DAT.getSkin(id); cx.save(); cx.translate(40,40); ENTS.drawBird(cx,0,0,{skin:sk,t:1,wingPhase:0.3,squash:1,scale:1,rot:0,r:20,stage:0}); cx.restore();}catch(e){bad.push(id+':'+e.message);}}); return JSON.stringify({total:ids.length, bad});})()",
+    );
+    const skinDrawParsed = JSON.parse(skinDrawReport);
+    ok(
+      skinDrawParsed.bad.length === 0,
+      `las ${skinDrawParsed.total} skins del catálogo se dibujan sin errores`,
+      JSON.stringify(skinDrawParsed.bad),
+    );
+
     await evalJs("SAVE.setSetting('vib', false)");
     await evalJs(
       "SAVE.logMatch({mode:'goal',map:'day',pipes:15,score:40,coins:3,time:22,dist:90,result:'Meta 15/15 · completada',participants:[{name:'Pío',score:40,pipes:15,finished:true}]}); SAVE.logMatch({mode:'free',map:'day',pipes:8,score:21,coins:1,time:18,dist:60,result:'Vuelo libre',participants:[{name:'Pío',score:21,pipes:8}]})",

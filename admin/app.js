@@ -1028,6 +1028,62 @@ if ($('plBulkDelete'))
       toast(e.message, true);
     }
   };
+if ($('plBulkResetProgress'))
+  $('plBulkResetProgress').onclick = async () => {
+    if (role !== 'superadmin') {
+      toast('Solo un superadmin puede reiniciar progresos', true);
+      return;
+    }
+    const uids = [...playersSelected];
+    if (!uids.length) {
+      toast('Selecciona al menos un jugador', true);
+      return;
+    }
+    if (
+      !(await confirmAsk(
+        'Reiniciar progreso de seleccionados',
+        `Se borrará todo el progreso (monedas, nivel, objetos, pase y estadísticas) de ${uids.length} cuenta(s). La cuenta sigue existiendo, pero vuelve al estado inicial. Esta acción no se puede deshacer.`,
+      ))
+    )
+      return;
+    try {
+      let n = 0;
+      for (const uid of uids) {
+        try {
+          const row = playersLastRows.find((p) => p.uid === uid);
+          const name = (row && row.name) || 'Jugador';
+          await writeSave(uid, blankSave(name), (await loadSave(uid)).meta);
+          await syncProfileSummary(uid, {
+            level: 1,
+            xp: 0,
+            coins: 0,
+            parts: 0,
+            shields: 0,
+            best: 0,
+            flights: 0,
+            pipes: 0,
+            distance: 0,
+          });
+          n++;
+        } catch (e2) {
+          /* sigue con los demás aunque uno falle */
+        }
+      }
+      await audit(
+        'bulk_reiniciar_progreso',
+        'account',
+        'multiple',
+        `Selección múltiple: reinició el progreso de ${n} jugador(es)`,
+        '',
+        'warn',
+      );
+      toast(`Progreso reiniciado de ${n} jugador(es)`);
+      playersSelected = new Set();
+      loadPlayers($('playerSearch').value.trim());
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
 
 function openPlayer(p) {
   if (!p) return;
@@ -3893,6 +3949,25 @@ $('catSelAll').onchange = () => {
   else rows.forEach((r) => catSelected.delete(r.id));
   renderCatTable();
 };
+// IDs cuyo precio 0 es intencional (opción "ninguno"/por defecto): no cuentan
+// como "sin precio" aunque el tipo use el modo de precio normal.
+const FREE_DEFAULT_IDS = new Set(['classic', 'fx-none', 'day', 'bg-cielo', 'fl-pasto', 'rug-nada']);
+if ($('catSelNoPrice'))
+  $('catSelNoPrice').onclick = () => {
+    const type = $('catType').value;
+    if (catalogFieldMode(type) !== 'price') {
+      toast('Este tipo no usa precio', true);
+      return;
+    }
+    const rows = catVisibleRows().filter((r) => !(num(r.price) > 0) && !FREE_DEFAULT_IDS.has(r.id));
+    if (!rows.length) {
+      toast('No hay objetos sin precio en la vista actual');
+      return;
+    }
+    rows.forEach((r) => catSelected.add(r.id));
+    renderCatTable();
+    toast(`${rows.length} objeto(s) sin precio seleccionados`);
+  };
 $('catSave').onclick = async () => {
   const id = $('catId').value.trim();
   if (!id) {
@@ -3913,6 +3988,18 @@ $('catSave').onclick = async () => {
     };
     if (mode === 'price') {
       patch.price = Math.max(0, num($('catPrice').value));
+      // Precio 0 solo tiene sentido para las opciones "ninguno"/por defecto;
+      // si se deja en 0 por error en cualquier otro objeto, se confirma antes
+      // de guardar para no publicar algo gratis sin querer.
+      if (!patch.price && !FREE_DEFAULT_IDS.has(id)) {
+        if (
+          !(await confirmAsk(
+            '¿Guardar con precio 0?',
+            `"${id}" se guardará sin precio (gratis). Si no era la intención, escribe un precio antes de guardar.`,
+          ))
+        )
+          return;
+      }
       patch.enabled = $('catEnabled').checked;
     } else if (mode === 'toggle') {
       patch.enabled = $('catEnabled').checked;
