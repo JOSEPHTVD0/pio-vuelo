@@ -1356,8 +1356,16 @@ section('16. INTERFAZ: pantallas, navegación e inicio');
   ok(uiSrc.indexOf('function renderInventory') !== -1, 'existe la pantalla de inventario');
   ok(uiSrc.indexOf('function renderStats') !== -1, 'existe la pantalla de estadísticas');
   ok(uiSrc.indexOf('function renderHelp') !== -1, 'existe la pantalla de ayuda');
-  ok(mainSrc.indexOf("getElementById('btnContinue')") !== -1, 'Continuar tiene acción real');
-  ok(mainSrc.indexOf("getElementById('btnTutorialDone')") !== -1, 'el tutorial se puede cerrar');
+  ok(
+    mainSrc.indexOf("getElementById('btnContinue')") !== -1 ||
+      mainSrc.indexOf('getElementById("btnContinue")') !== -1,
+    'Continuar tiene acción real',
+  );
+  ok(
+    mainSrc.indexOf("getElementById('btnTutorialDone')") !== -1 ||
+      mainSrc.indexOf('getElementById("btnTutorialDone")') !== -1,
+    'el tutorial se puede cerrar',
+  );
   ok(
     mainSrc.indexOf('setMasterVol') === -1 ? true : mainSrc.indexOf('st.volG') !== -1,
     'el volumen general se aplica al arrancar',
@@ -2263,10 +2271,9 @@ section('25. MULTIJUGADOR ONLINE: LÓGICA DORMIDA Y SALAS BLOQUEADAS');
     'sin marca de tiempo se espera el máximo',
   );
 
-  // Integración retirada: las salas antiguas ya no arrancan carreras.
-  // MP queda como código dormido; el backend sigue igual para compatibilidad.
-  const calls = { progress: [], finish: [], leave: 0 };
-  const room = {
+  // Una sala a la que no perteneces (ningún lado coincide con tu uid local)
+  // nunca arranca una carrera, pertenezca o no el modo a la lista retirada.
+  const foreignRoom = {
     code: 'ABC234',
     state: 'playing',
     seed: 4321,
@@ -2275,16 +2282,37 @@ section('25. MULTIJUGADOR ONLINE: LÓGICA DORMIDA Y SALAS BLOQUEADAS');
     guest: { uid: 'uid-mp-2', name: 'Rival', score: 0 },
   };
   G.setMode('free');
-  G.startPvp(room);
-  ok(G.getMode() !== 'pvp', 'startPvp ya no activa el modo multijugador');
-  ok(G.getState() !== 'play', 'una sala antigua no arranca ninguna carrera');
-  ok(
-    calls.progress.length === 0 && calls.finish.length === 0 && calls.leave === 0,
-    'el juego no publica ni cierra salas del modo retirado',
-  );
+  G.startPvp(foreignRoom);
+  ok(G.getMode() !== 'pvp', 'una sala ajena no activa el modo multijugador');
+  ok(G.getState() !== 'play', 'una sala a la que no perteneces no arranca nada');
   G.setMode('pvp');
-  ok(G.getMode() !== 'pvp', 'setMode rechaza el modo multijugador');
-  sandbox.CLOUD = undefined;
+  ok(G.getMode() !== 'pvp', "setMode('pvp') no hace nada: solo startPvp(room) puede activarlo");
+
+  // v3.17.1: el multijugador online se reactivó. Con una sala válida a la
+  // que sí perteneces (el sandbox no tiene CLOUD, así que el uid local es
+  // '' — se simula perteneciendo con host.uid === ''), startPvp debe
+  // arrancar de verdad la carrera.
+  const myRoom = {
+    code: 'XYZ999',
+    state: 'playing',
+    seed: 1234,
+    config: {
+      mode: 'free',
+      winBy: 'survival',
+      pipes: 0,
+      time: 0,
+      map: 'night',
+    },
+    host: { uid: '', name: 'Yo', score: 0 },
+    guest: { uid: 'uid-mp-2', name: 'Rival', score: 0 },
+  };
+  G.goMenu();
+  G.setMode('free');
+  G.startPvp(myRoom);
+  ok(G.getMode() === 'pvp', 'startPvp con una sala propia sí activa el multijugador');
+  ok(G.getState() === 'play', 'startPvp con una sala propia arranca la carrera');
+  G.goMenu();
+  ok(G.getMode() !== 'pvp', 'salir al menú libera el modo multijugador');
 }
 
 /* ---------------- 26. Modo Con metas, récords y radar ---------------- */
@@ -2535,13 +2563,23 @@ section('27. SUPERVIVENCIA, DATOS DORMIDOS Y ADMIN EXTERNO');
 /* ---------------- 28. Retirada efectiva y admin externo ---------------- */
 section('28. MODOS RETIRADOS, ESTADÍSTICAS/PROGRESO Y ADMIN EXTERNO');
 {
-  ['goal', 'record', 'duel', 'pvp'].forEach((m) => {
+  ['goal', 'record', 'duel'].forEach((m) => {
     G.goMenu();
     G.setMode(m);
     ok(G.getMode() !== m, 'setMode bloquea el modo retirado ' + m);
     G.startPlay(m);
     ok(G.getState() !== 'play', 'startPlay bloquea el modo retirado ' + m);
   });
+  // 'pvp' ya no está retirado (v3.17.1), pero tampoco se selecciona como un
+  // modo normal: solo arranca a través de startPvp(room), nunca a mano.
+  G.goMenu();
+  G.setMode('pvp');
+  ok(G.getMode() !== 'pvp', "setMode('pvp') no hace nada: no es un modo elegible a mano");
+  G.startPlay('pvp');
+  ok(
+    G.getState() !== 'play',
+    "startPlay('pvp') sin una sala preparada por startPvp no arranca nada",
+  );
   G.goMenu();
   G.setMode('free');
   G.startPlay('free');
@@ -2554,12 +2592,16 @@ section('28. MODOS RETIRADOS, ESTADÍSTICAS/PROGRESO Y ADMIN EXTERNO');
     'Estadísticas y Progreso no están en la navegación',
   );
   ok(!/adminModal|adminPin|adminPerks/.test(html), 'no queda panel admin dentro del juego');
-  ['mpGoal', 'mpRecord', 'mpDuel', 'mpPvp'].forEach((id) => {
+  ['mpGoal', 'mpRecord', 'mpDuel'].forEach((id) => {
     ok(
       new RegExp('id="' + id + '"[^>]*hidden[^>]*disabled').test(html),
       id + ' queda oculto y desactivado',
     );
   });
+  ok(
+    html.includes('id="mpPvp"') && !/id="mpPvp"[^>]*(hidden|disabled)/.test(html),
+    'mpPvp (Multijugador) ya no está oculto ni desactivado',
+  );
   const main = fs.readFileSync(path.join(ROOT, 'js/main.js'), 'utf8');
   ok(
     !/ADMIN_PIN|bindAdmin\(|openAdmin\(|renderAdminExtras\(/.test(main),

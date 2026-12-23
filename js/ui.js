@@ -1108,11 +1108,10 @@ window.UI = (function () {
     }
   }
 
+  // Reactivado en v3.17.1: el lobby es una pantalla genérica (z-index 50) y
+  // la elección de modo queda por encima (55), así que hay que cerrarla o el
+  // botón parece no hacer nada.
   function openMultiplayer() {
-    if (typeof toast === 'function') toast('El multijugador ya no está disponible', 'info');
-    return;
-    // El lobby es una pantalla genérica (z-index 50) y la elección de modo
-    // queda por encima (55): hay que cerrarla o el botón parece no hacer nada.
     modePickOpen = false;
     $('screen-modepick').classList.add('hidden');
     openGeneric('pvp');
@@ -1199,7 +1198,6 @@ window.UI = (function () {
   }
 
   function renderMultiplayer() {
-    // CÓDIGO DORMIDO — modo retirado. Conservado solo por compatibilidad.
     const body = $('genBody');
     body.innerHTML = '';
     if (mpRoom) {
@@ -1956,8 +1954,9 @@ window.UI = (function () {
 
   /* ---------- Navegación genérica ---------- */
   function openGeneric(kind, tab) {
-    // Secciones retiradas del juego: Estadísticas, Progreso y modos antiguos.
-    if (kind === 'stats' || kind === 'progress' || kind === 'pvp' || kind === 'goal') {
+    // Secciones retiradas del juego: Estadísticas, Progreso y "con metas".
+    // El multijugador ("pvp") se reactivó en v3.17.1.
+    if (kind === 'stats' || kind === 'progress' || kind === 'goal') {
       toast('Esa sección ya no está disponible', 'info');
       return;
     }
@@ -1987,6 +1986,7 @@ window.UI = (function () {
       inventory: 'INVENTARIO',
       help: 'AYUDA',
       events: 'EVENTOS',
+      pvp: 'MULTIJUGADOR',
     };
     $('genTitle').textContent = titles[kind] || '';
     $('genCoins').textContent = SAVE.get().coins;
@@ -2023,6 +2023,9 @@ window.UI = (function () {
         break;
       case 'events':
         renderEvents();
+        break;
+      case 'pvp':
+        renderMultiplayer();
         break;
       default:
         break;

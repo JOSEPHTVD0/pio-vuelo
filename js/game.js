@@ -89,8 +89,9 @@ window.G = (function () {
   let airborne = false;
   let pendingAutoTools = false; // diferir habilidades automáticas hasta el primer aleteo real
   // Modos retirados del juego: se conservan en el código para no romper guardados antiguos,
-  // pero ningún acceso puede volver a iniciarlos.
-  const BLOCKED_MODES = new Set(['goal', 'record', 'duel', 'pvp']);
+  // pero ningún acceso puede volver a iniciarlos. El multijugador ('pvp') se
+  // reactivó en v3.17.1 y ya no está en esta lista.
+  const BLOCKED_MODES = new Set(['goal', 'record', 'duel']);
   function blockedMode(m) {
     return BLOCKED_MODES.has(m);
   }
@@ -2441,10 +2442,15 @@ window.G = (function () {
       m === 'replay' ||
       m === 'zen' ||
       m === 'boss' ||
-      m === 'wind';
+      m === 'wind' ||
+      m === 'pvp';
     if (m !== undefined && !valid) return; // modos no disponibles no inician vuelo
+    // 'pvp' solo arranca a través de startPvp(room), que prepara el objeto
+    // `pvp` (sala, lado, config) antes de llamar aquí. Sin eso no hay nada
+    // que jugar: evita un estado "play" en modo pvp sin datos de la carrera.
+    if (m === 'pvp' && !pvp) return;
     if (blockedMode(m) || blockedMode(mode)) {
-      // Con metas, Rompe récords, Duelo y Multijugador están retirados.
+      // Con metas, Rompe récords y Duelo (vs IA) siguen retirados.
       if (typeof UI !== 'undefined' && UI.toast) UI.toast('Ese modo ya no está disponible', 'info');
       return;
     }
@@ -3100,7 +3106,9 @@ window.G = (function () {
     if (typeof UI !== 'undefined' && UI.updateEffectTimers) UI.updateEffectTimers([]);
     pvpCleanup(); // salir del multijugador cierra/libera la sala
     if (window.RADAR) RADAR.setActive(false);
-    if (mode === 'challenge' || mode === 'replay') {
+    if (mode === 'challenge' || mode === 'replay' || mode === 'pvp') {
+      // 'pvp' nunca es un modo "de fondo": al salir se vuelve al que estaba
+      // guardado antes de entrar a la sala (igual que challenge/replay).
       const saved = SAVE.get().set.mode;
       mode =
         blockedMode(saved) || !['free', 'challenge', 'zen', 'boss', 'wind'].includes(saved)

@@ -572,7 +572,13 @@ window.APP = (function () {
       guardFirstRun(() => UI.showModePick());
     };
     $('mpFree').onclick = () => startMode('free');
-    // Con metas, Rompe récords, Duelo y Multijugador quedan ocultos y sin acceso.
+    // Con metas, Rompe récords y Duelo (vs IA) quedan ocultos y sin acceso.
+    // Multijugador online se reactivó en v3.17.1: abre el lobby de salas.
+    if ($('mpPvp'))
+      $('mpPvp').onclick = () => {
+        SND.sfx.click();
+        UI.openMultiplayer();
+      };
     $('mpDaily').onclick = () => {
       if (SAVE.challengePlayedToday()) {
         UI.toast('Ya jugaste el desafío de hoy 🌙 ¡Vuelve mañana!', 'info');
