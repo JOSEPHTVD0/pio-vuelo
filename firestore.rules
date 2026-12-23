@@ -217,10 +217,16 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow delete: if isSuperadmin();
 
+      /* 'resetAt' es opcional: lo escribe el panel (ver más abajo) para
+         marcar un reinicio de progreso (admin/app.js -> resetMarker,
+         js/cloud.js -> RESET_APPLIED_PREFIX). Con merge:true el campo se
+         arrastra en cada escritura normal del jugador aunque este no lo
+         mande él mismo, así que debe seguir permitido en hasOnly() o el
+         primer guardado tras un reinicio quedaría rechazado para siempre. */
       allow create, update: if isSelf(uid)
         && request.resource.data.keys().hasOnly([
           'uid', 'username', 'nameKey', 'save', 'saveLevel', 'saveBest',
-          'saveFlights', 'saveAt', 'updatedAt', 'schema'
+          'saveFlights', 'saveAt', 'updatedAt', 'schema', 'resetAt'
         ])
         && request.resource.data.keys().hasAll([
           'uid', 'username', 'nameKey', 'save', 'saveLevel', 'saveBest',
@@ -238,7 +244,8 @@ service cloud.firestore {
         && intIn(request.resource.data.saveFlights, 0, 100000000)
         && request.resource.data.saveAt is int
         && request.resource.data.updatedAt == request.time
-        && request.resource.data.schema == 1;
+        && request.resource.data.schema == 1
+        && (!('resetAt' in request.resource.data) || request.resource.data.resetAt is int);
 
       allow create, update: if canManage()
         && request.resource.data.save is string
