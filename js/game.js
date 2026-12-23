@@ -1144,7 +1144,10 @@ window.G = (function () {
       runSeconds += dt;
       if (mode === 'pvp' && pvp && !pvp.done) {
         pvp.reportT = (pvp.reportT || 0) + dt;
-        if (pvp.reportT >= 0.75) {
+        // Antes 0.75s: el rival se sentía "a saltos" en el radar. Reportar
+        // más seguido (sigue siendo barato: son duelos 1v1, no una sala
+        // masiva) + la interpolación del radar hacen que se vea fluido.
+        if (pvp.reportT >= 0.4) {
           pvp.reportT = 0;
           pvpReport(false);
         }

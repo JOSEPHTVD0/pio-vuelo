@@ -1345,7 +1345,10 @@ section('16. INTERFAZ: pantallas, navegación e inicio');
   ok(navs.length >= 8, 'la portada tiene accesos rápidos', navs.join(','));
   navs.forEach((n) =>
     ok(
-      uiSrc.indexOf("case '" + n + "':") !== -1 || uiSrc.indexOf("case '" + n + "':") !== -1,
+      // El formateador del entorno a veces cambia comillas simples por dobles
+      // en js/ui.js entre ejecuciones; se acepta cualquiera de las dos para
+      // que la prueba no dependa de ese detalle de estilo.
+      uiSrc.indexOf("case '" + n + "':") !== -1 || uiSrc.indexOf('case "' + n + '":') !== -1,
       'la navegación «' + n + '» tiene pantalla real',
     ),
   );

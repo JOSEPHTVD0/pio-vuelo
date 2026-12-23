@@ -14,6 +14,30 @@ window.RADAR = (function () {
   let raf = 0;
   let lastDraw = 0;
 
+  // El rival solo reporta su posición cada ~0.75s (para no saturar la base
+  // de datos), así que sin suavizado su marcador "salta" en vez de deslizarse.
+  // Se interpola entre el último valor conocido y el nuevo durante el tiempo
+  // que tardó en llegar (estimado de forma adaptativa), para que se vea fluido
+  // aunque los datos reales lleguen a saltos.
+  let rivalPrev = null; // {x,y} del que veníamos
+  let rivalCur = null; // {x,y} hacia el que vamos
+  let rivalChangedAt = 0;
+  let rivalInterval = 400;
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+  function smoothstep(t) {
+    return t * t * (3 - 2 * t);
+  }
+
+  // Decide si la nueva posición del rival es realmente distinta de la que
+  // se estaba mostrando, para no reiniciar la interpolación en cada frame.
+  function rivalMoved(a, b) {
+    if (!a || !b) return true;
+    return Math.abs(a.x - b.x) > 0.002 || Math.abs(a.y - b.y) > 0.01 || a.alive !== b.alive;
+  }
+
   function readCfg() {
     try {
       if (window.SAVE && SAVE.getRadar) return SAVE.getRadar();
@@ -76,6 +100,10 @@ window.RADAR = (function () {
     if (!active) {
       trail = [];
       data = null;
+      rivalPrev = null;
+      rivalCur = null;
+      rivalChangedAt = 0;
+      rivalInterval = 400;
     }
     apply();
   }
@@ -186,7 +214,18 @@ window.RADAR = (function () {
     if (cfg && cfg.pipes) drawPipeMarks(ctx, w, h, d.pipes, style);
 
     const meP = point(d.me ? d.me.x : 0, d.me ? d.me.y : 0.5);
-    const riP = d.rival ? point(d.rival.x, d.rival.y) : null;
+    let riP = null;
+    if (d.rival && rivalCur) {
+      const t =
+        rivalInterval > 0
+          ? Math.max(0, Math.min(1, (Date.now() - rivalChangedAt) / rivalInterval))
+          : 1;
+      const e = smoothstep(t);
+      const from = rivalPrev || rivalCur;
+      riP = point(lerp(from.x, rivalCur.x, e), lerp(from.y, rivalCur.y, e));
+    } else if (d.rival) {
+      riP = point(d.rival.x, d.rival.y);
+    }
 
     // Estela del recorrido propio (máx. 18 puntos)
     if (cfg && cfg.trail && trail.length > 1) {
@@ -272,6 +311,35 @@ window.RADAR = (function () {
         trail.push(p);
         if (trail.length > 18) trail.shift();
       }
+    }
+    if (d && d.rival) {
+      const snap = {
+        x: d.rival.x,
+        y: d.rival.y,
+        alive: d.rival.alive !== false,
+      };
+      if (!rivalCur) {
+        // Primer dato del rival: aparece donde está, sin deslizarse desde el origen.
+        rivalPrev = snap;
+        rivalCur = snap;
+        rivalChangedAt = now - rivalInterval;
+      } else if (rivalMoved(rivalCur, snap)) {
+        const elapsed = now - rivalChangedAt;
+        // El intervalo real entre reportes varía con la latencia de red; se
+        // adapta dentro de un rango razonable para no sobreestimar ni quedarse
+        // corto si la conexión del rival se acelera o se ralentiza.
+        if (elapsed > 50 && elapsed < 4000) rivalInterval = elapsed;
+        rivalPrev = rivalCur;
+        rivalCur = snap;
+        rivalChangedAt = now;
+        // Si murió/terminó, se refleja al instante (no tiene sentido deslizar
+        // hacia una posición final "en vivo").
+        if (rivalCur.alive !== rivalPrev.alive) rivalChangedAt = now - rivalInterval;
+      }
+    } else if (!d || !d.rival) {
+      rivalPrev = null;
+      rivalCur = null;
+      rivalChangedAt = 0;
     }
     if (now - lastDraw < 120) return;
     lastDraw = now;

@@ -67,6 +67,11 @@ window.CLOUD = (function () {
   let duelUnsub = null;
   let duelDisc = null; // onDisconnect de la sala (marca caída por desconexión)
   let presenceTimer = null;
+  // Diferencia (ms) entre el reloj del dispositivo y el del servidor de RTDB.
+  // Dos móviles con la hora mal puesta verían cuentas atrás distintas para la
+  // misma sala; serverNow() corrige eso para que host e invitado arranquen
+  // la carrera en el mismo instante real, no según su propio reloj.
+  let serverTimeOffset = 0;
   let presenceRef = null;
   let presenceHooked = false;
   let saveTimer = null;
@@ -672,6 +677,14 @@ window.CLOUD = (function () {
       }
 
       rtdb = rtdbMod.getDatabase(app);
+      try {
+        rtdbMod.onValue(rtdbMod.ref(rtdb, '.info/serverTimeOffset'), function (snap) {
+          const v = Number(snap.val());
+          if (isFinite(v)) serverTimeOffset = v;
+        });
+      } catch (e) {
+        warn('serverTimeOffset:', e);
+      }
       functions = functionsMod.getFunctions(app, CFG.functionsRegion || 'us-central1');
       M = {
         appMod: appMod,
@@ -1729,6 +1742,9 @@ window.CLOUD = (function () {
   /* ------------------------------------------------------------------ */
 
   const DUEL_START_DELAY = 3500; // margen para que ambos clientes reciban el inicio
+  // Una sala "esperando" sin invitado y sin actividad por más de esto se
+  // considera abandonada (el anfitrión cerró la app) y se libera el código.
+  const DUEL_ABANDONED_MS = 20 * 60 * 1000;
 
   function duelMaps() {
     try {
@@ -1738,6 +1754,13 @@ window.CLOUD = (function () {
         });
     } catch (e) {}
     return null;
+  }
+
+  // Hora "real" (servidor) estimada en este dispositivo: úsala para calcular
+  // cuentas atrás y comparar contra startAt/updatedAt de una sala de duelo en
+  // vez de Date.now(), así no importa si el reloj del móvil está mal puesto.
+  function serverNow() {
+    return Date.now() + serverTimeOffset;
   }
 
   function duelDiffs() {
@@ -1811,7 +1834,7 @@ window.CLOUD = (function () {
     const name = localProfile().name || 'Jugador';
     for (let attempt = 0; attempt < 8; attempt++) {
       const code = window.MP && MP.randomCode ? MP.randomCode() : 'ABC234';
-      const now = Date.now();
+      const now = serverNow();
       const ref = M.rtdbMod.ref(rtdb, 'duels/' + code);
       const result = await M.rtdbMod.runTransaction(ref, function (cur) {
         if (cur) return; // código ocupado: se aborta y se prueba otro
@@ -1859,10 +1882,25 @@ window.CLOUD = (function () {
     // desbloqueado: la sala manda y no se le corta la partida por coleccionismo.
     if (cur.host && cur.host.uid === state.uid) return cur; // reconexión del anfitrión
     if (cur.guest && cur.guest.uid === state.uid) return cur; // reconexión del invitado
+    // Sala abandonada: el anfitrión la creó y nunca volvió (cerró la app antes
+    // de que alguien se uniera). Sin esto, un código viejo compartido después
+    // dejaba al nuevo invitado esperando para siempre a un anfitrión fantasma.
+    if (cur.state === 'waiting' && !(cur.guest && cur.guest.uid)) {
+      const age = serverNow() - (Number(cur.updatedAt) || Number(cur.createdAt) || 0);
+      // Solo el anfitrión puede borrar su propia sala (reglas de RTDB), así
+      // que un invitado no puede limpiarla; se trata como si no existiera
+      // para no dejarlo esperando para siempre a un anfitrión fantasma.
+      if (age > DUEL_ABANDONED_MS) {
+        throw new Error('Sala no encontrada, completa o ya terminada');
+      }
+    }
+    // El interruptor de "duelos" solo bloquea unirse a una sala nueva; a quien
+    // ya estaba dentro (arriba) se le deja reconectar para no cortarle la carrera.
+    if (!featureEnabled('duels')) throw new Error('Los duelos están desactivados temporalmente');
     if (cur.guest && cur.guest.uid) throw new Error('La sala ya está completa');
     if (cur.state === 'finished') throw new Error('La carrera ya terminó');
     const guest = duelSide(state.uid, name);
-    const now = Date.now();
+    const now = serverNow();
     await M.rtdbMod.update(ref, { guest: guest, updatedAt: now });
     return Object.assign({}, cur, { guest: guest, updatedAt: now });
   }
@@ -1879,7 +1917,7 @@ window.CLOUD = (function () {
       if (!cur.host || cur.host.uid !== state.uid) return false; // solo el anfitrión
       if (!cur.guest || !cur.guest.uid) return false; // falta rival
       if (cur.state === 'playing' || cur.state === 'finished') return true;
-      const now = Date.now();
+      const now = serverNow();
       await M.rtdbMod.update(ref, {
         state: 'playing',
         startAt: now + DUEL_START_DELAY,
@@ -3436,6 +3474,7 @@ window.CLOUD = (function () {
     updateDuelScore: updateDuelScore,
     watchDuel: watchDuel,
     stopWatchDuel: stopWatchDuel,
+    serverNow: serverNow,
     leaveDuel: leaveDuel,
     armDuelDisconnect: armDuelDisconnect,
     disarmDuelDisconnect: disarmDuelDisconnect,

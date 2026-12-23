@@ -773,10 +773,18 @@ window.UI = (function () {
   let mpAutoCode = '';
   let mpAutoStarting = false;
   let mpAutoRetryAt = 0;
+  let mpAutoStuckSince = 0;
   let mpLaunching = false;
 
   function mpServerReady() {
     return !!(window.CLOUD && CLOUD.configured && CLOUD.configured());
+  }
+
+  // Hora "real" para comparar contra startAt/updatedAt de la sala: evita que
+  // un reloj de móvil mal puesto haga que host e invitado vean cuentas atrás
+  // distintas y no arranquen la carrera en el mismo instante.
+  function mpNow() {
+    return window.CLOUD && typeof CLOUD.serverNow === 'function' ? CLOUD.serverNow() : Date.now();
   }
 
   function mpOpts() {
@@ -919,7 +927,7 @@ window.UI = (function () {
     if (!room || !mpRoom) return;
     if (room.state === 'playing') {
       mpAutoStartStop();
-      if (room.startAt && Date.now() < room.startAt) {
+      if (room.startAt && mpNow() < room.startAt) {
         if (currentGeneric === 'pvp') renderMultiplayer();
         mpShowCountdown(room);
         return;
@@ -947,9 +955,10 @@ window.UI = (function () {
     mpAutoCode = '';
     mpAutoStarting = false;
     mpAutoRetryAt = 0;
+    mpAutoStuckSince = 0;
   }
 
-  function mpAutoStartText(left, isHost) {
+  function mpAutoStartText(left, isHost, stuckMs) {
     if (left > 0) {
       return (
         '🕒 Rival listo · empieza en ' +
@@ -957,6 +966,13 @@ window.UI = (function () {
         ' s' +
         (isHost ? ' (puedes empezar ya)' : '…')
       );
+    }
+    // Si el invitado lleva demasiado esperando, el anfitrión probablemente
+    // se desconectó antes de poder arrancar la carrera (solo él puede
+    // hacerlo). Antes se quedaba en "esperando" para siempre sin explicar
+    // nada; ahora se avisa y se señala la salida.
+    if (!isHost && stuckMs > 12000) {
+      return '⚠️ El anfitrión no respondió. Puedes salir de la sala.';
     }
     return isHost
       ? '🕒 Rival listo · ¡ya! Preparando la salida…'
@@ -975,9 +991,11 @@ window.UI = (function () {
     }
     const me = window.CLOUD && CLOUD.session ? CLOUD.session().uid || '' : '';
     const isHost = !!(room.host && room.host.uid === me);
-    const left = MP.autoStartLeft(room, Date.now());
+    const left = MP.autoStartLeft(room, mpNow());
+    if (left > 0) mpAutoStuckSince = 0;
+    else if (!mpAutoStuckSince) mpAutoStuckSince = mpNow();
     const el = document.getElementById('mpCount');
-    if (el) el.textContent = mpAutoStartText(left, isHost);
+    if (el) el.textContent = mpAutoStartText(left, isHost, mpNow() - (mpAutoStuckSince || mpNow()));
     // Solo el anfitrión puede arrancar, y solo si sigue en la sala: si se fue
     // a otra pantalla no se le lanza una carrera por sorpresa.
     if (!isHost || left > 0 || currentGeneric !== 'pvp') return;
@@ -1018,7 +1036,7 @@ window.UI = (function () {
     const paint = () => {
       const el = document.getElementById('mpCount');
       if (!el) return;
-      const left = Math.max(0, Math.ceil((room.startAt - Date.now()) / 1000));
+      const left = Math.max(0, Math.ceil((room.startAt - mpNow()) / 1000));
       el.textContent = left > 0 ? '🕒 Empieza en ' + left + '…' : '🕒 ¡Ya!';
     };
     paint();
@@ -1029,7 +1047,7 @@ window.UI = (function () {
         return;
       }
       paint();
-      if (Date.now() >= room.startAt - 40) {
+      if (mpNow() >= room.startAt - 40) {
         clearInterval(mpCountdownTimer);
         mpCountdownTimer = null;
         mpLaunch(room);
@@ -1498,7 +1516,7 @@ window.UI = (function () {
     body.appendChild(leave);
 
     if (room.state === 'playing') {
-      if (!room.startAt || Date.now() >= room.startAt) {
+      if (!room.startAt || mpNow() >= room.startAt) {
         setTimeout(() => {
           if (mpRoom && mpRoom.code === room.code) mpLaunch(room);
         }, 200);
