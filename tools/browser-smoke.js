@@ -358,6 +358,37 @@ function makeClient(ws) {
       'abrir y cerrar el lobby no arranca ninguna partida',
     );
 
+    // Fantasma del rival en pantalla (v3.17.3): simula una carrera pvp con
+    // __test (sin depender de Firebase real) y comprueba que dibujarlo con
+    // distintas distancias/altitudes, incluida la muerte, no rompe el canvas.
+    await evalJs("G.startPlay('free')");
+    await sleep(150);
+    await evalJs(
+      "G.__test.setPvp({code:'ABC234', side:'host', cfg:{winBy:'survival'}, room:{host:{uid:''}, guest:{uid:'riv', name:'Rival', dist:0, alt:0.5, alive:true}}, done:false, shown:false, reportT:0, reportBusy:false, cleaned:false})",
+    );
+    await evalJs(
+      "G.__test.pvpGhostReset(); G.__test.pvpGhostUpdate({uid:'riv', dist:0, alt:0.5, alive:true})",
+    );
+    const ghost1 = await evalJs(
+      "(function(){try{G.__test.drawPvpRival(); return 'ok';}catch(e){return 'error:'+e.message;}})()",
+    );
+    ok(ghost1 === 'ok', 'dibujar al rival (misma distancia) no lanza errores', ghost1);
+    await evalJs(
+      "G.__test.setT(G.__test.getT()+0.4); G.__test.pvpGhostUpdate({uid:'riv', dist:30, alt:0.8, alive:true})",
+    );
+    await evalJs('G.__test.setT(G.__test.getT()+0.4)');
+    const ghost2 = await evalJs(
+      "(function(){try{G.__test.drawPvpRival(); return 'ok';}catch(e){return 'error:'+e.message;}})()",
+    );
+    ok(ghost2 === 'ok', 'dibujar al rival por delante y más alto no lanza errores', ghost2);
+    await evalJs("G.__test.pvpGhostUpdate({uid:'riv', dist:30, alt:0.8, alive:false})");
+    const ghost3 = await evalJs(
+      "(function(){try{G.__test.drawPvpRival(); return 'ok';}catch(e){return 'error:'+e.message;}})()",
+    );
+    ok(ghost3 === 'ok', 'dibujar al rival caído (💀) no lanza errores', ghost3);
+    await evalJs('G.__test.setPvp(null); G.__test.pvpGhostReset(); G.goMenu()');
+    await sleep(200);
+
     await evalJs("SAVE.setSetting('vib', false)");
     await evalJs(
       "SAVE.logMatch({mode:'goal',map:'day',pipes:15,score:40,coins:3,time:22,dist:90,result:'Meta 15/15 · completada',participants:[{name:'Pío',score:40,pipes:15,finished:true}]}); SAVE.logMatch({mode:'free',map:'day',pipes:8,score:21,coins:1,time:18,dist:60,result:'Vuelo libre',participants:[{name:'Pío',score:21,pipes:8}]})",

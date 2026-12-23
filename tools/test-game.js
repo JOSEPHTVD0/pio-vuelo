@@ -2153,7 +2153,7 @@ section('24. TIENDA AMPLIADA, HERRAMIENTAS HASTA NIVEL 8 Y PASE DE 20 NIVELES');
 }
 
 /* ---------------- 25. Multijugador online ---------------- */
-section('25. MULTIJUGADOR ONLINE: LÓGICA DORMIDA Y SALAS BLOQUEADAS');
+section('25. MULTIJUGADOR ONLINE: LÓGICA BASE Y SALAS AJENAS');
 {
   const MP = sandbox.MP;
   ok(!!MP, 'el módulo de multijugador está disponible');
@@ -2703,6 +2703,93 @@ section('30. CAJA SORPRESA: PROB. DE DORADO CONFIGURABLE (v3.17.0)');
     SAVE.goldenChance() === 5,
     'una config sin ese campo vuelve al 5% por defecto (no se queda pegada)',
   );
+}
+
+/* ---------------- 32. MULTIJUGADOR: RIVAL EN PANTALLA FLUIDO ---------------- */
+section('32. MULTIJUGADOR: RIVAL EN PANTALLA FLUIDO (v3.17.3)');
+{
+  T.pvpGhostReset();
+  ok(T.pvpGhostSample() === null, 'sin reportes del rival no hay nada que dibujar');
+
+  // Primer reporte: se fija sin interpolar (no hay un "antes" del que partir).
+  T.setT(10);
+  T.pvpGhostUpdate({ uid: 'riv1', dist: 10, alt: 0.5, alive: true }); // 300 px
+  let s = T.pvpGhostSample();
+  ok(s && s.dist === 300 && s.alt === 0.5, 'el primer reporte se toma tal cual', JSON.stringify(s));
+
+  // Segundo reporte 0.4s después: a medio camino se ve a medio interpolar.
+  T.setT(10.4);
+  T.pvpGhostUpdate({ uid: 'riv1', dist: 20, alt: 0.7, alive: true }); // 600 px
+  T.setT(10.4); // justo al llegar el reporte: todavía en el valor anterior (k=0)
+  s = T.pvpGhostSample();
+  ok(Math.abs(s.dist - 300) < 1, 'al llegar un reporte nuevo no salta de golpe', s.dist);
+  T.setT(10.6); // a mitad del intervalo observado (~0.4s)
+  s = T.pvpGhostSample();
+  ok(
+    s.dist > 300 && s.dist < 600,
+    'a mitad de camino la posición interpolada queda entre ambos reportes',
+    s.dist,
+  );
+  T.setT(10.8); // intervalo completo: ya en el valor real
+  s = T.pvpGhostSample();
+  ok(
+    Math.abs(s.dist - 600) < 1 && Math.abs(s.alt - 0.7) < 0.001,
+    'al cumplirse el intervalo llega al valor real',
+    s.dist,
+  );
+
+  // Morir/revivir nunca se interpola: se nota al instante.
+  T.setT(11);
+  T.pvpGhostUpdate({ uid: 'riv1', dist: 25, alt: 0.7, alive: false });
+  s = T.pvpGhostSample();
+  ok(s.alive === false, 'la muerte del rival se refleja sin esperar la interpolación');
+
+  // Posición horizontal del fantasma: refleja la ventaja/retraso real en la
+  // misma pista (distancia del rival menos la mía propia), no una x fija.
+  T.pvpGhostReset();
+  T.setPvp({
+    code: 'ABC234',
+    side: 'host',
+    cfg: { winBy: 'survival' },
+    room: {
+      host: { uid: '' },
+      guest: { uid: 'riv2', name: 'Rival', dist: 0, alt: 0.5, alive: true },
+    },
+    done: false,
+    shown: false,
+    reportT: 0,
+    reportBusy: false,
+    cleaned: false,
+  });
+  T.setT(20);
+  T.pvpGhostUpdate({ uid: 'riv2', dist: 0, alt: 0.5, alive: true });
+  const b = T.bird();
+  ok(!!b, 'hay un ave activa para comparar posiciones');
+  // El rival va exactamente a mi misma distancia: debe aparecer justo donde estoy yo.
+  let rx = b.x + (T.pvpGhostSample().dist - T.getTotalDist());
+  ok(Math.abs(rx - b.x) < 1, 'con la misma distancia recorrida el rival aparece a mi altura', rx);
+  // Si el rival ha avanzado más que yo, debe quedar por delante (x mayor).
+  // Se deja pasar el intervalo completo para que la interpolación ya haya
+  // llegado al valor real (si no, a mitad de camino también sería correcto
+  // que aún no se note del todo).
+  T.pvpGhostUpdate({ uid: 'riv2', dist: 20, alt: 0.5, alive: true }); // +600 px de ventaja
+  T.setT(20.5);
+  rx = b.x + (T.pvpGhostSample().dist - T.getTotalDist());
+  ok(rx > b.x, 'un rival por delante aparece a la derecha de mi ave', rx);
+
+  // El dibujo no debe reventar aunque el rival esté lejísimos (se recorta al
+  // borde visible en vez de salirse de pantalla o lanzar un error).
+  T.pvpGhostUpdate({ uid: 'riv2', dist: 1000000, alt: 0.5, alive: true });
+  let threw = false;
+  try {
+    T.drawPvpRival();
+  } catch (e) {
+    threw = true;
+  }
+  ok(!threw, 'dibujar al rival muy lejos no lanza errores');
+
+  T.setPvp(null);
+  T.pvpGhostReset();
 }
 
 /* ---------------- Resumen ---------------- */

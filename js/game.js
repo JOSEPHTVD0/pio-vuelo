@@ -120,6 +120,13 @@ window.G = (function () {
   let pvpSelfDeath = false; // mi ave ya cayó y estoy en modo espectador
   let pvpDeathAt = 0; // segundo exacto de mi caída (supervivencia)
   let pvpRivalSeenDead = false;
+  // Fantasma del rival en pantalla (drawPvpRival): se interpola entre los
+  // dos últimos reportes (cada ~0.4 s) para que se mueva fluido en vez de
+  // saltar de golpe a cada actualización de la sala.
+  let pvpGhostPrev = null;
+  let pvpGhostCur = null;
+  let pvpGhostAt = 0; // instante (reloj de juego "t") del último cambio real
+  let pvpGhostInterval = 0.4; // se ajusta solo al intervalo real observado
   // Rompe récords: proyectiles reales que eliminan enemigos
   let shots = [];
   let shotCooldown = 0;
@@ -2022,6 +2029,67 @@ window.G = (function () {
     return pvp.side === 'host' ? pvp.room.guest : pvp.room.host;
   }
 
+  function pvpGhostReset() {
+    pvpGhostPrev = null;
+    pvpGhostCur = null;
+    pvpGhostAt = 0;
+    pvpGhostInterval = 0.4;
+  }
+
+  function pvpGhostMoved(a, b) {
+    return (
+      Math.abs(a.dist - b.dist) > 0.2 || Math.abs(a.alt - b.alt) > 0.004 || a.alive !== b.alive
+    );
+  }
+
+  // Se llama cada vez que llega un nuevo estado de la sala (pvpApplyRoom) y
+  // también al arrancar la carrera, para ir guardando los dos últimos
+  // reportes reales del rival con los que interpolar en cada frame.
+  function pvpGhostUpdate(o) {
+    if (!o || !o.uid) {
+      pvpGhostReset();
+      return;
+    }
+    const snap = {
+      dist: Math.max(0, numOr(o.dist, 0)) * 30, // vuelve a píxeles (ver pvpSelf)
+      alt: Math.max(0, Math.min(1, numOr(o.alt, 0.5))),
+      alive: o.alive !== false,
+    };
+    if (!pvpGhostCur) {
+      pvpGhostPrev = snap;
+      pvpGhostCur = snap;
+      pvpGhostAt = t;
+      return;
+    }
+    if (snap.alive !== pvpGhostCur.alive) {
+      // Morir o reaparecer se nota al instante, sin interpolar el salto.
+      pvpGhostPrev = snap;
+      pvpGhostCur = snap;
+      pvpGhostAt = t;
+      return;
+    }
+    if (pvpGhostMoved(snap, pvpGhostCur)) {
+      const elapsed = t - pvpGhostAt;
+      if (elapsed > 0.05 && elapsed < 4) pvpGhostInterval = elapsed;
+      pvpGhostPrev = pvpGhostCur;
+      pvpGhostCur = snap;
+      pvpGhostAt = t;
+    }
+  }
+
+  // Posición interpolada del rival en el instante actual, lista para dibujar.
+  function pvpGhostSample() {
+    if (!pvpGhostCur) return null;
+    if (!pvpGhostPrev || pvpGhostPrev === pvpGhostCur) return pvpGhostCur;
+    const k = Math.max(0, Math.min(1, (t - pvpGhostAt) / Math.max(0.05, pvpGhostInterval)));
+    const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; // suavizado tipo smoothstep
+    return {
+      dist: pvpGhostPrev.dist + (pvpGhostCur.dist - pvpGhostPrev.dist) * e,
+      alt: pvpGhostPrev.alt + (pvpGhostCur.alt - pvpGhostPrev.alt) * e,
+      alive: pvpGhostCur.alive,
+    };
+  }
+
   function pvpReport(force) {
     if (!pvp || pvp.done || pvp.reportBusy) return;
     if (!window.CLOUD || !CLOUD.updateDuelProgress) return;
@@ -2040,6 +2108,7 @@ window.G = (function () {
     if (!pvp) return;
     pvp.room = room;
     pvp.rival = room ? (pvp.side === 'host' ? room.guest : room.host) : null;
+    pvpGhostUpdate(pvp.rival);
     updateHUD();
     if (!room) {
       // La sala desapareció (el anfitrión la cerró).
@@ -2366,6 +2435,7 @@ window.G = (function () {
     pvp = null;
     pvpGoal = 0;
     pvpTimeLimit = 0;
+    pvpGhostReset();
   }
 
   // Arranca una carrera ya acordada en la sala (tras la cuenta atrás).
@@ -2408,6 +2478,8 @@ window.G = (function () {
     };
     pvpGoal = cfg.mode === 'goal' && cfg.pipes > 0 ? cfg.pipes : 0;
     pvpTimeLimit = cfg.time;
+    pvpGhostReset();
+    pvpGhostUpdate(pvp.rival);
     if (window.CLOUD && CLOUD.watchDuel) pvp.stopWatch = CLOUD.watchDuel(room.code, pvpApplyRoom);
     startPlay('pvp');
   }
@@ -3253,13 +3325,19 @@ window.G = (function () {
   }
 
   // Rival online visible en la misma pantalla (ave fantasma + nombre + estado).
+  // Su posición horizontal refleja cuánta ventaja o retraso real lleva en la
+  // misma pista (misma semilla/config para ambos), a partir de la distancia
+  // recorrida de cada uno; se interpola entre reportes (pvpGhostSample) para
+  // que se mueva fluido en vez de saltar cada ~0.4 s.
   function drawPvpRival() {
     const o = pvpRivalData();
     if (!o || !o.uid) return;
+    const g = pvpGhostSample();
+    if (!g) return;
     const h = Math.max(1, H - groundH);
-    const rx = clamp(W * 0.64, 40, W - 40);
-    const ry = clamp((1 - clamp(numOr(o.alt, 0.5), 0, 1)) * h, 24, H - groundH - 24);
-    const dead = o.alive === false;
+    const rx = clamp(bird.x + (g.dist - totalDist), 40, W - 40);
+    const ry = clamp((1 - clamp(g.alt, 0, 1)) * h, 24, H - groundH - 24);
+    const dead = g.alive === false;
     ctx.save();
     ctx.globalAlpha = dead ? 0.3 : 0.7;
     if (dead) {
@@ -3273,7 +3351,9 @@ window.G = (function () {
         skin,
         hat: null,
         t,
-        wingPhase: (o.time || 0) * 3,
+        // Aleteo con el reloj local (continuo), no con o.time (solo cambia
+        // cada ~0.4 s y se veía "congelado" entre reportes).
+        wingPhase: t * 7,
         squash: 1,
         rot: 0,
         r: 20,
@@ -3742,6 +3822,11 @@ window.G = (function () {
       pvpGoal: () => pvpGoal,
       pipes: () => pipes,
       bird: () => bird,
+      getTotalDist: () => totalDist,
+      pvpGhostUpdate: pvpGhostUpdate,
+      pvpGhostSample: pvpGhostSample,
+      pvpGhostReset: pvpGhostReset,
+      drawPvpRival: drawPvpRival,
     },
   };
 })();
