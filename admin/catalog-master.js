@@ -69,6 +69,7 @@ export const MASTER_CATALOG = {
     { id: 'valkiria', name: 'Valkiria', icon: '🐤' },
     { id: 'cuervo', name: 'Cuervo', icon: '🐤' },
     { id: 'saxo', name: 'Saxofón', icon: '🐤' },
+    { id: 'tamboril', name: 'Tamboril', icon: '🐤' },
     { id: 'raquet', name: 'Ráquet', icon: '🐤' },
     { id: 'bicis', name: 'Ciclista', icon: '🐤' },
     { id: 'libelula', name: 'Libélula', icon: '🐤' },

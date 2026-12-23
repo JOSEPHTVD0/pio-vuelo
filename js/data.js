@@ -868,6 +868,19 @@ window.DAT = (function () {
       week: 45,
     },
     {
+      id: 'tamboril',
+      name: 'Tamboril',
+      desc: 'Ritmo de Shalme, tecleado a puro pico.',
+      price: 1250,
+      body: '#263238',
+      wing: '#1a2327',
+      belly: '#fafafa',
+      beak: '#e53935',
+      cheek: '#ffffff',
+      bigBeak: true,
+      week: 45,
+    },
+    {
       id: 'raquet',
       name: 'Ráquet',
       desc: 'Sin falta desde el tie-break.',
@@ -1480,6 +1493,7 @@ window.DAT = (function () {
     valkiria: { flap: 1.07 },
     cuervo: { spd: 1.08, grav: 0.95 },
     saxo: { flap: 1.06 },
+    tamboril: { flap: 1.05 },
     raquet: { flap: 1.08, grav: 0.96 },
     bicis: { spd: 1.05 },
     /* ---- OLEADA "FAUNA": semanas 47-50 ---- */
