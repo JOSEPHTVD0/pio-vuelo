@@ -652,10 +652,15 @@ window.APP = (function () {
       };
     $('btnNextLevel').onclick = () => {
       SND.sfx.click();
+      if (UI.rematchPending && UI.rematchPending()) {
+        UI.rematchGo();
+        return;
+      }
       startPlaySafe();
     };
     $('btnClearHome').onclick = () => {
       SND.sfx.click();
+      if (UI.rematchStop) UI.rematchStop();
       G.goMenu();
     };
     $('btnPause').onclick = () => {

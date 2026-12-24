@@ -1782,7 +1782,7 @@ window.CLOUD = (function () {
   /* Duelos en tiempo real                                               */
   /* ------------------------------------------------------------------ */
 
-  const DUEL_START_DELAY = 3500; // margen para que ambos clientes reciban el inicio
+  const DUEL_START_DELAY = 5000; // margen para que ambos clientes reciban el inicio
   // Una sala "esperando" sin invitado y sin actividad por más de esto se
   // considera abandonada (el anfitrión cerró la app) y se libera el código.
   const DUEL_ABANDONED_MS = 20 * 60 * 1000;
@@ -1865,7 +1865,7 @@ window.CLOUD = (function () {
       .slice(0, 6);
   }
 
-  async function createDuel(config) {
+  async function createDuel(config, opts) {
     await init();
     if (!state.ready || !rtdb) throw new Error('Firebase no está conectado');
     if (!featureEnabled('duels')) throw new Error('Los duelos están desactivados temporalmente');
@@ -1873,8 +1873,9 @@ window.CLOUD = (function () {
     if (!ownsLocalMap(cfg.map)) throw new Error('Ese mapa no está desbloqueado en tu cuenta');
     await syncEntitlements();
     const name = localProfile().name || 'Jugador';
-    for (let attempt = 0; attempt < 8; attempt++) {
-      const code = window.MP && MP.randomCode ? MP.randomCode() : 'ABC234';
+    const fixedCode = opts && opts.code ? cleanDuelCode(opts.code) : '';
+    for (let attempt = 0; attempt < (fixedCode ? 1 : 8); attempt++) {
+      const code = fixedCode || (window.MP && MP.randomCode ? MP.randomCode() : 'ABC234');
       const now = serverNow();
       const ref = M.rtdbMod.ref(rtdb, 'duels/' + code);
       const result = await M.rtdbMod.runTransaction(ref, function (cur) {
@@ -1897,6 +1898,77 @@ window.CLOUD = (function () {
       }
     }
     throw new Error('No se pudo crear la sala; inténtalo otra vez');
+  }
+
+  // Revancha: los dos jugadores calculan el MISMO código de sala nuevo a partir
+  // del de la carrera que acaban de jugar. Quien pulsa primero crea la sala; el
+  // otro, al pulsar (o aceptar), entra en ella. No hace falta ningún mensaje
+  // extra entre los dos ni cambiar las reglas de la base de datos.
+  function rematchCode(code) {
+    const alpha = window.MP && MP.ALPHABET ? MP.ALPHABET : 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const src = 'revancha:' + cleanDuelCode(code);
+    let h = 2166136261;
+    for (let i = 0; i < src.length; i++) {
+      h ^= src.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    let out = '';
+    for (let i = 0; i < 6; i++) {
+      out += alpha.charAt(h % alpha.length);
+      h = (Math.imul(h, 1664525) + 1013904223) >>> 0;
+      h = (h ^ (h >>> 15)) >>> 0;
+    }
+    return out;
+  }
+
+  async function rematchDuel(oldCode, config) {
+    await init();
+    if (!state.ready || !rtdb) throw new Error('Firebase no está conectado');
+    const code = rematchCode(oldCode);
+    let cur = null;
+    try {
+      cur = await getDuel(code);
+    } catch (e) {}
+    if (!cur) {
+      try {
+        return await createDuel(config, { code: code });
+      } catch (err) {
+        // Si el rival la creó justo ahora, simplemente entramos en ella.
+        try {
+          cur = await getDuel(code);
+        } catch (e) {}
+        if (!cur) throw err;
+      }
+    }
+    return await joinDuel(code);
+  }
+
+  // Escucha (aparte de watchDuel) la sala de revancha de una carrera.
+  function watchRematch(oldCode, cb) {
+    if (typeof cb !== 'function') return function () {};
+    let stopped = false;
+    let unsub = null;
+    init().then(function () {
+      if (stopped || !state.ready || !rtdb) return;
+      unsub = M.rtdbMod.onValue(
+        M.rtdbMod.ref(rtdb, 'duels/' + rematchCode(oldCode)),
+        function (snap) {
+          if (!stopped) cb(snap.exists() ? snap.val() : null);
+        },
+        function (err) {
+          warn('watchRematch:', err);
+        },
+      );
+    });
+    return function () {
+      stopped = true;
+      if (unsub) {
+        try {
+          unsub();
+        } catch (e) {}
+        unsub = null;
+      }
+    };
   }
 
   async function getDuel(code) {
@@ -3618,6 +3690,9 @@ window.CLOUD = (function () {
     finishDuel: finishDuel,
     updateDuelScore: updateDuelScore,
     watchDuel: watchDuel,
+    rematchDuel: rematchDuel,
+    rematchCode: rematchCode,
+    watchRematch: watchRematch,
     stopWatchDuel: stopWatchDuel,
     serverNow: serverNow,
     leaveDuel: leaveDuel,

@@ -951,6 +951,7 @@ window.UI = (function () {
       clearInterval(mpCountdownTimer);
       mpCountdownTimer = null;
     }
+    mpBigCountHide();
     if (room.state === 'finished') mpAutoStartStop();
     else mpAutoStartWatch(room);
     if (currentGeneric === 'pvp') renderMultiplayer();
@@ -1040,6 +1041,37 @@ window.UI = (function () {
     mpAutoTimer = setInterval(mpAutoStartTick, 250);
   }
 
+  /* Cuenta atrás grande en pantalla (5…1 ¡YA!) para que los dos jugadores
+     arranquen a la vez. Se muestra encima de todo hasta que empieza la carrera. */
+  let mpBigLast = '';
+  function mpBigCount(text) {
+    let el = document.getElementById('mpBigCount');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'mpBigCount';
+      el.className = 'mp-bigcount';
+      el.innerHTML = '<div class="mp-bigcount-lbl">¡PREPÁRATE!</div><div class="mp-bigcount-num"></div>';
+      document.body.appendChild(el);
+    }
+    const num = el.querySelector('.mp-bigcount-num');
+    if (mpBigLast !== text) {
+      mpBigLast = text;
+      num.textContent = text;
+      num.classList.remove('pop');
+      void num.offsetWidth;
+      num.classList.add('pop');
+      try {
+        if (text === '¡YA!') SND.sfx.level();
+        else SND.sfx.click();
+      } catch (e) {}
+    }
+  }
+  function mpBigCountHide() {
+    mpBigLast = '';
+    const el = document.getElementById('mpBigCount');
+    if (el) el.remove();
+  }
+
   function mpShowCountdown(room) {
     if (mpCountdownTimer) {
       clearInterval(mpCountdownTimer);
@@ -1047,9 +1079,9 @@ window.UI = (function () {
     }
     const paint = () => {
       const el = document.getElementById('mpCount');
-      if (!el) return;
       const left = Math.max(0, Math.ceil((room.startAt - mpNow()) / 1000));
-      el.textContent = left > 0 ? '🕒 Empieza en ' + left + '…' : '🕒 ¡Ya!';
+      if (el) el.textContent = left > 0 ? '🕒 Empieza en ' + left + '…' : '🕒 ¡Ya!';
+      mpBigCount(left > 0 ? String(left) : '¡YA!');
     };
     paint();
     mpCountdownTimer = setInterval(() => {
@@ -1070,6 +1102,7 @@ window.UI = (function () {
   function mpLaunch(room) {
     if (mpLaunching || !room) return;
     mpLaunching = true;
+    mpBigCountHide();
     if (mpCountdownTimer) {
       clearInterval(mpCountdownTimer);
       mpCountdownTimer = null;
@@ -1095,6 +1128,7 @@ window.UI = (function () {
   }
 
   function mpLeaveRoom() {
+    mpBigCountHide();
     if (mpCountdownTimer) {
       clearInterval(mpCountdownTimer);
       mpCountdownTimer = null;
@@ -1804,7 +1838,90 @@ window.UI = (function () {
     buildClear(o);
   }
 
+  /* ---------- Revancha del multijugador ---------- */
+  let clearRematch = null; // { code, cfg, rival, rivalUid, incoming }
+  let rematchUnsub = null;
+  let rematchTimer = null;
+  function rematchStop() {
+    if (rematchUnsub) {
+      try {
+        rematchUnsub();
+      } catch (e) {}
+      rematchUnsub = null;
+    }
+    if (rematchTimer) {
+      clearTimeout(rematchTimer);
+      rematchTimer = null;
+    }
+  }
+  function rematchPending() {
+    return !!clearRematch;
+  }
+  function rematchLabel() {
+    const next = document.getElementById('btnNextLevel');
+    if (!next || !clearRematch) return;
+    next.textContent = clearRematch.incoming ? '✅ ACEPTAR REVANCHA' : '🔁 REVANCHA';
+  }
+  function rematchWatchStart() {
+    rematchStop();
+    if (!clearRematch || !window.CLOUD || !CLOUD.watchRematch) return;
+    const me = CLOUD.session ? CLOUD.session().uid || '' : '';
+    rematchUnsub = CLOUD.watchRematch(clearRematch.code, (room) => {
+      if (!clearRematch) return;
+      const wasIncoming = clearRematch.incoming;
+      // El rival ya creó la sala de revancha y espera: aviso y botón de aceptar.
+      clearRematch.incoming = !!(
+        room &&
+        room.state === 'waiting' &&
+        room.host &&
+        room.host.uid !== me &&
+        !(room.guest && room.guest.uid)
+      );
+      rematchLabel();
+      if (clearRematch.incoming && !wasIncoming) {
+        SND.sfx.level();
+        toast('🔁 ' + (clearRematch.rival || 'Tu rival') + ' quiere la revancha', 'good');
+      }
+    });
+    // No se queda escuchando para siempre si nadie la pide.
+    rematchTimer = setTimeout(rematchStop, 10 * 60 * 1000);
+  }
+  function rematchGo() {
+    const r = clearRematch;
+    const btn = document.getElementById('btnNextLevel');
+    if (!r || !window.CLOUD || !CLOUD.rematchDuel) return;
+    if (btn && btn.disabled) return;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '⏳ PREPARANDO…';
+    }
+    CLOUD.rematchDuel(r.code, r.cfg)
+      .then((room) => {
+        if (btn) btn.disabled = false;
+        rematchStop();
+        clearRematch = null;
+        if (!room) {
+          toast('No se pudo preparar la revancha', 'warning');
+          return;
+        }
+        SND.sfx.level();
+        G.goMenu(); // libera la carrera anterior y vuelve a un estado limpio
+        mpRoom = room;
+        openGeneric('pvp');
+        mpWatch();
+        toast('🔁 Revancha lista: en cuanto entre tu rival empieza la cuenta atrás', 'good');
+      })
+      .catch((err) => {
+        if (btn) btn.disabled = false;
+        rematchLabel();
+        toast('⚠️ ' + ((err && err.message) || 'No se pudo preparar la revancha'), 'warning');
+      });
+  }
+
   function buildClear(o) {
+    rematchStop();
+    clearRematch = o.rematch ? Object.assign({ incoming: false }, o.rematch) : null;
+    if (clearRematch) rematchWatchStart();
     $('clearTitle').textContent = o.title;
     $('clearStars').textContent = o.stars;
     const lvL = document.getElementById('clearLbl');
@@ -1818,6 +1935,7 @@ window.UI = (function () {
     const lu = document.getElementById('clearLevelup');
     lu.classList.toggle('hidden', !(o.lvUps > 0));
     const next = $('btnNextLevel');
+    next.disabled = false;
     next.textContent = o.btn || '🔄 VOLVER A VOLAR';
     SND.sfx.achieve();
     hideAllScreens();
@@ -4911,6 +5029,15 @@ window.UI = (function () {
      activos y el aviso global del panel, más las notas de versión locales. */
   const RELEASE_NOTES = [
     {
+      id: 'rel-3.18.2',
+      type: 'update',
+      icon: '🔁',
+      title: 'Multijugador: cuenta atrás y revancha',
+      body: 'Ahora la carrera arranca con una cuenta atrás grande (5, 4, 3, 2, 1) para que los dos salgan a la vez. Y al terminar, el botón REVANCHA crea una sala nueva con las mismas reglas: tu rival solo tiene que aceptar.',
+      createdAt: Date.UTC(2026, 11, 24),
+      link: 'pvp',
+    },
+    {
       id: 'rel-3.18.0',
       type: 'update',
       icon: '✨',
@@ -6707,6 +6834,9 @@ window.UI = (function () {
     updateEffectTimers,
     showGameOver,
     showModeClear,
+    rematchPending,
+    rematchGo,
+    rematchStop,
     toast,
     confirm,
     openGeneric,

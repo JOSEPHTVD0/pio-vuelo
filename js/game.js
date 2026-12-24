@@ -2416,7 +2416,8 @@ window.G = (function () {
       lvUps: lvUps,
       ach: ach,
       stars: win ? '🆚 Victoria online' : draw ? '🆚 Empate' : '🆚 Derrota online',
-      btn: '🆚 OTRA SALA',
+      btn: '🔁 REVANCHA',
+      rematch: pvp && pvp.code ? { code: pvp.code, cfg: (pvp.room && pvp.room.config) || pvp.cfg, rival: opp.name || 'Rival', rivalUid: opp.uid || '' } : null,
     });
     if (window.ADS) ADS.onRunEnd('pvp');
   }

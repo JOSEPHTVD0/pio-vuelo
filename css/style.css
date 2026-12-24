@@ -4526,3 +4526,11 @@ body.no-ui-anim *::after {
 .news-go {
   margin-top: 2px;
 }
+
+/* Cuenta atrás grande del multijugador */
+.mp-bigcount{position:fixed;inset:0;z-index:400;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:rgba(8,14,30,.72);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);pointer-events:auto;text-align:center}
+.mp-bigcount-lbl{font-weight:900;letter-spacing:.14em;font-size:clamp(14px,4.5vw,22px);color:#ffe9a8;text-shadow:0 2px 0 rgba(0,0,0,.35)}
+.mp-bigcount-num{font-weight:900;font-size:clamp(96px,34vmin,260px);line-height:1;color:#fff;text-shadow:0 6px 0 rgba(0,0,0,.35),0 0 40px rgba(255,200,60,.55)}
+.mp-bigcount-num.pop{animation:mpBigPop .9s ease-out both}
+@keyframes mpBigPop{0%{transform:scale(1.8);opacity:0}25%{transform:scale(1);opacity:1}85%{transform:scale(.96);opacity:1}100%{transform:scale(.8);opacity:.2}}
+@media (prefers-reduced-motion:reduce){.mp-bigcount-num.pop{animation:none}}
