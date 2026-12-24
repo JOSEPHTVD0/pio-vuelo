@@ -3911,7 +3911,7 @@ async function pgRun(save) {
     for (let c = 0; c < plan.length; c++) {
       const { themeKey, year } = plan[c];
       seEditing = null;
-      pgFillEditor(themeKey, year, mkOut(themeKey), want, true, price, c === 0 && $('pgCurrent').checked);
+      pgFillEditor(themeKey, year, mkOut(themeKey), want, true, price, true);
       await $('seSave').onclick();
       saved++;
     }
@@ -3932,7 +3932,7 @@ async function pgRun(save) {
   const curKey = $('seKey').value.trim();
   if (!curKey || (!seEditing && curKey === pgLastKey)) {
     pgLastKey = year + '-' + themeKey;
-    pgFillEditor(themeKey, year, out, want, false, price, $('pgCurrent').checked);
+    pgFillEditor(themeKey, year, out, want, false, price, true);
   } else {
     if (want.free) seTiersRows = out.free;
     if (want.premium) sePremiumRows = out.premium;

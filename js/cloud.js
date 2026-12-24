@@ -2959,16 +2959,26 @@ window.CLOUD = (function () {
       seasonTiers: sanitizeSeasonTiers(s.seasonTiers),
     };
   }
+  // Clave de la temporada de hoy ("2026-winter"), igual que DAT.seasonKey.
+  function autoSeasonKey() {
+    const d = new Date();
+    const m = d.getMonth();
+    const t = m >= 11 || m <= 1 ? 'winter' : m <= 4 ? 'spring' : m <= 7 ? 'summer' : 'autumn';
+    return d.getFullYear() + '-' + t;
+  }
   async function fetchActiveSeason() {
     if (!configured()) return null;
     try {
       await init();
       if (!state.ready || !db) return null;
       const curSnap = await M.fsMod.getDoc(M.fsMod.doc(db, 'seasons', 'current'));
-      const key = curSnap.exists() ? String(curSnap.data().key || '').slice(0, 40) : '';
-      if (!key) return null;
+      let key = curSnap.exists() ? String(curSnap.data().key || '').slice(0, 40) : '';
+      const auto = !key;
+      if (auto) key = autoSeasonKey();
       const snap = await M.fsMod.getDoc(M.fsMod.doc(db, 'seasons', key));
       if (!snap.exists()) return null;
+      // Sin puntero «actual», solo se usa la de hoy si está activa en el panel.
+      if (auto && snap.data().active !== true) return null;
       return parseSeasonDoc(key, snap.data());
     } catch (err) {
       warn('fetchActiveSeason:', err);
@@ -3012,16 +3022,20 @@ window.CLOUD = (function () {
         seasonCurUnsub = M.fsMod.onSnapshot(
           M.fsMod.doc(db, 'seasons', 'current'),
           function (curSnap) {
-            const key = curSnap.exists() ? String(curSnap.data().key || '').slice(0, 40) : '';
+            let key = curSnap.exists() ? String(curSnap.data().key || '').slice(0, 40) : '';
+            // Sin puntero «actual»: se usa el pase activo de la temporada de hoy
+            // (así los pases generados por adelantado entran solos en su fecha).
+            const auto = !key;
+            if (auto) key = autoSeasonKey();
             stopDoc();
-            if (!key) {
-              cb(null);
-              return;
-            }
             seasonDocUnsub = M.fsMod.onSnapshot(
               M.fsMod.doc(db, 'seasons', key),
               function (snap) {
-                cb(snap.exists() ? parseSeasonDoc(key, snap.data()) : null);
+                if (!snap.exists() || (auto && snap.data().active !== true)) {
+                  cb(null);
+                  return;
+                }
+                cb(parseSeasonDoc(key, snap.data()));
               },
               function (err) {
                 warn('watchActiveSeason (doc):', err);
