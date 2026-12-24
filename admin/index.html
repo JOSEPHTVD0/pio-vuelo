@@ -2415,6 +2415,32 @@
           </div>
           <div class="card">
             <div class="card-head">
+              <h3>🗓️ Cambios programados</h3>
+              <span class="muted">Se activan y se quitan solos en las fechas indicadas (hora de este equipo)</span>
+            </div>
+            <div class="form-grid">
+              <label>Qué programar
+                <select id="schType">
+                  <option value="banner">📣 Mensaje de portada</option>
+                  <option value="off">🚧 Apagar una sección</option>
+                  <option value="note">📝 Aviso dentro de un panel</option>
+                  <option value="lite">⚡ Modo ligero forzado</option>
+                </select>
+              </label>
+              <label id="schKindWrap">Sección o panel
+                <select id="schKind"></select>
+              </label>
+              <label id="schTextWrap">Texto<input id="schText" maxlength="140" placeholder="Mensaje que verán los jugadores" /></label>
+              <label>Desde<input id="schFrom" type="datetime-local" /></label>
+              <label>Hasta<input id="schTo" type="datetime-local" /></label>
+            </div>
+            <div class="row wrap">
+              <button class="btn primary" id="schAdd">➕ Programar</button>
+            </div>
+            <div id="schList" class="muted">—</div>
+          </div>
+          <div class="card">
+            <div class="card-head">
               <h3>⚡ Rendimiento</h3>
             </div>
             <label class="check"><input id="uiForceLite" type="checkbox" /> Forzar modo ligero en todos los dispositivos (sin desenfoques ni animaciones de fondo)</label>

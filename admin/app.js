@@ -5220,6 +5220,22 @@ function paintUiCfg(c) {
     l.appendChild(i);
     notes.appendChild(l);
   });
+  const sk = $('schKind');
+  if (!sk.options.length) {
+    UI_KINDS.concat([['settings', '⚙️ Ajustes']]).forEach(([k, label]) => {
+      const o = document.createElement('option');
+      o.value = k;
+      o.textContent = label;
+      sk.appendChild(o);
+    });
+    const d = new Date(Date.now() + 3600000);
+    const loc = (x) => new Date(x.getTime() - x.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    $('schFrom').value = loc(d);
+    $('schTo').value = loc(new Date(d.getTime() + 86400000));
+  }
+  uiSched = Array.isArray(u.schedule) ? u.schedule : [];
+  updateSchForm();
+  paintSchedule();
   const off = Object.keys(u.sectionsOff || {}).filter((k) => u.sectionsOff[k]).length;
   $('uiStatus').textContent = 'Secciones apagadas: ' + off + ' · modo ligero forzado: ' + (u.forceLite ? 'sí' : 'no');
 }
@@ -5259,7 +5275,73 @@ $('uiSave').onclick = async () => {
     toast('No se pudo guardar: ' + e.message, true);
   }
 };
-$('uiClear').onclick = () => paintUiCfg({ ui: {} });
+$('uiClear').onclick = () => paintUiCfg({ ui: { schedule: uiSched } });
+
+/* ---------- Cambios programados ---------- */
+let uiSched = [];
+const SCH_LABEL = { banner: '📣 Portada', off: '🚧 Sección apagada', note: '📝 Aviso de panel', lite: '⚡ Modo ligero' };
+function fmtSchDate(ms) {
+  return new Date(ms).toLocaleString('es', { dateStyle: 'short', timeStyle: 'short' });
+}
+function paintSchedule() {
+  const box = $('schList');
+  if (!uiSched.length) {
+    box.textContent = 'No hay cambios programados.';
+    return;
+  }
+  const now = Date.now();
+  box.innerHTML = '';
+  uiSched
+    .slice()
+    .sort((a, b) => a.from - b.from)
+    .forEach((e) => {
+      const st = now < e.from ? '⏳ Pendiente' : now < e.to ? '🟢 Activo' : '⚪ Finalizado';
+      const row = document.createElement('div');
+      row.className = 'row wrap';
+      row.style.cssText = 'justify-content:space-between;align-items:center;border-top:1px solid rgba(255,255,255,.1);padding:8px 0';
+      const t = document.createElement('span');
+      t.textContent =
+        st + ' · ' + (SCH_LABEL[e.type] || e.type) + (e.kind ? ' (' + e.kind + ')' : '') + (e.text ? ': «' + e.text + '»' : '') + ' · ' + fmtSchDate(e.from) + ' → ' + fmtSchDate(e.to);
+      const del = document.createElement('button');
+      del.className = 'btn danger';
+      del.textContent = 'Quitar';
+      del.onclick = () => saveSchedule(uiSched.filter((x) => x !== e), 'Quitó un cambio programado');
+      row.append(t, del);
+      box.appendChild(row);
+    });
+}
+async function saveSchedule(list, msg) {
+  try {
+    await setDoc(doc(db, 'config', 'app'), { ui: { schedule: list }, updatedAt: Date.now() }, { merge: true });
+    await audit('configuracion', 'config', 'app', msg, JSON.stringify(list).slice(0, 400));
+    uiSched = list;
+    paintSchedule();
+    toast('Programación guardada');
+  } catch (e) {
+    toast('No se pudo guardar: ' + e.message, true);
+  }
+}
+function updateSchForm() {
+  const t = $('schType').value;
+  $('schKindWrap').classList.toggle('hidden', t === 'banner' || t === 'lite');
+  $('schTextWrap').classList.toggle('hidden', t === 'lite');
+}
+$('schType').onchange = updateSchForm;
+$('schAdd').onclick = () => {
+  const type = $('schType').value;
+  const from = new Date($('schFrom').value).getTime();
+  const to = new Date($('schTo').value).getTime();
+  const text = $('schText').value.trim().slice(0, 140);
+  if (!(from > 0) || !(to > 0)) return toast('Elige las fechas de inicio y fin', true);
+  if (to <= from) return toast('El fin debe ser posterior al inicio', true);
+  if (to <= Date.now()) return toast('La fecha de fin ya pasó', true);
+  if ((type === 'banner' || type === 'note') && !text) return toast('Escribe el texto del mensaje', true);
+  if (uiSched.length >= 40) return toast('Máximo 40 cambios programados', true);
+  const kind = type === 'off' || type === 'note' ? $('schKind').value : '';
+  saveSchedule(uiSched.concat([{ type, text: type === 'lite' ? '' : text, kind, from, to }]), 'Programó: ' + (SCH_LABEL[type] || type));
+  $('schText').value = '';
+};
+
 
 $('toolsExportConfig').onclick = async () => {
   try {

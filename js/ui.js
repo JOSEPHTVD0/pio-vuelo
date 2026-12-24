@@ -699,7 +699,7 @@ window.UI = (function () {
       if (streak >= 2) msg += ' 🔥 Racha de ' + streak + ' días.';
       else if (best > 0) msg += ' ¿Superas tu récord de ' + best + '?';
       else msg += ' Tu primer vuelo te espera.';
-      const rb = remoteConfig && remoteConfig.ui && remoteConfig.ui.homeBanner;
+      const rb = effectiveUi().homeBanner;
       tg.textContent = rb ? '📣 ' + rb : msg;
     }
     const nmEl = document.getElementById('homeName');
@@ -785,6 +785,43 @@ window.UI = (function () {
   let remoteConfig = {};
   let remoteBan = { active: false, reason: '' };
 
+  /* Interfaz remota efectiva: ajustes fijos + cambios programados activos ahora. */
+  function effectiveUi() {
+    const base = (remoteConfig && remoteConfig.ui) || {};
+    const out = {
+      homeBanner: base.homeBanner || '',
+      forceLite: !!base.forceLite,
+      sectionsOff: Object.assign({}, base.sectionsOff || {}),
+      sectionsMsg: base.sectionsMsg || '',
+      panelNotes: Object.assign({}, base.panelNotes || {}),
+    };
+    const now = Date.now();
+    (base.schedule || []).forEach((e) => {
+      if (now < e.from || now >= e.to) return;
+      if (e.type === 'banner') out.homeBanner = e.text;
+      else if (e.type === 'lite') out.forceLite = true;
+      else if (e.type === 'off' && e.kind) {
+        out.sectionsOff[e.kind] = true;
+        if (e.text) out.sectionsMsg = e.text;
+      } else if (e.type === 'note' && e.kind && e.text) out.panelNotes[e.kind] = e.text;
+    });
+    return out;
+  }
+  let schedSig = '';
+  function applyScheduleTick() {
+    try {
+      const eu = effectiveUi();
+      const sig = JSON.stringify([eu.homeBanner, eu.forceLite, eu.sectionsOff]);
+      document.documentElement.classList.toggle('pv-forcelite', !!eu.forceLite);
+      if (eu.forceLite) document.documentElement.classList.add('pv-lite');
+      if (sig !== schedSig) {
+        schedSig = sig;
+        if ($('screen-home') && !$('screen-home').classList.contains('hidden')) refreshHome();
+      }
+    } catch (e) {}
+  }
+  setInterval(applyScheduleTick, 30000);
+
   function setRemoteState(next) {
     if (next && Array.isArray(next.events)) remoteEvents = next.events.slice();
     if (next && Array.isArray(next.news)) remoteNews = next.news.slice();
@@ -794,12 +831,8 @@ window.UI = (function () {
       remoteBan = Object.assign({ active: false, reason: '' }, next.ban);
     updateEventBadge();
     updateNewsBadge();
-    try {
-      const fl = remoteConfig.ui && remoteConfig.ui.forceLite;
-      document.documentElement.classList.toggle('pv-forcelite', !!fl);
-      if (fl) document.documentElement.classList.add('pv-lite');
-      if ($('screen-home') && !$('screen-home').classList.contains('hidden')) refreshHome();
-    } catch (e) {}
+    schedSig = '';
+    applyScheduleTick();
   }
   function getRemoteConfig() {
     return remoteConfig || {};
@@ -3271,7 +3304,7 @@ window.UI = (function () {
       return;
     }
     {
-      const ru = (remoteConfig && remoteConfig.ui) || {};
+      const ru = effectiveUi();
       if (ru.sectionsOff && ru.sectionsOff[kind]) {
         toast('🛠️ ' + (ru.sectionsMsg || 'Esta sección está en mantenimiento. Vuelve en un rato.'), 'info');
         return;
@@ -3465,7 +3498,7 @@ window.UI = (function () {
           meta.t.toLowerCase() +
           '…" autocomplete="off" /></label>'
         : '');
-    const ru = (remoteConfig && remoteConfig.ui) || {};
+    const ru = effectiveUi();
     if (ru.panelNotes && ru.panelNotes[kind]) {
       const n = document.createElement('div');
       n.className = 'gh-note';

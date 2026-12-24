@@ -3077,6 +3077,16 @@ window.CLOUD = (function () {
           sectionsOff: off,
           sectionsMsg: String(u.sectionsMsg || '').slice(0, 120),
           panelNotes: notes,
+          schedule: (Array.isArray(u.schedule) ? u.schedule : [])
+            .slice(0, 40)
+            .map((e) => ({
+              type: ['banner', 'off', 'note', 'lite'].indexOf(e && e.type) >= 0 ? e.type : '',
+              text: String((e && e.text) || '').slice(0, 140),
+              kind: String((e && e.kind) || '').slice(0, 20),
+              from: Number(e && e.from) || 0,
+              to: Number(e && e.to) || 0,
+            }))
+            .filter((e) => e.type && e.from > 0 && e.to > e.from),
         };
       })(),
       // Probabilidad (en %) de que la Caja Sorpresa dé una variante dorada
