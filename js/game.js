@@ -266,6 +266,12 @@ window.G = (function () {
     const base = gfx === 'high' ? 420 : gfx === 'medium' ? 280 : 160;
     const b = fpsEma < 40 ? Math.round(base * 0.55) : fpsEma < 52 ? Math.round(base * 0.78) : base;
     FX.setBudget(b);
+    // Muy pocos FPS sostenidos: modo ligero (sin desenfoques ni animaciones de fondo).
+    try {
+      const root = document.documentElement;
+      if (fpsEma < 32) root.classList.add('pv-lite');
+      else if (fpsEma > 54) root.classList.remove('pv-lite');
+    } catch (e) {}
   }
 
   // Reajusta huecos ya generados al tamaño actual de pantalla (evita tubos

@@ -4636,3 +4636,104 @@ body.no-ui-anim *::after {
 .clear-board .cb-rank { width: 30px; text-align: center; font-weight: 900; }
 .clear-board .cb-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .clear-board .cb-det { font-size: 11px; opacity: .85; white-space: nowrap; }
+
+/* =====================================================================
+   v3.20.0 · Capa visual moderna + fluidez en todos los dispositivos
+   (solo añade/ajusta: no cambia la estructura de las pantallas)
+   ===================================================================== */
+:root {
+  --pv-card: linear-gradient(160deg, rgba(23, 41, 84, 0.78), rgba(14, 24, 54, 0.82));
+  --pv-line: rgba(255, 255, 255, 0.16);
+  --pv-gold: #ffd54a;
+  --pv-radius: 18px;
+  --pv-shadow: 0 8px 22px rgba(6, 12, 34, 0.35);
+}
+/* --- Inicio: el botón JUGAR siempre a la vista y tarjetas legibles --- */
+#screen-home .home-body { gap: 12px; scroll-padding-bottom: 80px; }
+#screen-home .hm-play {
+  order: -3;
+  position: sticky;
+  bottom: 6px;
+  z-index: 6;
+  background: linear-gradient(160deg, rgba(40, 62, 128, 0.94), rgba(18, 30, 70, 0.95));
+  border: 1px solid rgba(255, 213, 74, 0.45);
+  box-shadow: 0 10px 26px rgba(6, 12, 34, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+}
+#screen-home .hm-play .btn-play { min-height: 58px; font-size: 22px; border-radius: 16px; }
+#screen-home .home-tutorial { order: -2; }
+#screen-home .home-notice { order: -1; }
+#screen-home .hm-sec {
+  background: var(--pv-card);
+  border: 1px solid var(--pv-line);
+  border-radius: var(--pv-radius);
+  box-shadow: var(--pv-shadow);
+}
+#screen-home .hm-sec-title { color: var(--pv-gold); letter-spacing: 1.5px; }
+#screen-home .home-notice,
+#screen-home .daily-pill,
+#screen-home .daily-run-pill,
+#screen-home .home-tutorial {
+  background: var(--pv-card);
+  border-color: var(--pv-line);
+  color: #fff;
+  opacity: 1;
+}
+#screen-home .home-notice *, #screen-home .daily-pill, #screen-home .daily-run-pill { opacity: 1; color: #fff; }
+#screen-home .home-hero { padding-top: 4px; }
+@media (max-height: 800px) {
+  #screen-home .home-title h1 { font-size: 40px; }
+  #screen-home .home-tagline { display: none; }
+  #screen-home #homeBird { max-height: 17vh; width: auto; margin: 0 auto; }
+}
+#screen-home .home-quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+#screen-home .home-quick .q-nav {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px;
+  border-radius: 14px; border: 1px solid var(--pv-line);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.05));
+  position: relative; min-width: 0;
+}
+#screen-home .home-quick .qn-ico { font-size: 24px; }
+#screen-home .home-quick .qn-t { font-size: 11px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+@media (min-width: 700px) {
+  #screen-home .home-body { max-width: 640px; margin: 0 auto; width: 100%; }
+}
+/* --- Botones: más táctiles y con respuesta al toque --- */
+.btn, .q-nav, .acc-nav, .tab, .set-pick, .icon-btn {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+.btn:active, .q-nav:active, .acc-nav:active, .tab:active, .icon-btn:active { transform: scale(0.96); filter: brightness(1.08); }
+/* --- Pantallas interiores: cabecera fija y tarjetas coherentes --- */
+#screen-generic .gen-top {
+  position: sticky; top: 0; z-index: 8;
+  background: linear-gradient(180deg, rgba(10, 18, 44, 0.92), rgba(10, 18, 44, 0.62));
+  border-bottom: 1px solid var(--pv-line);
+}
+#screen-generic .item,
+#screen-generic .prog-card,
+#screen-generic .pass-block,
+#screen-generic .set-group,
+#screen-generic .lb-banner,
+#screen-generic .lb-cloud,
+#screen-generic .mpx-card {
+  border-radius: var(--pv-radius);
+  border: 1px solid var(--pv-line);
+  box-shadow: var(--pv-shadow);
+}
+#screen-generic .tab { border-radius: 14px; }
+#screen-generic .tab.active, #screen-generic .tab.on { box-shadow: 0 0 0 2px rgba(255, 213, 74, 0.55), var(--pv-shadow); }
+/* --- Fluidez: las listas largas solo pintan lo que se ve --- */
+#screen-generic .item { content-visibility: auto; contain-intrinsic-size: auto 190px; }
+#screen-generic .pass-cell { content-visibility: auto; contain-intrinsic-size: auto 120px; }
+#screen-generic .prog-card { content-visibility: auto; contain-intrinsic-size: auto 90px; }
+#screen-generic .gen-body { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.home-body, #screen-generic .gen-body { scroll-behavior: auto; }
+canvas { image-rendering: auto; }
+/* Dispositivos modestos o con "reducir animaciones": menos movimiento y sin desenfoques */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+html.pv-lite * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+html.pv-lite .home-bg *, html.pv-lite .bg-blob, html.pv-lite [class*="blob"] { animation: none !important; }
+html.pv-lite .hm-sec, html.pv-lite .item { box-shadow: none !important; }

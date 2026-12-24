@@ -5773,6 +5773,15 @@ window.UI = (function () {
      activos y el aviso global del panel, más las notas de versión locales. */
   const RELEASE_NOTES = [
     {
+      id: 'rel-3.20.0',
+      type: 'update',
+      icon: '✨',
+      title: 'Menús renovados y más fluidez',
+      body: 'Diseño moderno en inicio y paneles, botón JUGAR siempre visible, tarjetas más claras y listas largas más ligeras. El juego ajusta solo los efectos si tu dispositivo va justo.',
+      createdAt: Date.UTC(2026, 11, 24, 18),
+      link: 'settings',
+    },
+    {
       id: 'rel-3.19.0',
       type: 'update',
       icon: '⚔️',
