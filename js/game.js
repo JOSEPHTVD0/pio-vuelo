@@ -270,7 +270,7 @@ window.G = (function () {
     try {
       const root = document.documentElement;
       if (fpsEma < 32) root.classList.add('pv-lite');
-      else if (fpsEma > 54) root.classList.remove('pv-lite');
+      else if (fpsEma > 54 && !root.classList.contains('pv-forcelite')) root.classList.remove('pv-lite');
     } catch (e) {}
   }
 

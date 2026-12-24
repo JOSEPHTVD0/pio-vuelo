@@ -352,8 +352,11 @@ function blankSave(name) {
         floor: 'fl-pasto',
         poster: 'po-estrella',
         rug: 'rug-nada',
+        plant: 'pl-nada',
+        light: 'li-nada',
+        prop: 'pr-nada',
       },
-      decorOwned: ['bg-cielo', 'fl-pasto', 'po-estrella', 'rug-nada'],
+      decorOwned: ['bg-cielo', 'fl-pasto', 'po-estrella', 'rug-nada', 'pl-nada', 'li-nada', 'pr-nada'],
       eggs: [],
     },
   };
@@ -498,6 +501,7 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
       control: 'Centro de control',
       mproom: 'Salas en vivo',
       mpcfg: 'Arena y modos online',
+      uicfg: 'Interfaz y secciones',
       bcast: 'Mensajes masivos',
       guide: 'Guía: qué puedo editar',
       players: 'Jugadores',
@@ -565,6 +569,7 @@ function loadSection() {
   if (currentSection === 'control') loadControl();
   if (currentSection === 'mproom') loadMpRooms();
   if (currentSection === 'mpcfg') loadMpCfg();
+  if (currentSection === 'uicfg') loadUiCfg();
   if (currentSection === 'players') loadPlayers($('playerSearch').value.trim());
   if (currentSection === 'maint') loadConfig();
   if (currentSection === 'analytics') loadAnalytics();
@@ -5170,6 +5175,138 @@ $('mpAnnounce').onclick = async () => {
     toast('Anuncio publicado');
   } catch (e) {
     toast('No se pudo publicar: ' + e.message, true);
+  }
+};
+
+
+/* ---------- Interfaz y secciones (v3.22) ---------- */
+const UI_KINDS = [
+  ['shop', '🛒 Tienda'],
+  ['maps', '🗺️ Mapas'],
+  ['missions', '📋 Misiones'],
+  ['pass', '🎫 Pase'],
+  ['home', '🪺 Nido'],
+  ['records', '🏆 Récords'],
+  ['events', '🎉 Eventos'],
+  ['news', '🔔 Novedades'],
+  ['inventory', '🎒 Inventario'],
+  ['help', '❓ Ayuda'],
+  ['profile', '👤 Perfil'],
+];
+function paintUiCfg(c) {
+  const u = c.ui || {};
+  $('uiBanner').value = u.homeBanner || '';
+  $('uiBannerHours').value = 0;
+  $('uiSectionsMsg').value = u.sectionsMsg || '';
+  $('uiForceLite').checked = u.forceLite === true;
+  const sec = $('uiSections');
+  sec.innerHTML = '';
+  UI_KINDS.forEach(([k, label]) => {
+    const l = document.createElement('label');
+    l.className = 'check';
+    l.innerHTML = '<input type="checkbox" data-off="' + k + '" /> ' + label + ' apagada';
+    l.querySelector('input').checked = !!(u.sectionsOff && u.sectionsOff[k]);
+    sec.appendChild(l);
+  });
+  const notes = $('uiNotes');
+  notes.innerHTML = '';
+  UI_KINDS.concat([['settings', '⚙️ Ajustes']]).forEach(([k, label]) => {
+    const l = document.createElement('label');
+    l.textContent = label;
+    const i = document.createElement('input');
+    i.maxLength = 140;
+    i.dataset.note = k;
+    i.value = (u.panelNotes && u.panelNotes[k]) || '';
+    l.appendChild(i);
+    notes.appendChild(l);
+  });
+  const off = Object.keys(u.sectionsOff || {}).filter((k) => u.sectionsOff[k]).length;
+  $('uiStatus').textContent = 'Secciones apagadas: ' + off + ' · modo ligero forzado: ' + (u.forceLite ? 'sí' : 'no');
+}
+async function loadUiCfg() {
+  try {
+    const snap = await getDoc(doc(db, 'config', 'app'));
+    paintUiCfg(snap.exists() ? snap.data() : {});
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+$('uiSave').onclick = async () => {
+  const sectionsOff = {};
+  document.querySelectorAll('#uiSections input[data-off]').forEach((i) => {
+    if (i.checked) sectionsOff[i.dataset.off] = true;
+  });
+  const panelNotes = {};
+  document.querySelectorAll('#uiNotes input[data-note]').forEach((i) => {
+    if (i.value.trim()) panelNotes[i.dataset.note] = i.value.trim().slice(0, 140);
+  });
+  const hrs = Math.max(0, Math.min(720, num($('uiBannerHours').value, 0)));
+  const ui = {
+    homeBanner: $('uiBanner').value.trim().slice(0, 90),
+    homeBannerUntil: hrs > 0 ? Date.now() + hrs * 3600000 : 0,
+    forceLite: $('uiForceLite').checked,
+    sectionsOff,
+    sectionsMsg: $('uiSectionsMsg').value.trim().slice(0, 120),
+    panelNotes,
+  };
+  if (Object.keys(sectionsOff).length && !(await confirmAsk('Apagar secciones', 'Los jugadores no podrán abrir: ' + Object.keys(sectionsOff).join(', ') + '.'))) return;
+  try {
+    await setDoc(doc(db, 'config', 'app'), { ui, updatedAt: Date.now() }, { merge: true });
+    await audit('configuracion', 'config', 'app', 'Actualizó interfaz y secciones', JSON.stringify(ui));
+    toast('Interfaz guardada');
+    loadUiCfg();
+  } catch (e) {
+    toast('No se pudo guardar: ' + e.message, true);
+  }
+};
+$('uiClear').onclick = () => paintUiCfg({ ui: {} });
+
+$('toolsExportConfig').onclick = async () => {
+  try {
+    const snap = await getDoc(doc(db, 'config', 'app'));
+    download('config-app-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(snap.exists() ? snap.data() : {}, null, 2), 'application/json');
+    logTool('Configuración exportada');
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+$('toolsImportConfig').onclick = () => $('toolsImportFile').click();
+$('toolsImportFile').onchange = async (ev) => {
+  const f = ev.target.files && ev.target.files[0];
+  ev.target.value = '';
+  if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('El archivo no es una configuración válida');
+    if (!(await confirmAsk('Restaurar configuración', 'Se sobrescribirán los valores de config/app con los del archivo (' + Object.keys(data).length + ' campos).'))) return;
+    data.updatedAt = Date.now();
+    await setDoc(doc(db, 'config', 'app'), data, { merge: true });
+    await audit('configuracion', 'config', 'app', 'Restauró la configuración desde un archivo', Object.keys(data).join(', '));
+    logTool('Configuración restaurada');
+    toast('Configuración restaurada');
+  } catch (e) {
+    toast('No se pudo restaurar: ' + e.message, true);
+  }
+};
+$('toolsCleanNews').onclick = async () => {
+  try {
+    const snap = await getDocs(collection(db, 'announcements'));
+    const now = Date.now();
+    const old = snap.docs.filter((d) => {
+      const x = d.data();
+      return num(x.expiresAt) > 0 && num(x.expiresAt) < now;
+    });
+    if (!old.length) {
+      toast('No hay novedades caducadas');
+      return;
+    }
+    if (!(await confirmAsk('Borrar novedades caducadas', 'Se eliminarán ' + old.length + ' novedades que ya vencieron.'))) return;
+    await Promise.all(old.map((d) => deleteDoc(doc(db, 'announcements', d.id))));
+    await audit('limpieza', 'announcements', 'caducadas', 'Borró ' + old.length + ' novedades caducadas');
+    logTool('Novedades caducadas borradas: ' + old.length);
+    toast('Borradas ' + old.length);
+  } catch (e) {
+    toast(e.message, true);
   }
 };
 

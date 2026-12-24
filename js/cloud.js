@@ -3056,6 +3056,29 @@ window.CLOUD = (function () {
       rewardMul: Math.max(0.1, Math.min(10, Number(c.rewardMul) || 1)),
       shopBase: Math.max(1, Math.min(100000, Number(c.shopBase) || 100)),
       mpRewardMul: Math.max(0.1, Math.min(5, Number(c.mpRewardMul) || 1)),
+      // Interfaz remota (v3.22): banner de portada, modo ligero forzado,
+      // secciones apagadas y avisos por panel, todo editable desde el admin.
+      ui: (function () {
+        const u = c.ui && typeof c.ui === 'object' ? c.ui : {};
+        const KINDS = ['shop','maps','missions','pass','home','records','events','news','inventory','help','profile'];
+        const off = {};
+        KINDS.forEach((k) => {
+          if (u.sectionsOff && u.sectionsOff[k] === true) off[k] = true;
+        });
+        const notes = {};
+        KINDS.concat(['settings']).forEach((k) => {
+          const t = u.panelNotes && u.panelNotes[k];
+          if (typeof t === 'string' && t.trim()) notes[k] = t.trim().slice(0, 140);
+        });
+        const exp = Number(u.homeBannerUntil) || 0;
+        return {
+          homeBanner: !exp || exp > Date.now() ? String(u.homeBanner || '').slice(0, 90) : '',
+          forceLite: u.forceLite === true,
+          sectionsOff: off,
+          sectionsMsg: String(u.sectionsMsg || '').slice(0, 120),
+          panelNotes: notes,
+        };
+      })(),
       // Probabilidad (en %) de que la Caja Sorpresa dé una variante dorada
       // en vez de un objeto normal; por defecto el 5% histórico del juego.
       // Number.isFinite evita que un 0 válido (desactivar lo dorado del

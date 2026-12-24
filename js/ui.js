@@ -699,7 +699,8 @@ window.UI = (function () {
       if (streak >= 2) msg += ' 🔥 Racha de ' + streak + ' días.';
       else if (best > 0) msg += ' ¿Superas tu récord de ' + best + '?';
       else msg += ' Tu primer vuelo te espera.';
-      tg.textContent = msg;
+      const rb = remoteConfig && remoteConfig.ui && remoteConfig.ui.homeBanner;
+      tg.textContent = rb ? '📣 ' + rb : msg;
     }
     const nmEl = document.getElementById('homeName');
     if (nmEl) nmEl.textContent = SAVE.getProfile().name || 'Jugador';
@@ -793,6 +794,12 @@ window.UI = (function () {
       remoteBan = Object.assign({ active: false, reason: '' }, next.ban);
     updateEventBadge();
     updateNewsBadge();
+    try {
+      const fl = remoteConfig.ui && remoteConfig.ui.forceLite;
+      document.documentElement.classList.toggle('pv-forcelite', !!fl);
+      if (fl) document.documentElement.classList.add('pv-lite');
+      if ($('screen-home') && !$('screen-home').classList.contains('hidden')) refreshHome();
+    } catch (e) {}
   }
   function getRemoteConfig() {
     return remoteConfig || {};
@@ -3263,6 +3270,13 @@ window.UI = (function () {
       toast('Esa sección ya no está disponible', 'info');
       return;
     }
+    {
+      const ru = (remoteConfig && remoteConfig.ui) || {};
+      if (ru.sectionsOff && ru.sectionsOff[kind]) {
+        toast('🛠️ ' + (ru.sectionsMsg || 'Esta sección está en mantenimiento. Vuelve en un rato.'), 'info');
+        return;
+      }
+    }
     if (currentGeneric === 'records') {
       const oldCloud = $('genBody').querySelector('.lb-cloud');
       if (oldCloud && oldCloud.__stopCloud) oldCloud.__stopCloud();
@@ -3271,6 +3285,7 @@ window.UI = (function () {
     $('screen-generic').classList.remove('hidden');
     $('screen-generic').classList.toggle('is-shop', kind === 'shop');
     $('screen-generic').classList.toggle('is-pass', kind === 'pass');
+    $('screen-generic').setAttribute('data-panel', kind);
     // Que el admin pueda cambiar precios/objetos y se note al instante al
     // abrir la tienda, sin esperar al refresco periódico de fondo.
     if (kind === 'shop' || kind === 'maps')
@@ -3338,6 +3353,135 @@ window.UI = (function () {
         break;
     }
     $('genBody').scrollTop = 0;
+    decoratePanel(kind);
+  }
+
+
+  /* ---------- Cabecera moderna + buscador de los paneles (v3.22) ---------- */
+  const PANEL_META = {
+    shop: { ico: '🛒', t: 'Tienda', search: '.item, .shop-sec' },
+    maps: { ico: '🗺️', t: 'Mapas', search: '.item' },
+    settings: { ico: '⚙️', t: 'Ajustes', search: '.set-row, .set-group' },
+    missions: { ico: '📋', t: 'Misiones' },
+    pass: { ico: '🎫', t: 'Pase de vuelo' },
+    home: { ico: '🪺', t: 'Nido' },
+    records: { ico: '🏆', t: 'Récords' },
+    profile: { ico: '👤', t: 'Perfil' },
+    inventory: { ico: '🎒', t: 'Inventario', search: '.inv-card' },
+    help: { ico: '❓', t: 'Ayuda', search: '.help-sec' },
+    events: { ico: '🎉', t: 'Eventos' },
+    news: { ico: '🔔', t: 'Novedades', search: '.news-card' },
+  };
+  let panelObs = null;
+  function panelSummary(kind) {
+    const s = SAVE.get();
+    const chips = [];
+    let sub = '';
+    try {
+      if (kind === 'shop') {
+        sub = 'Aves, sombreros, estelas y herramientas para volar con estilo.';
+        chips.push(['🐤', s.skinsOwned.length + ' aves'], ['🎩', s.hatsOwned.length + ' sombreros'], ['💫', s.fxOwned.length + ' estelas']);
+      } else if (kind === 'maps') {
+        sub = 'Elige dónde volar: cada mapa tiene su propio estilo.';
+        chips.push(['🗺️', (s.mapsOwned || []).length + ' desbloqueados']);
+      } else if (kind === 'settings') {
+        sub = 'Sonido, gráficos, controles y cuenta.';
+        chips.push(['🎚️', 'Calidad: ' + (s.set && s.set.gfx === 'low' ? 'baja' : s.set && s.set.gfx === 'medium' ? 'media' : 'alta')]);
+      } else if (kind === 'missions') {
+        const all = DAT.MISSIONS.filter((m) => !m.adminDisabled);
+        let ready = 0,
+          doneN = 0;
+        all.forEach((m) => {
+          if (SAVE.missionDoneToday(m)) doneN++;
+          else if (SAVE.missionProgress(m) >= m.target) ready++;
+        });
+        sub = 'Completa objetivos y reclama monedas, piezas y más.';
+        chips.push(['✅', doneN + '/' + all.length + ' reclamadas'], ['🎁', ready + ' listas']);
+      } else if (kind === 'pass') {
+        sub = 'Sube de nivel jugando y desbloquea recompensas de temporada.';
+      } else if (kind === 'home') {
+        const ni = DAT.nestInfo(s.stats.coinsGot || 0);
+        sub = 'Tu hogar crece con cada moneda que recoges en vuelo.';
+        chips.push(['🏠', ni.name], ['🧩', ni.objCount + ' objetos'], ['📈', ni.pct + '%']);
+      } else if (kind === 'records') {
+        sub = 'Tus mejores marcas y el ranking mundial.';
+        chips.push(['🏆', 'Récord ' + ((s.stats && s.stats.best) || 0)], ['🛫', ((s.stats && s.stats.flights) || 0) + ' vuelos']);
+      } else if (kind === 'profile') {
+        sub = 'Tu nombre, estadísticas y cuenta en la nube.';
+        chips.push(['🙂', SAVE.getProfile().name || 'Jugador']);
+      } else if (kind === 'inventory') {
+        sub = 'Tus herramientas, escudos y piezas listas para usar.';
+        chips.push(['🛡️', SAVE.shieldCount() + ' escudos'], ['🔩', (s.parts || 0) + ' piezas']);
+      } else if (kind === 'help') {
+        sub = 'Guía rápida: controles, modos y trucos.';
+      } else if (kind === 'events') {
+        sub = 'Eventos con premios por tiempo limitado.';
+      } else if (kind === 'news') {
+        sub = 'Lo último del juego: actualizaciones, avisos y eventos.';
+      }
+    } catch (e) {}
+    return { sub: sub, chips: chips };
+  }
+  function applyPanelFilter(q, sel) {
+    const body = $('genBody');
+    if (!body) return;
+    const needle = (q || '').trim().toLowerCase();
+    body.querySelectorAll(sel).forEach((el) => {
+      if (el.classList.contains('shop-sec') || el.classList.contains('set-group')) return;
+      const hit = !needle || el.textContent.toLowerCase().indexOf(needle) !== -1;
+      el.style.display = hit ? '' : 'none';
+    });
+  }
+  function decoratePanel(kind) {
+    const hero = $('genHero');
+    if (!hero) return;
+    if (panelObs) {
+      panelObs.disconnect();
+      panelObs = null;
+    }
+    const meta = PANEL_META[kind];
+    if (!meta) {
+      hero.classList.add('hidden');
+      hero.innerHTML = '';
+      return;
+    }
+    const sm = panelSummary(kind);
+    hero.classList.remove('hidden');
+    hero.innerHTML =
+      '<div class="gh-main"><div class="gh-ico">' +
+      meta.ico +
+      '</div><div class="gh-txt"><b>' +
+      meta.t +
+      '</b><span>' +
+      sm.sub +
+      '</span></div></div>' +
+      (sm.chips.length
+        ? '<div class="gh-chips">' +
+          sm.chips.map((c) => '<i><em>' + c[0] + '</em>' + c[1] + '</i>').join('') +
+          '</div>'
+        : '') +
+      (meta.search
+        ? '<label class="gh-search"><span>🔍</span><input type="search" id="genSearch" placeholder="Buscar en ' +
+          meta.t.toLowerCase() +
+          '…" autocomplete="off" /></label>'
+        : '');
+    const ru = (remoteConfig && remoteConfig.ui) || {};
+    if (ru.panelNotes && ru.panelNotes[kind]) {
+      const n = document.createElement('div');
+      n.className = 'gh-note';
+      n.textContent = '📣 ' + ru.panelNotes[kind];
+      hero.appendChild(n);
+    }
+    const inp = $('genSearch');
+    if (inp) {
+      const run = () => applyPanelFilter(inp.value, meta.search);
+      inp.addEventListener('input', run);
+      // al cambiar de pestaña el contenido se vuelve a dibujar: se reaplica el filtro
+      panelObs = new MutationObserver(() => {
+        if (inp.value) run();
+      });
+      panelObs.observe($('genBody'), { childList: true });
+    }
   }
 
   function closeGeneric() {
@@ -6202,6 +6346,15 @@ window.UI = (function () {
      activos y el aviso global del panel, más las notas de versión locales. */
   const RELEASE_NOTES = [
     {
+      id: 'rel-3.22.0',
+      type: 'update',
+      icon: '🎨',
+      title: 'Paneles con diseño nuevo',
+      body: 'Nido, tienda, inventario, misiones, pase, mapas, récords, eventos, novedades, ayuda, perfil y ajustes estrenan cabecera con color propio y resumen. Nuevo buscador en tienda, mapas, inventario, ajustes, ayuda y novedades, y botón para reclamar todas las misiones a la vez.',
+      createdAt: Date.UTC(2026, 11, 24, 23),
+      link: 'shop',
+    },
+    {
       id: 'rel-3.21.0',
       type: 'update',
       icon: '🪺',
@@ -7364,6 +7517,30 @@ window.UI = (function () {
       '<h3>MISIONES DIARIAS, SEMANALES Y ESPECIALES</h3><div style="font-size:13px;color:#dbe7ff">Completa misiones y reclama recompensas 🪙. <b>Hechas: ' +
       done +
       '</b></div>';
+    const readyList = DAT.MISSIONS.filter(
+      (m) => !m.adminDisabled && !SAVE.missionDoneToday(m) && SAVE.missionProgress(m) >= m.target,
+    );
+    if (readyList.length) {
+      const all = document.createElement('button');
+      all.className = 'btn btn-play';
+      all.style.marginTop = '8px';
+      all.textContent = '🎁 Reclamar todo (' + readyList.length + ')';
+      all.onclick = () => {
+        let n = 0;
+        readyList.forEach((m) => {
+          if (SAVE.claimMission(m)) n++;
+        });
+        if (n) {
+          toast('¡' + n + ' misiones reclamadas!', 'good');
+          SND.sfx.level();
+          SAVE.checkAch().forEach((a) => popAch(a));
+          refreshHome();
+          renderMissions();
+          decoratePanel('missions');
+        }
+      };
+      head.appendChild(all);
+    }
     body.appendChild(head);
 
     const groups = [
