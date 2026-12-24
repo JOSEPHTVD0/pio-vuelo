@@ -32,15 +32,51 @@ window.UI = (function () {
         homeRaF = null;
         return;
       }
-      drawNestScene(c, cv.width, cv.height, ms);
+      drawNestScene(c, Math.max(1, Math.round(cv.width / NW)), ms);
       homeRaF = requestAnimationFrame(frame);
     };
     homeRaF = requestAnimationFrame(frame);
   }
 
-  // Escena del hogar: fondo decorado, póster, suelo, alfombra, nido en crecimiento,
-  // huevos incubando y el ave posada. Nido y huevos usan tiempo real (Date.now).
-  let nestStatic = null; // capa estática (decoración + nido) pre-renderizada cada frame
+  // Escena del hogar (v3.21): cielo con colinas, nubes y astros animados, suelo con
+  // textura, nido tejido que evoluciona (techo, árbol, torres), plantas, adornos,
+  // luces animadas, huevos incubando y el ave posada. Lógica 360x240, lienzo x2.
+  let nestStatic = null;
+  const NW = 360,
+    NH = 240;
+  function hexRgb(h) {
+    h = String(h || '#000').replace('#', '');
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    const n = parseInt(h, 16) || 0;
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function mixHex(a, b, t) {
+    const A = hexRgb(a),
+      B = hexRgb(b);
+    return (
+      'rgb(' +
+      Math.round(A[0] + (B[0] - A[0]) * t) +
+      ',' +
+      Math.round(A[1] + (B[1] - A[1]) * t) +
+      ',' +
+      Math.round(A[2] + (B[2] - A[2]) * t) +
+      ')'
+    );
+  }
+  function lumHex(h) {
+    const c = hexRgb(h);
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  }
+  function rngMk(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
   function roundRectP(c, x, y, w, h, r) {
     c.beginPath();
     c.moveTo(x + r, y);
@@ -50,143 +86,524 @@ window.UI = (function () {
     c.arcTo(x, y, x + w, y, r);
     c.closePath();
   }
-  function renderStaticLayer(w, h, bg, fl, po, rg, ni) {
-    const off = document.createElement('canvas');
-    off.width = w;
-    off.height = h;
-    const c = off.getContext('2d');
-    // fondo (decoración)
-    const bgG = c.createLinearGradient(0, 0, 0, h);
-    bgG.addColorStop(0, bg.bg1);
-    bgG.addColorStop(1, bg.bg2);
-    c.fillStyle = bgG;
-    c.fillRect(0, 0, w, h);
-    c.globalAlpha = 0.28;
-    c.font = '26px sans-serif';
-    c.textAlign = 'center';
-    c.fillText(bg.art, w * 0.87, 28);
-    c.globalAlpha = 1;
-    // póster enmarcado
-    if (po.art) {
-      c.fillStyle = 'rgba(255,255,255,.16)';
-      roundRectP(c, 13, 13, 48, 42, 9);
-      c.fill();
-      c.strokeStyle = 'rgba(255,255,255,.4)';
+  function nestBase(level) {
+    return 20 + Math.min(9, level) * 4;
+  }
+  function drawFloorTexture(c, fl, fy, w, h, rnd) {
+    const id = fl.id;
+    if (id === 'fl-pasto' || id === 'fl-petalo') {
+      for (let i = 0; i < 160; i++) {
+        const x = rnd() * w,
+          y = fy + 2 + rnd() * (h - fy);
+        const g = 6 + rnd() * 7;
+        c.strokeStyle = mixHex(fl.bg1, rnd() < 0.5 ? '#ffffff' : '#1d5a1d', 0.25 + rnd() * 0.3);
+        c.lineWidth = 1.2;
+        c.beginPath();
+        c.moveTo(x, y);
+        c.quadraticCurveTo(x + (rnd() - 0.5) * 4, y - g * 0.6, x + (rnd() - 0.5) * 6, y - g);
+        c.stroke();
+      }
+      if (id === 'fl-petalo') {
+        c.font = '8px sans-serif';
+        for (let i = 0; i < 18; i++) c.fillText('🌸', rnd() * w, fy + 8 + rnd() * (h - fy - 8));
+      }
+    } else if (id === 'fl-madera') {
+      c.strokeStyle = 'rgba(60,30,10,.35)';
+      c.lineWidth = 1;
+      for (let y = fy + 12; y < h; y += 12) {
+        c.beginPath();
+        c.moveTo(0, y);
+        c.lineTo(w, y);
+        c.stroke();
+      }
+      for (let y = fy, r = 0; y < h; y += 12, r++)
+        for (let x = (r % 2) * 30; x < w; x += 60) {
+          c.beginPath();
+          c.moveTo(x, y);
+          c.lineTo(x, Math.min(h, y + 12));
+          c.stroke();
+        }
+    } else if (id === 'fl-marmol') {
+      c.strokeStyle = 'rgba(120,130,150,.35)';
+      c.lineWidth = 1;
+      for (let x = -20; x < w + 40; x += 36) {
+        c.beginPath();
+        c.moveTo(x + 18, fy);
+        c.lineTo(x, h);
+        c.stroke();
+      }
+      for (let y = fy + 14; y < h; y += 14) {
+        c.beginPath();
+        c.moveTo(0, y);
+        c.lineTo(w, y);
+        c.stroke();
+      }
+    } else if (id === 'fl-lava') {
+      c.strokeStyle = 'rgba(255,230,120,.7)';
       c.lineWidth = 2;
-      roundRectP(c, 13, 13, 48, 42, 9);
-      c.stroke();
-      c.font = '24px sans-serif';
-      c.fillText(po.art, 37, 44);
+      for (let i = 0; i < 7; i++) {
+        let x = rnd() * w,
+          y = fy + 4;
+        c.beginPath();
+        c.moveTo(x, y);
+        for (let k = 0; k < 4; k++) c.lineTo((x += (rnd() - 0.5) * 30), (y += 8 + rnd() * 4));
+        c.stroke();
+      }
+    } else {
+      // arena, nieve, nubes…: granulado suave
+      for (let i = 0; i < 140; i++) {
+        c.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,.35)' : 'rgba(0,0,0,.08)';
+        c.beginPath();
+        c.arc(rnd() * w, fy + 4 + rnd() * (h - fy), 0.6 + rnd() * 1.4, 0, 7);
+        c.fill();
+      }
     }
-    // suelo (decoración)
+  }
+  function drawHills(c, bg, fy, w) {
+    const dark = lumHex(bg.bg1) < 110;
+    const ocean = bg.id === 'bg-oceano';
+    const col1 = ocean ? mixHex(bg.bg2, '#1a6aa8', 0.55) : mixHex(bg.bg2, dark ? '#10122a' : '#4a8a58', 0.5);
+    const col2 = ocean ? mixHex(bg.bg2, '#0e4f88', 0.7) : mixHex(bg.bg2, dark ? '#0a0c1e' : '#2f6a40', 0.65);
+    c.fillStyle = col1;
+    c.beginPath();
+    c.moveTo(0, fy);
+    for (let x = 0; x <= w; x += 12) c.lineTo(x, fy - 26 - Math.sin(x / 46) * 14 - Math.sin(x / 17) * 3);
+    c.lineTo(w, fy);
+    c.fill();
+    c.fillStyle = col2;
+    c.beginPath();
+    c.moveTo(0, fy);
+    for (let x = 0; x <= w; x += 12) c.lineTo(x, fy - 12 - Math.sin(x / 31 + 2) * 9);
+    c.lineTo(w, fy);
+    c.fill();
+  }
+  function drawNestBody(c, ni, rnd) {
+    const L = ni.level;
+    const base = nestBase(L);
+    const ry = base * 0.42;
+    // sombra
+    c.fillStyle = 'rgba(0,0,0,.22)';
+    c.beginPath();
+    c.ellipse(0, 10, base + 8, 8, 0, 0, 7);
+    c.fill();
+    // árbol (nivel 5+)
+    if (L >= 5) {
+      const tx = base + 26;
+      c.fillStyle = '#6b4220';
+      c.beginPath();
+      c.moveTo(tx - 13, 26);
+      c.quadraticCurveTo(tx - 9, -40, tx - 5, -120);
+      c.lineTo(tx + 9, -120);
+      c.quadraticCurveTo(tx + 11, -40, tx + 15, 26);
+      c.fill();
+      c.strokeStyle = 'rgba(0,0,0,.18)';
+      c.lineWidth = 1.2;
+      for (let i = 0; i < 6; i++) {
+        c.beginPath();
+        c.moveTo(tx - 6 + i * 3, 20);
+        c.lineTo(tx - 4 + i * 2.4, -110);
+        c.stroke();
+      }
+      // rama bajo el nido
+      c.strokeStyle = '#6b4220';
+      c.lineWidth = 7;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(tx - 8, -6);
+      c.quadraticCurveTo(base * 0.4, 14, -base * 0.9, 8);
+      c.stroke();
+      c.lineCap = 'butt';
+      ['#3f9a4a', '#4cb05a', '#58c068'].forEach((col, k) => {
+        c.fillStyle = col;
+        for (let i = 0; i < 7; i++) {
+          c.beginPath();
+          c.arc(tx + 2 + Math.cos(i * 1.3 + k) * (22 + k * 6), -124 + Math.sin(i * 1.3 + k) * (14 + k * 4), 20 - k * 2, 0, 7);
+          c.fill();
+        }
+      });
+    }
+    // torretas de piedra (nivel 7+)
+    if (L >= 7) {
+      const tw = 16 + (L - 7) * 3;
+      const th = 46 + (L - 7) * 10;
+      [-1, 1].forEach((sd) => {
+        const x = sd * (base + 6);
+        const g = c.createLinearGradient(x - tw / 2, 0, x + tw / 2, 0);
+        g.addColorStop(0, '#9aa3b0');
+        g.addColorStop(1, '#c9d0d9');
+        c.fillStyle = g;
+        c.fillRect(x - tw / 2, -th, tw, th + 14);
+        c.fillStyle = '#8a93a0';
+        for (let k = 0; k < 3; k++) c.fillRect(x - tw / 2 + k * (tw / 3), -th - 5, tw / 3 - 2, 6);
+        c.strokeStyle = 'rgba(0,0,0,.15)';
+        c.lineWidth = 1;
+        for (let y = -th + 8; y < 12; y += 9) {
+          c.beginPath();
+          c.moveTo(x - tw / 2, y);
+          c.lineTo(x + tw / 2, y);
+          c.stroke();
+        }
+        c.fillStyle = '#ffd666';
+        c.fillRect(x - 2, -th + 14, 4, 8);
+        if (L >= 9) {
+          c.fillStyle = '#ffcf33';
+          c.beginPath();
+          c.arc(x, -th - 8, tw * 0.5, Math.PI, 0);
+          c.fill();
+          c.fillRect(x - 1, -th - 24, 2, 8);
+        }
+      });
+    }
+    // nido: borde trasero
+    c.strokeStyle = '#5e3818';
+    c.lineWidth = 6;
+    c.beginPath();
+    c.ellipse(0, 0, base, ry, 0, Math.PI, 0);
+    c.stroke();
+    // interior con profundidad
+    const ig = c.createRadialGradient(0, -2, 2, 0, 0, base);
+    ig.addColorStop(0, '#d9a766');
+    ig.addColorStop(1, '#7a4a22');
+    c.fillStyle = ig;
+    c.beginPath();
+    c.ellipse(0, 0, base - 3, ry - 1, 0, 0, 7);
+    c.fill();
+    // plumas del forro
+    for (let i = 0; i < 6 + L * 2; i++) {
+      const a = rnd() * 6.28,
+        r = rnd() * (base - 12);
+      c.save();
+      c.translate(Math.cos(a) * r, Math.sin(a) * r * 0.4);
+      c.rotate(rnd() * 3);
+      c.fillStyle = ['#fff4d6', '#ffe0b0', '#f5f0ff'][i % 3];
+      c.globalAlpha = 0.8;
+      c.beginPath();
+      c.ellipse(0, 0, 5, 1.7, 0, 0, 7);
+      c.fill();
+      c.restore();
+    }
+    c.globalAlpha = 1;
+  }
+  function drawNestFront(c, ni, rnd) {
+    const L = ni.level;
+    const base = nestBase(L);
+    const ry = base * 0.42;
+    // pared tejida: muchas ramitas
+    const pal = ['#6e421c', '#8a5a2b', '#a87238', '#5a3516', '#c08a45'];
+    const n = Math.round(base * 3.2);
+    for (let i = 0; i < n; i++) {
+      const t = rnd();
+      const th = t * Math.PI;
+      const r = 0.82 + rnd() * 0.22;
+      const x = Math.cos(th) * base * r;
+      const y = Math.sin(th) * ry * r + rnd() * 5;
+      const len = 9 + rnd() * 9;
+      const ang = (rnd() - 0.5) * 0.9 + (th - Math.PI / 2) * -0.25;
+      c.strokeStyle = pal[(rnd() * pal.length) | 0];
+      c.lineWidth = 1.4 + rnd() * 1.6;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(x - Math.cos(ang) * len * 0.5, y - Math.sin(ang) * len * 0.5);
+      c.lineTo(x + Math.cos(ang) * len * 0.5, y + Math.sin(ang) * len * 0.5);
+      c.stroke();
+    }
+    c.lineCap = 'butt';
+    // brillo del borde delantero
+    c.strokeStyle = 'rgba(255,225,160,.55)';
+    c.lineWidth = 1.6;
+    c.beginPath();
+    c.ellipse(0, 0, base - 1, ry - 0.5, 0, 0.12, Math.PI - 0.12);
+    c.stroke();
+    // musgo y florecitas
+    if (L >= 2) {
+      for (let i = 0; i < 4 + L * 2; i++) {
+        const th = rnd() * Math.PI;
+        c.fillStyle = rnd() < 0.7 ? '#5fae52' : '#7fd06a';
+        c.beginPath();
+        c.arc(Math.cos(th) * base * 0.97, Math.sin(th) * ry * 0.95 + 1, 2 + rnd() * 2.2, 0, 7);
+        c.fill();
+      }
+    }
+    if (L >= 3) {
+      c.font = '9px sans-serif';
+      c.textAlign = 'center';
+      for (let i = 0; i < 3; i++) c.fillText(['🌸', '🌼', '🍃'][i], (i - 1) * base * 0.55, ry * 0.9 + 3);
+    }
+    // techo (nivel 4+)
+    if (L >= 4) {
+      const rw = base + 14;
+      const rh = 30 + Math.min(L - 4, 5) * 3;
+      c.fillStyle = '#7a5230';
+      c.fillRect(-rw + 8, -rh - 4, 4, rh + 4);
+      c.fillRect(rw - 12, -rh - 4, 4, rh + 4);
+      const rg = c.createLinearGradient(0, -rh - 22, 0, -rh + 8);
+      rg.addColorStop(0, L >= 8 ? '#8f4adf' : '#d9553a');
+      rg.addColorStop(1, L >= 8 ? '#6a2fb0' : '#a83a26');
+      c.fillStyle = rg;
+      c.beginPath();
+      c.moveTo(-rw - 4, -rh + 6);
+      c.lineTo(0, -rh - 26);
+      c.lineTo(rw + 4, -rh + 6);
+      c.closePath();
+      c.fill();
+      c.strokeStyle = 'rgba(0,0,0,.2)';
+      c.lineWidth = 1;
+      for (let k = 1; k < 4; k++) {
+        c.beginPath();
+        c.moveTo(-rw - 4 + k * 5, -rh + 6 - k * 8);
+        c.lineTo(rw + 4 - k * 5, -rh + 6 - k * 8);
+        c.stroke();
+      }
+      if (L >= 6) {
+        c.strokeStyle = '#5a3a1c';
+        c.lineWidth = 2;
+        c.beginPath();
+        c.moveTo(0, -rh - 26);
+        c.lineTo(0, -rh - 44);
+        c.stroke();
+        c.fillStyle = '#ff5a5a';
+        c.beginPath();
+        c.moveTo(1, -rh - 44);
+        c.lineTo(15, -rh - 39);
+        c.lineTo(1, -rh - 34);
+        c.fill();
+        c.fillStyle = '#ffe28a';
+        c.fillRect(-5, -rh - 12, 10, 9);
+      }
+    }
+  }
+  function drawProp(c, d, x, y, big) {
+    // sombra + pieza con borde luminoso
+    c.save();
+    c.fillStyle = 'rgba(0,0,0,.22)';
+    c.beginPath();
+    c.ellipse(x, y + 3, big * 0.5, big * 0.14, 0, 0, 7);
+    c.fill();
+    c.font = big + 'px sans-serif';
+    c.textAlign = 'center';
+    c.fillStyle = '#000';
+    c.globalAlpha = 1;
+    c.shadowColor = 'rgba(0,0,0,.3)';
+    c.shadowBlur = 4;
+    c.fillText(d.art, x, y - 2);
+    c.restore();
+  }
+  function renderStaticLayer(S, bg, fl, po, rg, pl, pr, ni) {
+    const off = document.createElement('canvas');
+    off.width = NW * S;
+    off.height = NH * S;
+    const c = off.getContext('2d');
+    c.scale(S, S);
+    const w = NW,
+      h = NH;
+    const rnd = rngMk(1234 + ni.level * 77);
     const fy = h - 48;
+    // (el cielo se pinta animado en drawNestScene)
+    // arte temático del fondo, grande y suave
+    c.globalAlpha = 0.22;
+    c.font = '54px sans-serif';
+    c.textAlign = 'center';
+    c.fillText(bg.art, w * 0.84, 62);
+    c.globalAlpha = 1;
+    drawHills(c, bg, fy, w);
+    // suelo
     const fG = c.createLinearGradient(0, fy, 0, h);
     fG.addColorStop(0, fl.bg1);
     fG.addColorStop(1, fl.bg2);
     c.fillStyle = fG;
     c.fillRect(0, fy, w, h - fy);
-    c.fillStyle = 'rgba(255,255,255,.4)';
-    c.fillRect(0, fy, w, 2.5);
-    // alfombra (decoración)
-    if (rg.art) {
+    drawFloorTexture(c, fl, fy, w, h, rnd);
+    c.fillStyle = 'rgba(255,255,255,.45)';
+    c.fillRect(0, fy, w, 2);
+    c.fillStyle = 'rgba(0,0,0,.12)';
+    c.fillRect(0, fy + 2, w, 3);
+    // póster colgado
+    if (po.art) {
       c.save();
-      c.translate(w / 2, h - 14);
-      c.fillStyle = rg.bg1;
-      c.beginPath();
-      c.ellipse(0, 0, 64, 13, 0, 0, Math.PI * 2);
+      c.translate(14, 12);
+      c.shadowColor = 'rgba(0,0,0,.35)';
+      c.shadowBlur = 6;
+      c.shadowOffsetY = 2;
+      c.fillStyle = '#f6e9cf';
+      roundRectP(c, 0, 0, 50, 44, 6);
       c.fill();
-      c.fillStyle = 'rgba(255,255,255,.35)';
-      c.beginPath();
-      c.ellipse(0, -2, 54, 9, 0, 0, Math.PI * 2);
+      c.shadowColor = 'transparent';
+      const pg = c.createLinearGradient(0, 0, 0, 44);
+      pg.addColorStop(0, po.bg1);
+      pg.addColorStop(1, po.bg2);
+      c.fillStyle = pg;
+      roundRectP(c, 4, 4, 42, 36, 4);
       c.fill();
-      c.fillStyle = rg.bg2;
-      c.beginPath();
-      c.ellipse(0, -4, 42, 7, 0, 0, Math.PI * 2);
-      c.fill();
-      c.font = '13px sans-serif';
+      c.strokeStyle = '#8a5a2b';
+      c.lineWidth = 2;
+      roundRectP(c, 0, 0, 50, 44, 6);
+      c.stroke();
+      c.font = '22px sans-serif';
       c.textAlign = 'center';
-      c.fillText(rg.art, -32, 4);
-      c.fillText(rg.art, 32, 4);
+      c.fillText(po.art, 25, 31);
       c.restore();
     }
-    // nido en crecimiento (la base crece con el nivel + va ganando objetos decorativos)
-    const nx = w / 2;
-    const ny = fy - 30;
+    // alfombra con flecos
+    if (rg.art) {
+      c.save();
+      c.translate(w / 2, h - 15);
+      c.fillStyle = 'rgba(0,0,0,.18)';
+      c.beginPath();
+      c.ellipse(0, 3, 74, 14, 0, 0, 7);
+      c.fill();
+      c.fillStyle = rg.bg1;
+      c.beginPath();
+      c.ellipse(0, 0, 70, 13, 0, 0, 7);
+      c.fill();
+      c.strokeStyle = 'rgba(255,255,255,.55)';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.ellipse(0, -1, 58, 10, 0, 0, 7);
+      c.stroke();
+      c.fillStyle = rg.bg2;
+      c.beginPath();
+      c.ellipse(0, -2, 46, 7.5, 0, 0, 7);
+      c.fill();
+      c.font = '12px sans-serif';
+      c.textAlign = 'center';
+      c.fillText(rg.art, -34, 3);
+      c.fillText(rg.art, 34, 3);
+      c.restore();
+    }
+    // plantas a la izquierda, adornos a la derecha
+    if (pl.id !== 'pl-nada') drawProp(c, pl, 62, fy + 12, 34);
+    if (pr.id !== 'pr-nada') drawProp(c, pr, w - 62, fy + 12, 38);
+    // nido
     c.save();
-    c.translate(nx, ny);
-    const base = 20 + Math.min(9, ni.level) * 4;
-    const ry = base * 0.42;
-    // sombra
-    c.fillStyle = 'rgba(0,0,0,.22)';
-    c.beginPath();
-    c.ellipse(0, 8, base + 6, 7, 0, 0, Math.PI * 2);
-    c.fill();
-    // ramas exteriores
-    c.strokeStyle = '#7a4a22';
-    c.lineWidth = 4;
-    c.beginPath();
-    c.arc(0, 0, base, Math.PI * 1.05, Math.PI * 1.95);
-    c.stroke();
-    c.strokeStyle = '#8d5a2a';
-    c.lineWidth = 3;
-    c.beginPath();
-    c.arc(0, 0, base - 2, Math.PI * 1.1, Math.PI * 1.9);
-    c.stroke();
-    // interior
-    c.fillStyle = '#a06a30';
-    c.beginPath();
-    c.ellipse(0, 0, base - 4, ry, 0, 0, Math.PI * 2);
-    c.fill();
-    c.fillStyle = '#b57939';
-    c.beginPath();
-    c.ellipse(0, 0, base - 7, ry - 2, 0, 0, Math.PI * 2);
-    c.fill();
-    // objetos decorativos: 1 por moneda ganada en vuelo (máx. NEST_MAX_OBJ)
+    c.translate(w / 2, fy - 30);
+    const nr = rngMk(99 + ni.level);
+    drawNestBody(c, ni, nr);
+    // objetos decorativos del nido (uno por moneda ganada)
     c.font = '11px sans-serif';
     c.textAlign = 'center';
     const OBJ_ART = ['🌼', '🪨', '🪶', '🍒', '⭐', '🌿', '🫐', '🍀'];
     for (let i = 0; i < ni.objCount; i++) {
       const p2 = DAT.nestObjPos(i);
-      c.globalAlpha = 0.95;
       c.fillText(OBJ_ART[p2.t], p2.x + (i % 3) * 3, p2.y + 4);
     }
-    c.globalAlpha = 1;
+    drawNestFront(c, ni, nr);
     c.restore();
     return off;
   }
-
-  function drawNestScene(c, w, h, ms) {
-    const s = SAVE.get();
-    const bg = DAT.getDecor(s.nest.decor.bg);
-    const fl = DAT.getDecor(s.nest.decor.floor);
-    const po = DAT.getDecor(s.nest.decor.poster);
-    const rg = DAT.getDecor(s.nest.decor.rug);
-    const ni = DAT.nestInfo(s.stats.coinsGot || 0);
-    // solo se re-pinta la capa estática cuando cambia decoración/nivel/objetos
-    const k =
-      bg.id +
-      '|' +
-      fl.id +
-      '|' +
-      po.id +
-      '|' +
-      rg.id +
-      '|' +
-      ni.level +
-      '|' +
-      ni.objCount +
-      '|' +
-      w +
-      'x' +
-      h;
-    if (!nestStatic || nestStatic.k !== k) {
-      nestStatic = { k: k, off: renderStaticLayer(w, h, bg, fl, po, rg, ni) };
+  function drawDynamicSky(c, bg, ms, ni) {
+    const dark = lumHex(bg.bg1) < 110;
+    if (dark) {
+      for (let i = 0; i < 26; i++) {
+        const x = (i * 97.3) % NW,
+          y = (i * 53.7) % 120;
+        c.globalAlpha = 0.3 + 0.7 * Math.abs(Math.sin(ms / 700 + i));
+        c.fillStyle = '#fff';
+        c.fillRect(x, y, i % 4 === 0 ? 2 : 1.2, i % 4 === 0 ? 2 : 1.2);
+      }
+      c.globalAlpha = 1;
+    } else {
+      c.fillStyle = 'rgba(255,255,255,.75)';
+      for (let k = 0; k < 3; k++) {
+        const x = ((ms / (70 + k * 30) + k * 140) % (NW + 90)) - 45;
+        const y = 22 + k * 24;
+        c.beginPath();
+        c.arc(x, y, 9, 0, 7);
+        c.arc(x + 11, y - 4, 12, 0, 7);
+        c.arc(x + 24, y, 9, 0, 7);
+        c.fill();
+      }
     }
-    c.clearRect(0, 0, w, h);
-    c.drawImage(nestStatic.off, 0, 0);
-    const nx = w / 2;
-    const ny = h - 48 - 30;
-    const base = 20 + Math.min(9, ni.level) * 4;
+    // chispas alrededor de nidos de nivel alto
+    if (ni.level >= 8) {
+      for (let i = 0; i < 7; i++) {
+        const a = ms / 900 + i * 0.9;
+        c.globalAlpha = 0.5 + 0.5 * Math.sin(ms / 250 + i * 2);
+        c.fillStyle = '#ffe9a0';
+        c.font = '9px sans-serif';
+        c.fillText('✦', NW / 2 + Math.cos(a) * 90, 110 + Math.sin(a * 1.3) * 40);
+      }
+      c.globalAlpha = 1;
+    }
+  }
+  function drawLights(c, li, ms) {
+    if (!li || li.id === 'li-nada') return;
+    const fy = NH - 48;
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    const glow = (x, y, r, col, a) => {
+      const g = c.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, col);
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      c.globalAlpha = a;
+      c.fillStyle = g;
+      c.fillRect(x - r, y - r, r * 2, r * 2);
+    };
+    if (li.id === 'li-farol') {
+      const f = 0.55 + 0.15 * Math.sin(ms / 190);
+      glow(30, fy - 20, 52, 'rgba(255,190,80,.9)', f);
+      glow(NW - 30, fy - 20, 52, 'rgba(255,190,80,.9)', f);
+    } else if (li.id === 'li-guirnalda') {
+      const cols = ['#ff7ac8', '#ffd54a', '#6ad0ff', '#9bff7a', '#ff9a5a'];
+      for (let i = 0; i < 14; i++) {
+        const x = 8 + i * 25.5;
+        const y = 8 + Math.sin(i * 0.5) * 3 + (i % 2 ? 5 : 0) + Math.pow((i - 6.5) / 6.5, 2) * 10;
+        glow(x, y, 16, cols[i % 5], 0.35 + 0.5 * Math.abs(Math.sin(ms / 420 + i)));
+      }
+    } else if (li.id === 'li-luciernagas') {
+      for (let i = 0; i < 14; i++) {
+        const x = 20 + ((i * 47) % (NW - 40)) + Math.sin(ms / 900 + i) * 14;
+        const y = 70 + ((i * 29) % 110) + Math.cos(ms / 1100 + i * 2) * 10;
+        glow(x, y, 9, 'rgba(190,255,90,1)', 0.35 + 0.6 * Math.abs(Math.sin(ms / 500 + i * 1.7)));
+      }
+    } else if (li.id === 'li-vela') {
+      for (let i = 0; i < 4; i++) {
+        const x = NW / 2 + (i - 1.5) * 52;
+        glow(x, fy - 6, 26, 'rgba(255,170,60,1)', 0.45 + 0.25 * Math.sin(ms / 130 + i * 3));
+      }
+    } else if (li.id === 'li-neon') {
+      const hue = (ms / 20) % 360;
+      c.globalAlpha = 0.5;
+      c.lineWidth = 4;
+      c.strokeStyle = 'hsl(' + hue + ',100%,60%)';
+      c.beginPath();
+      c.arc(NW / 2, fy + 20, 118, Math.PI * 1.1, Math.PI * 1.9);
+      c.stroke();
+      c.strokeStyle = 'hsl(' + ((hue + 120) % 360) + ',100%,60%)';
+      c.beginPath();
+      c.arc(NW / 2, fy + 20, 108, Math.PI * 1.1, Math.PI * 1.9);
+      c.stroke();
+    }
+    c.restore();
+  }
+
+  function drawNestScene(c, S, ms) {
+    const s = SAVE.get();
+    const dc = s.nest.decor;
+    const bg = DAT.getDecor(dc.bg);
+    const fl = DAT.getDecor(dc.floor);
+    const po = DAT.getDecor(dc.poster);
+    const rg = DAT.getDecor(dc.rug);
+    const pl = DAT.getDecor(dc.plant || 'pl-nada');
+    const pr = DAT.getDecor(dc.prop || 'pr-nada');
+    const li = DAT.getDecor(dc.light || 'li-nada');
+    const ni = DAT.nestInfo(s.stats.coinsGot || 0);
+    const k = [bg.id, fl.id, po.id, rg.id, pl.id, pr.id, ni.level, ni.objCount, S].join('|');
+    if (!nestStatic || nestStatic.k !== k)
+      nestStatic = { k: k, off: renderStaticLayer(S, bg, fl, po, rg, pl, pr, ni) };
+    c.setTransform(S, 0, 0, S, 0, 0);
+    c.clearRect(0, 0, NW, NH);
+    // cielo animado detrás de la capa estática: se pinta primero el degradado y las nubes
+    const sky = c.createLinearGradient(0, 0, 0, NH - 48);
+    sky.addColorStop(0, bg.bg1);
+    sky.addColorStop(1, bg.bg2);
+    c.fillStyle = sky;
+    c.fillRect(0, 0, NW, NH);
+    drawDynamicSky(c, bg, ms, ni);
+    c.drawImage(nestStatic.off, 0, 0, NW, NH);
+    drawLights(c, li, ms);
+    const nx = NW / 2;
+    const ny = NH - 48 - 30;
+    const base = nestBase(ni.level);
 
     // huevos incubando junto al nido (tiempo real)
     c.save();
@@ -272,6 +689,18 @@ window.UI = (function () {
     $('homeXp').style.width = Math.min(100, Math.round((s.xp / cur) * 100)) + '%';
     const partsEl = document.getElementById('homeParts');
     if (partsEl) partsEl.textContent = SAVE.partsCount();
+    // saludo emotivo según la hora, el récord y la racha
+    const tg = document.getElementById('homeTagline');
+    if (tg) {
+      const hr = new Date().getHours();
+      const hi = hr < 6 ? '🌙 Vuelo nocturno' : hr < 12 ? '☀️ Buenos días' : hr < 19 ? '🌤️ Buenas tardes' : '🌆 Buenas noches';
+      const nm = (s.name || s.playerName || '').toString().slice(0, 16);
+      let msg = hi + (nm ? ', ' + nm : '') + '.';
+      if (streak >= 2) msg += ' 🔥 Racha de ' + streak + ' días.';
+      else if (best > 0) msg += ' ¿Superas tu récord de ' + best + '?';
+      else msg += ' Tu primer vuelo te espera.';
+      tg.textContent = msg;
+    }
     const nmEl = document.getElementById('homeName');
     if (nmEl) nmEl.textContent = SAVE.getProfile().name || 'Jugador';
     const shEl = document.getElementById('homeShields');
@@ -5773,6 +6202,15 @@ window.UI = (function () {
      activos y el aviso global del panel, más las notas de versión locales. */
   const RELEASE_NOTES = [
     {
+      id: 'rel-3.21.0',
+      type: 'update',
+      icon: '🪺',
+      title: 'Nido renovado y portada nueva',
+      body: 'El nido ahora es un hogar vivo: ramitas tejidas, colinas, nubes y estrellas animadas, techo, árbol y torres según su nivel. Nuevas plantas, adornos y luces para decorarlo, y 2 niveles más. La portada web estrena diseño en dos columnas con saludo según la hora.',
+      createdAt: Date.UTC(2026, 11, 24, 21),
+      link: 'home',
+    },
+    {
       id: 'rel-3.20.0',
       type: 'update',
       icon: '✨',
@@ -7341,12 +7779,19 @@ window.UI = (function () {
     const s = SAVE.get();
     const ni = DAT.nestInfo(s.stats.coinsGot || 0);
     const cv = document.createElement('canvas');
-    cv.width = 360;
-    cv.height = 240;
-    cv.style.cssText = 'width:100%;max-width:360px;margin:0 auto;display:block;border-radius:16px;';
+    cv.width = 720;
+    cv.height = 480;
+    cv.style.cssText =
+      'width:100%;max-width:540px;height:auto;margin:0 auto;display:block;border-radius:20px;border:3px solid rgba(255,255,255,.8);box-shadow:0 10px 26px rgba(8,20,60,.4);';
     const c = cv.getContext('2d');
-    drawNestScene(c, cv.width, cv.height, Date.now());
+    drawNestScene(c, 2, performance.now());
     tb.appendChild(cv);
+    const loop = (t) => {
+      if (!cv.isConnected) return;
+      drawNestScene(c, 2, t);
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
 
     const info = document.createElement('div');
     info.className = 'panel-note';
@@ -7510,6 +7955,9 @@ window.UI = (function () {
       ['floor', '🧺 Suelo'],
       ['poster', '🪧 Póster'],
       ['rug', '🧵 Alfombra'],
+      ['plant', '🪴 Plantas'],
+      ['prop', '🏡 Adornos'],
+      ['light', '💡 Luces'],
     ];
     cats.forEach((cat) => {
       const sec = document.createElement('div');

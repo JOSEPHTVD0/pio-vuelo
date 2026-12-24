@@ -268,8 +268,19 @@ window.SAVE = (function () {
           floor: 'fl-pasto',
           poster: 'po-estrella',
           rug: 'rug-nada',
+          plant: 'pl-nada',
+          light: 'li-nada',
+          prop: 'pr-nada',
         },
-        decorOwned: ['bg-cielo', 'fl-pasto', 'po-estrella', 'rug-nada'],
+        decorOwned: [
+          'bg-cielo',
+          'fl-pasto',
+          'po-estrella',
+          'rug-nada',
+          'pl-nada',
+          'li-nada',
+          'pr-nada',
+        ],
         eggs: [],
       },
     };
@@ -698,8 +709,8 @@ window.SAVE = (function () {
           if (!data.nest.decor || typeof data.nest.decor !== 'object')
             data.nest.decor = defaults().nest.decor;
           else {
-            ['bg', 'floor', 'poster', 'rug'].forEach((cat) => {
-              if (!data.nest.decor[cat] || !DAT.getDecor(data.nest.decor[cat]).cat)
+            ['bg', 'floor', 'poster', 'rug', 'plant', 'light', 'prop'].forEach((cat) => {
+              if (!data.nest.decor[cat] || DAT.getDecor(data.nest.decor[cat]).cat !== cat)
                 data.nest.decor[cat] = defaults().nest.decor[cat];
             });
           }
