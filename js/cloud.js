@@ -2616,6 +2616,40 @@ window.CLOUD = (function () {
     }
   }
 
+  // Un jugador "vivo" cuyo reloj lleva más de 15 s sin avanzar (app cerrada o
+  // sin red, sin que RTDB haya notado la caída) se trata como desconectado,
+  // para que nadie se quede de espectador esperando para siempre.
+  let roomSeen = {};
+  function roomAdjusted(room) {
+    if (!room || room.state !== 'playing' || !room.players) return room;
+    const now = Date.now();
+    const startAt = Number(room.startAt) || 0;
+    let copy = null;
+    Object.keys(room.players).forEach(function (u) {
+      const p = room.players[u];
+      if (!p || u === state.uid) return;
+      const seen = roomSeen[u];
+      const key = String(p.time) + '|' + String(p.pipes) + '|' + String(p.alive);
+      if (!seen || seen.key !== key) {
+        roomSeen[u] = { key: key, at: now };
+        return;
+      }
+      const ended = p.alive === false || p.finished === true || p.disconnected === true;
+      if (!ended && startAt && serverNow() > startAt + 10000 && now - seen.at > 15000) {
+        if (!copy) copy = Object.assign({}, room, { players: Object.assign({}, room.players) });
+        copy.players[u] = Object.assign({}, p, {
+          alive: false,
+          finished: true,
+          disconnected: true,
+          finishedBy: 'disconnect',
+          deathCause: 'sin conexión',
+          deathAt: Number(p.time) || 0,
+        });
+      }
+    });
+    return copy || room;
+  }
+
   function watchRoom(id, cb) {
     if (typeof cb !== 'function') return function () {};
     const key = String(id || '')
@@ -2630,7 +2664,9 @@ window.CLOUD = (function () {
       roomUnsub = M.rtdbMod.onValue(
         roomRefOf(key),
         function (snap) {
-          const room = snap.exists() ? snap.val() : null;
+          const raw = snap.exists() ? snap.val() : null;
+          if (!raw || raw.state !== 'playing') roomSeen = {};
+          const room = roomAdjusted(raw);
           roomLast = room;
           if (room && room.players && room.players[state.uid]) {
             if (room.state === 'waiting') armRoomDisconnect(key, 'waiting');
@@ -2647,7 +2683,13 @@ window.CLOUD = (function () {
       );
       // Latido: el lobby y el fin de partida avanzan aunque nadie escriba.
       roomTimer = setInterval(function () {
-        if (roomLast) driveRoom(key, roomLast);
+        if (!roomLast) return;
+        const adj = roomAdjusted(roomLast);
+        if (adj !== roomLast) {
+          roomLast = adj;
+          cb(adj);
+        }
+        driveRoom(key, roomLast);
       }, 1000);
     });
     return stopWatchRoom;

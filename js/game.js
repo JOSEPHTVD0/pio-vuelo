@@ -2065,7 +2065,8 @@ window.G = (function () {
   }
 
   function pvpMultiCounts() {
-    const list = window.MP && pvp && pvp.room ? MP.multiPlayers(pvp.room) : [];
+    const view = pvpMultiRoomView();
+    const list = window.MP && view ? MP.multiPlayers(view) : [];
     let alive = 0;
     list.forEach(function (p) {
       if (MP.multiAlive(p)) alive++;
@@ -2248,6 +2249,11 @@ window.G = (function () {
   function pvpMultiResult(room, forced, why) {
     if (!pvp || pvp.shown) return;
     pvp.shown = true;
+    state = 'cleared';
+    if (window.RADAR) RADAR.setActive(false);
+    SND.stopMusic();
+    UI.setHudVisible(false);
+    UI.pvpCountdown(-1);
     if (pvp.stopWatch) {
       try {
         pvp.stopWatch();
@@ -2607,6 +2613,10 @@ window.G = (function () {
   function pvpShowResult(verdict) {
     if (!pvp || pvp.shown) return;
     pvp.shown = true;
+    state = 'cleared';
+    if (window.RADAR) RADAR.setActive(false);
+    SND.stopMusic();
+    UI.setHudVisible(false);
     if (pvp.stopWatch) {
       try {
         pvp.stopWatch();
@@ -3527,6 +3537,7 @@ window.G = (function () {
     usedStockShield = false;
     if (typeof UI !== 'undefined' && UI.updateEffectTimers) UI.updateEffectTimers([]);
     pvpCleanup(); // salir del multijugador cierra/libera la sala
+    if (typeof UI !== 'undefined' && UI.setHudVisible) UI.setHudVisible(false);
     if (window.RADAR) RADAR.setActive(false);
     if (mode === 'challenge' || mode === 'replay' || mode === 'pvp') {
       // 'pvp' nunca es un modo "de fondo": al salir se vuelve al que estaba
