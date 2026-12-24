@@ -866,6 +866,7 @@ window.UI = (function () {
           return;
         }
         SND.sfx.level();
+        mpRememberCode(room.code);
         mpRoom = room;
         mpWatch();
         renderMultiplayer();
@@ -899,6 +900,7 @@ window.UI = (function () {
           btn.textContent = 'UNIRSE';
         }
         SND.sfx.level();
+        mpRememberCode(room.code);
         mpRoom = room;
         mpWatch();
         renderMultiplayer();
@@ -927,6 +929,9 @@ window.UI = (function () {
       if (!room) {
         mpStopWatch = null;
         mpRoom = null;
+        mpRematchAuto = false;
+        mpRematchStarting = false;
+        rematchWaitHide();
         toast('La sala se cerró', 'info');
         if (currentGeneric === 'pvp') renderMultiplayer();
         return;
@@ -938,13 +943,30 @@ window.UI = (function () {
   function mpHandleRoom(room) {
     if (!room || !mpRoom) return;
     if (room.state === 'playing') {
+      // Se entra al mapa de inmediato: la cuenta atrás de salida corre dentro
+      // del mapa (sincronizada con room.startAt) y los dos salen a la vez.
       mpAutoStartStop();
-      if (room.startAt && mpNow() < room.startAt) {
-        if (currentGeneric === 'pvp') renderMultiplayer();
-        mpShowCountdown(room);
-        return;
-      }
       mpLaunch(room);
+      return;
+    }
+    if (mpRematchAuto && MP.isReady(room) && room.state === 'waiting') {
+      const me = window.CLOUD && CLOUD.session ? CLOUD.session().uid || '' : '';
+      const iHost = !!(room.host && room.host.uid === me);
+      rematchWaitText(
+        iHost
+          ? '¡' + ((room.guest && room.guest.name) || 'Tu rival') + ' aceptó! Entrando al mapa…'
+          : 'Entrando al mapa…',
+      );
+      if (iHost && !mpRematchStarting) {
+        mpRematchStarting = true;
+        CLOUD.startDuel(room.code)
+          .then((ok) => {
+            if (!ok) mpRematchStarting = false;
+          })
+          .catch(() => {
+            mpRematchStarting = false;
+          });
+      }
       return;
     }
     if (mpCountdownTimer) {
@@ -1009,6 +1031,12 @@ window.UI = (function () {
     else if (!mpAutoStuckSince) mpAutoStuckSince = mpNow();
     const el = document.getElementById('mpCount');
     if (el) el.textContent = mpAutoStartText(left, isHost, mpNow() - (mpAutoStuckSince || mpNow()));
+    const ringNum = document.getElementById('mpRingNum');
+    const ring = document.getElementById('mpRing');
+    const ringLbl = document.getElementById('mpRingLbl');
+    if (ringNum) ringNum.textContent = left > 0 ? String(Math.max(1, Math.ceil(left / 1000))) : '¡YA!';
+    if (ringLbl) ringLbl.textContent = left > 0 ? 'segundos' : 'salida';
+    if (ring) ring.style.setProperty('--p', String(1 - Math.max(0, left) / 10000));
     // Solo el anfitrión puede arrancar, y solo si sigue en la sala: si se fue
     // a otra pantalla no se le lanza una carrera por sorpresa.
     if (!isHost || left > 0 || currentGeneric !== 'pvp') return;
@@ -1044,12 +1072,12 @@ window.UI = (function () {
   /* Cuenta atrás grande en pantalla (5…1 ¡YA!) para que los dos jugadores
      arranquen a la vez. Se muestra encima de todo hasta que empieza la carrera. */
   let mpBigLast = '';
-  function mpBigCount(text) {
+  function mpBigCount(text, ingame) {
     let el = document.getElementById('mpBigCount');
     if (!el) {
       el = document.createElement('div');
       el.id = 'mpBigCount';
-      el.className = 'mp-bigcount';
+      el.className = 'mp-bigcount' + (ingame ? ' ingame' : '');
       el.innerHTML = '<div class="mp-bigcount-lbl">¡PREPÁRATE!</div><div class="mp-bigcount-num"></div>';
       document.body.appendChild(el);
     }
@@ -1066,43 +1094,33 @@ window.UI = (function () {
       } catch (e) {}
     }
   }
+  // Cuenta atrás dentro del mapa (la llama game.js): n>0 número, 0 = ¡YA!, -1 oculta.
+  let mpYaTimer = null;
+  function pvpCountdown(n) {
+    if (mpYaTimer) {
+      clearTimeout(mpYaTimer);
+      mpYaTimer = null;
+    }
+    if (n > 0) mpBigCount(String(n), true);
+    else if (n === 0) {
+      mpBigCount('¡YA!', true);
+      mpYaTimer = setTimeout(mpBigCountHide, 700);
+    } else mpBigCountHide();
+  }
   function mpBigCountHide() {
     mpBigLast = '';
     const el = document.getElementById('mpBigCount');
     if (el) el.remove();
   }
 
-  function mpShowCountdown(room) {
-    if (mpCountdownTimer) {
-      clearInterval(mpCountdownTimer);
-      mpCountdownTimer = null;
-    }
-    const paint = () => {
-      const el = document.getElementById('mpCount');
-      const left = Math.max(0, Math.ceil((room.startAt - mpNow()) / 1000));
-      if (el) el.textContent = left > 0 ? '🕒 Empieza en ' + left + '…' : '🕒 ¡Ya!';
-      mpBigCount(left > 0 ? String(left) : '¡YA!');
-    };
-    paint();
-    mpCountdownTimer = setInterval(() => {
-      if (!mpRoom || mpRoom.code !== room.code) {
-        clearInterval(mpCountdownTimer);
-        mpCountdownTimer = null;
-        return;
-      }
-      paint();
-      if (mpNow() >= room.startAt - 40) {
-        clearInterval(mpCountdownTimer);
-        mpCountdownTimer = null;
-        mpLaunch(room);
-      }
-    }, 150);
-  }
-
   function mpLaunch(room) {
     if (mpLaunching || !room) return;
     mpLaunching = true;
     mpBigCountHide();
+    mpWaitStop();
+    mpRematchAuto = false;
+    mpRematchStarting = false;
+    rematchWaitHide();
     if (mpCountdownTimer) {
       clearInterval(mpCountdownTimer);
       mpCountdownTimer = null;
@@ -1129,6 +1147,10 @@ window.UI = (function () {
 
   function mpLeaveRoom() {
     mpBigCountHide();
+    mpWaitStop();
+    mpRematchAuto = false;
+    mpRematchStarting = false;
+    rematchWaitHide();
     if (mpCountdownTimer) {
       clearInterval(mpCountdownTimer);
       mpCountdownTimer = null;
@@ -1243,30 +1265,177 @@ window.UI = (function () {
     body.appendChild(back);
   }
 
+  /* ====================================================================
+     MULTIJUGADOR · menú de salas (crear / unirse / sala en espera)
+     ==================================================================== */
+  let mpTab = 'create'; // 'create' | 'join'
+  let mpWaitTimer = null;
+  let mpRematchAuto = false; // la revancha arranca sola en cuanto entra el rival
+  let mpRematchStarting = false;
+  const MP_ROOM_LIFE_MS = 20 * 60 * 1000; // igual que DUEL_ABANDONED_MS de cloud.js
+  const MP_PRESETS = [
+    { id: 'survival', icon: '🛡️', name: 'Supervivencia', sub: 'Gana el último vivo', raw: { winBy: 'survival', time: 0 } },
+    { id: 'quick', icon: '⚡', name: 'Rápida', sub: 'Primero a 10 tubos', raw: { winBy: 'goal', pipes: 10, time: 0 } },
+    { id: 'marathon', icon: '🏁', name: 'Maratón', sub: 'Primero a 20 tubos', raw: { winBy: 'goal', pipes: 20, time: 0 } },
+    { id: 'score', icon: '🏆', name: 'Puntos 60 s', sub: 'Mejor marca en 1 min', raw: { winBy: 'score', time: 60 } },
+  ];
+
+  function mpRecentCodes() {
+    try {
+      const arr = JSON.parse(localStorage.getItem('pio.mp.recent') || '[]');
+      return Array.isArray(arr) ? arr.filter((c) => MP.isValidCode(c)).slice(0, 4) : [];
+    } catch (e) {
+      return [];
+    }
+  }
+  function mpRememberCode(code) {
+    if (!MP.isValidCode(code)) return;
+    try {
+      const list = [code].concat(mpRecentCodes().filter((c) => c !== code)).slice(0, 4);
+      localStorage.setItem('pio.mp.recent', JSON.stringify(list));
+    } catch (e) {}
+  }
+
+  function mpRuleChips(cfg) {
+    const mapName = DAT.getMap(cfg.map).name;
+    const diffName = DAT.getDiff(cfg.diff).name;
+    const win =
+      cfg.winBy === 'goal'
+        ? '🏁 Meta ' + (cfg.pipes > 0 ? cfg.pipes + ' tubos' : '')
+        : cfg.winBy === 'score'
+          ? '🏆 Puntuación'
+          : '🛡️ Supervivencia';
+    const chips = [
+      win,
+      cfg.time > 0 ? '⏱️ ' + cfg.time + ' s' : '⏱️ Sin límite',
+      '🗺️ ' + esc(mapName),
+      '🎚️ ' + esc(diffName),
+      cfg.tools ? '🛠 Herramientas' : '🚫 Sin herramientas',
+      cfg.enemies ? '👾 Enemigos' : '🚫 Sin enemigos',
+      cfg.powers ? '⚡ Power-ups' : '🚫 Sin power-ups',
+    ];
+    return chips.map((c) => '<span class="mpx-chip">' + c + '</span>').join('');
+  }
+
+  function mpFormRaw() {
+    const checked = (id) => !!(document.getElementById(id) && document.getElementById(id).checked);
+    const winBy = mpVal('mpWinBy') || 'survival';
+    return {
+      mode: winBy === 'goal' ? 'goal' : 'free',
+      winBy: winBy,
+      pipes: mpVal('mpPipes'),
+      time: mpVal('mpTime'),
+      map: mpVal('mpMap'),
+      diff: mpVal('mpDiff'),
+      tools: checked('mpTools'),
+      enemies: checked('mpEnemies'),
+      powers: checked('mpPowers'),
+      seedMode: mpVal('mpSeedMode') || 'daily',
+      seed: mpVal('mpSeed'),
+    };
+  }
+
+  function mpSharePrompt(code) {
+    const text = '🐤 ¡Te reto a una carrera en Pío Vuelo! Entra en Multijugador → Unirse con el código ' + code;
+    SND.sfx.click();
+    try {
+      if (navigator.share) {
+        navigator.share({ title: 'Pío Vuelo · Carrera 1v1', text: text }).catch(() => {});
+        return;
+      }
+    } catch (e) {}
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard
+          .writeText(text)
+          .then(() => toast('Invitación copiada, pégala en tu chat', 'good'))
+          .catch(() => toast(text, 'info'));
+        return;
+      }
+    } catch (e) {}
+    toast(text, 'info');
+  }
+
   function renderMultiplayer() {
+    mpWaitStop();
     const body = $('genBody');
     body.innerHTML = '';
     if (mpRoom) {
       mpRoomView();
       return;
     }
+    const online = mpServerReady();
 
-    const intro = document.createElement('div');
-    intro.className = 'prog-card';
-    intro.innerHTML =
-      '<h3>🌐 CARRERA ONLINE 1v1</h3>' +
-      '<div class="set-note">Crea una sala privada y comparte su código de 6 caracteres, o únete con el código de un amigo. Los dos volaréis con la misma semilla, mapa, dificultad y reglas. Elige <b>Libre</b> (sin meta) o <b>Con metas</b> (selector exacto de tubos).</div>';
-    body.appendChild(intro);
+    const hero = document.createElement('div');
+    hero.className = 'mpx-hero';
+    hero.innerHTML =
+      '<div class="mpx-hero-ico">🆚</div>' +
+      '<div class="mpx-hero-txt"><h3>CARRERA ONLINE 1v1</h3>' +
+      '<p>Mismo mapa, misma semilla y mismas reglas para los dos. Crea una sala y pasa el código, o únete con el de tu amigo.</p></div>' +
+      '<span class="mpx-status ' +
+      (online ? 'on' : 'off') +
+      '">' +
+      (online ? '● En línea' : '● Sin conexión') +
+      '</span>';
+    body.appendChild(hero);
 
-    if (!mpServerReady()) {
+    if (!online) {
       const warn = document.createElement('div');
-      warn.className = 'prog-card';
+      warn.className = 'mpx-card';
       warn.innerHTML =
-        '<h3>⚠️ SIN CONEXIÓN</h3><div class="set-note">El multijugador necesita Firebase. Comprueba tu conexión y vuelve a intentarlo. La web y el APK se conectan solos al abrirse.</div>';
+        '<h4>⚠️ Sin conexión</h4><p class="mpx-note">El multijugador necesita Firebase. Comprueba tu conexión y vuelve a intentarlo.</p>';
       body.appendChild(warn);
       return;
     }
 
+    const tabs = document.createElement('div');
+    tabs.className = 'mpx-tabs';
+    [
+      ['create', '➕ Crear sala'],
+      ['join', '🔑 Unirse'],
+    ].forEach((t) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mpx-tab' + (mpTab === t[0] ? ' on' : '');
+      b.textContent = t[1];
+      b.onclick = () => {
+        SND.sfx.click();
+        mpTab = t[0];
+        renderMultiplayer();
+      };
+      tabs.appendChild(b);
+    });
+    body.appendChild(tabs);
+
+    if (mpTab === 'join') mpRenderJoin(body);
+    else mpRenderCreate(body);
+  }
+
+  function mpField(parent, label, el, wide) {
+    const row = document.createElement('label');
+    row.className = 'mpx-field' + (wide ? ' wide' : '');
+    const span = document.createElement('span');
+    span.textContent = label;
+    row.appendChild(span);
+    row.appendChild(el);
+    parent.appendChild(row);
+    return row;
+  }
+  function mpSelectEl(id, options, value) {
+    const sel = document.createElement('select');
+    sel.id = id;
+    sel.className = 'mpx-select';
+    options.forEach((o) => {
+      const opt = document.createElement('option');
+      opt.value = o[0];
+      opt.textContent = o[1];
+      if (String(o[0]) === String(value)) opt.selected = true;
+      sel.appendChild(opt);
+    });
+    return sel;
+  }
+
+  function mpRenderCreate(body) {
     const s = SAVE.get();
     const ownedMaps = DAT.MAPS.filter((m) => SAVE.owns(s.mapsOwned, m.id));
     const mapOpts = (ownedMaps.length ? ownedMaps : [DAT.getMap('day')]).map((m) => [
@@ -1290,127 +1459,244 @@ window.UI = (function () {
       mpOpts(),
     );
 
-    const create = document.createElement('div');
-    create.className = 'prog-card';
-    create.innerHTML =
-      '<h3>➕ CREAR SALA</h3>' +
-      '<div class="set-note">Solo aparecen los mapas que tienes desbloqueados. El invitado puede entrar aunque no tenga ese mapa: jugará en el escenario del anfitrión.</div>';
-    const ruleSel = mpSelect(
-      create,
-      'Regla de victoria',
+    const presets = document.createElement('div');
+    presets.className = 'mpx-card';
+    presets.innerHTML = '<h4>🎮 Tipo de carrera</h4>';
+    const grid = document.createElement('div');
+    grid.className = 'mpx-presets';
+    presets.appendChild(grid);
+    body.appendChild(presets);
+
+    const rules = document.createElement('div');
+    rules.className = 'mpx-card';
+    rules.innerHTML = '<h4>⚙️ Reglas</h4>';
+    const form = document.createElement('div');
+    form.className = 'mpx-form';
+    rules.appendChild(form);
+
+    const winSel = mpSelectEl(
       'mpWinBy',
       [
-        ['survival', 'Supervivencia · gana el último vivo'],
-        ['goal', 'Meta · cruza primero'],
-        ['score', 'Puntuación · mejor marca al terminar'],
+        ['survival', '🛡️ Supervivencia · gana el último vivo'],
+        ['goal', '🏁 Meta · cruza primero'],
+        ['score', '🏆 Puntuación · mejor marca'],
       ],
       def.winBy || 'survival',
     );
-    const pipesSel = mpSelect(
-      create,
-      'Meta de tubos',
-      'mpPipes',
-      MP.PIPE_GOALS.map((n) => [n, n + ' tubos']),
-      def.pipes,
-    );
-    const pipesRow = pipesSel.parentElement;
-    const syncMode = () => {
-      pipesRow.style.display = ruleSel.value === 'goal' ? '' : 'none';
-    };
-    ruleSel.onchange = syncMode;
-    syncMode();
-    mpSelect(
-      create,
-      'Duración / límite',
-      'mpTime',
-      MP.TIME_LIMITS.map((n) => [n, n ? n + ' s' : 'Sin límite']),
-      def.time,
-    );
-    mpSelect(create, 'Mapa', 'mpMap', mapOpts, def.map);
-    mpSelect(
-      create,
-      'Dificultad',
-      'mpDiff',
-      DAT.DIFFS.map((d) => [d.id, d.name]),
-      def.diff,
-    );
-    mpSelect(
-      create,
-      'Semilla',
+    mpField(form, 'Regla de victoria', winSel, true);
+    const pipesSel = mpSelectEl('mpPipes', MP.PIPE_GOALS.map((n) => [n, n + ' tubos']), def.pipes);
+    const pipesRow = mpField(form, 'Meta de tubos', pipesSel);
+    mpField(form, 'Duración', mpSelectEl('mpTime', MP.TIME_LIMITS.map((n) => [n, n ? n + ' s' : 'Sin límite']), def.time));
+    mpField(form, 'Mapa', mpSelectEl('mpMap', mapOpts, def.map));
+    mpField(form, 'Dificultad', mpSelectEl('mpDiff', DAT.DIFFS.map((d) => [d.id, d.name]), def.diff));
+    const seedSel = mpSelectEl(
       'mpSeedMode',
       [
-        ['daily', 'Del día (igual para ambos)'],
-        ['manual', 'Manual (texto o número)'],
+        ['daily', 'Del día'],
+        ['manual', 'Manual'],
       ],
       'daily',
     );
-
-    const seedRow = document.createElement('label');
-    seedRow.className = 'set-row mp-row';
-    const seedLbl = document.createElement('span');
-    seedLbl.textContent = 'Semilla manual';
+    mpField(form, 'Semilla', seedSel);
     const seedInput = document.createElement('input');
     seedInput.id = 'mpSeed';
-    seedInput.className = 'mp-input';
+    seedInput.className = 'mpx-select';
     seedInput.placeholder = 'p. ej. 2026';
     seedInput.maxLength = 24;
-    seedRow.appendChild(seedLbl);
-    seedRow.appendChild(seedInput);
-    create.appendChild(seedRow);
+    const seedRow = mpField(form, 'Semilla manual', seedInput);
 
-    const mpCheck = (id, label, on) => {
-      const row = document.createElement('label');
-      row.className = 'set-row mp-row';
-      const span = document.createElement('span');
-      span.textContent = label;
+    const toggles = document.createElement('div');
+    toggles.className = 'mpx-toggles';
+    [
+      ['mpTools', '🛠 Herramientas', def.tools],
+      ['mpEnemies', '👾 Enemigos', def.enemies],
+      ['mpPowers', '⚡ Power-ups', def.powers],
+    ].forEach((t) => {
+      const lab = document.createElement('label');
+      lab.className = 'mpx-switch';
       const input = document.createElement('input');
       input.type = 'checkbox';
-      input.id = id;
-      input.className = 'mp-check';
-      input.checked = on !== false;
-      row.appendChild(span);
-      row.appendChild(input);
-      create.appendChild(row);
-      return input;
-    };
-    mpCheck('mpTools', 'Permitir herramientas 🛠', def.tools);
-    mpCheck('mpEnemies', 'Enemigos 👾', def.enemies);
-    mpCheck('mpPowers', 'Power-ups ⚡', def.powers);
+      input.id = t[0];
+      input.checked = t[2] !== false;
+      const span = document.createElement('span');
+      span.textContent = t[1];
+      lab.appendChild(input);
+      lab.appendChild(span);
+      toggles.appendChild(lab);
+    });
+    rules.appendChild(toggles);
 
-    const seedSel = create.querySelector('#mpSeedMode');
-    const syncSeed = () => {
+    const sum = document.createElement('div');
+    sum.className = 'mpx-chips';
+    sum.id = 'mpSummary';
+    rules.appendChild(sum);
+    body.appendChild(rules);
+
+    const refresh = () => {
+      pipesRow.style.display = winSel.value === 'goal' ? '' : 'none';
       seedRow.style.display = seedSel.value === 'manual' ? '' : 'none';
+      try {
+        sum.innerHTML = mpRuleChips(MP.normalizeConfig(mpFormRaw(), mpOpts()));
+      } catch (e) {}
     };
-    seedSel.onchange = syncSeed;
-    syncSeed();
+    const markPreset = (id) => {
+      grid.querySelectorAll('.mpx-preset').forEach((b) => b.classList.toggle('on', b.dataset.id === id));
+    };
+    const setVal = (id, v) => {
+      const el = document.getElementById(id);
+      if (el && v !== undefined) el.value = String(v);
+    };
+    MP_PRESETS.forEach((p) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mpx-preset';
+      b.dataset.id = p.id;
+      b.innerHTML = '<span class="ico">' + p.icon + '</span><b>' + p.name + '</b><small>' + p.sub + '</small>';
+      b.onclick = () => {
+        SND.sfx.click();
+        setVal('mpWinBy', p.raw.winBy);
+        setVal('mpPipes', p.raw.pipes !== undefined ? p.raw.pipes : def.pipes);
+        setVal('mpTime', p.raw.time);
+        markPreset(p.id);
+        refresh();
+      };
+      grid.appendChild(b);
+    });
+    markPreset('survival');
+    form.querySelectorAll('select,input').forEach((el) => {
+      el.addEventListener('change', () => {
+        markPreset('');
+        refresh();
+      });
+    });
+    toggles.querySelectorAll('input').forEach((el) => el.addEventListener('change', refresh));
+    refresh();
 
     const btnCreate = document.createElement('button');
-    btnCreate.className = 'btn btn-play';
+    btnCreate.className = 'btn btn-play mpx-cta';
     btnCreate.textContent = 'CREAR SALA';
     btnCreate.onclick = () => mpCreate(btnCreate);
-    create.appendChild(btnCreate);
-    body.appendChild(create);
+    body.appendChild(btnCreate);
+    const note = document.createElement('p');
+    note.className = 'mpx-note center';
+    note.textContent =
+      'Solo salen los mapas que tienes. Tu rival juega en el tuyo aunque no lo tenga desbloqueado.';
+    body.appendChild(note);
+  }
 
-    const join = document.createElement('div');
-    join.className = 'prog-card';
-    join.innerHTML =
-      '<h3>🔑 UNIRSE A UNA SALA</h3><div class="set-note">Escribe el código que te ha pasado el anfitrión.</div>';
+  function mpRenderJoin(body) {
+    const card = document.createElement('div');
+    card.className = 'mpx-card';
+    card.innerHTML = '<h4>🔑 Código de la sala</h4><p class="mpx-note">Escribe los 6 caracteres que te pasó el anfitrión.</p>';
     const codeInput = document.createElement('input');
     codeInput.id = 'mpJoinCode';
     codeInput.className = 'mp-code-input';
     codeInput.maxLength = 6;
     codeInput.placeholder = 'ABC234';
     codeInput.autocapitalize = 'characters';
+    codeInput.autocomplete = 'off';
     codeInput.oninput = () => {
       codeInput.value = MP.cleanCode(codeInput.value);
     };
-    join.appendChild(codeInput);
+    card.appendChild(codeInput);
+    const row = document.createElement('div');
+    row.className = 'mpx-row';
+    const paste = document.createElement('button');
+    paste.type = 'button';
+    paste.className = 'btn btn-small';
+    paste.textContent = '📋 Pegar';
+    paste.onclick = () => {
+      SND.sfx.click();
+      try {
+        navigator.clipboard
+          .readText()
+          .then((t) => {
+            codeInput.value = MP.cleanCode(t);
+          })
+          .catch(() => toast('Mantén pulsado el cuadro para pegar', 'info'));
+      } catch (e) {
+        toast('Mantén pulsado el cuadro para pegar', 'info');
+      }
+    };
+    row.appendChild(paste);
+    card.appendChild(row);
     const btnJoin = document.createElement('button');
-    btnJoin.className = 'btn';
+    btnJoin.className = 'btn btn-play mpx-cta';
     btnJoin.textContent = 'UNIRSE';
     btnJoin.onclick = () => mpJoin(btnJoin);
-    join.appendChild(btnJoin);
-    body.appendChild(join);
+    card.appendChild(btnJoin);
+    body.appendChild(card);
+
+    const recent = mpRecentCodes();
+    if (recent.length) {
+      const rc = document.createElement('div');
+      rc.className = 'mpx-card';
+      rc.innerHTML = '<h4>🕘 Salas recientes</h4>';
+      const chips = document.createElement('div');
+      chips.className = 'mpx-chips';
+      recent.forEach((c) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'mpx-chip btn-chip';
+        b.textContent = c;
+        b.onclick = () => {
+          SND.sfx.click();
+          codeInput.value = c;
+        };
+        chips.appendChild(b);
+      });
+      rc.appendChild(chips);
+      body.appendChild(rc);
+    }
+  }
+
+  function mpWaitStop() {
+    if (mpWaitTimer) {
+      clearInterval(mpWaitTimer);
+      mpWaitTimer = null;
+    }
+  }
+  // Mientras no entra el rival: cuenta atrás de vida de la sala (mm:ss).
+  function mpWaitStart(room) {
+    mpWaitStop();
+    const paint = () => {
+      const num = document.getElementById('mpRingNum');
+      const ring = document.getElementById('mpRing');
+      const lbl = document.getElementById('mpRingLbl');
+      if (!mpRoom || mpRoom.code !== room.code || (mpRoom.guest && mpRoom.guest.uid)) {
+        mpWaitStop();
+        return;
+      }
+      const base = Number(mpRoom.updatedAt) || Number(mpRoom.createdAt) || mpNow();
+      const left = Math.max(0, MP_ROOM_LIFE_MS - (mpNow() - base));
+      const sec = Math.ceil(left / 1000);
+      if (num) num.textContent = Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2);
+      if (lbl) lbl.textContent = left > 0 ? 'sala abierta' : 'caducada';
+      if (ring) ring.style.setProperty('--p', String(1 - left / MP_ROOM_LIFE_MS));
+    };
+    paint();
+    mpWaitTimer = setInterval(paint, 1000);
+  }
+
+  function mpPlayerCard(side, p, me, isHostSide) {
+    const present = !!(p && p.uid);
+    const name = present ? p.name || 'Jugador' : 'Esperando rival…';
+    const initial = present ? esc(String(name).trim().charAt(0).toUpperCase() || '?') : '?';
+    return (
+      '<div class="mpx-player ' +
+      side +
+      (present ? ' here' : ' empty') +
+      '"><div class="mpx-avatar">' +
+      initial +
+      '</div><div class="mpx-pname">' +
+      esc(name) +
+      (present && p.uid === me ? ' <em>(tú)</em>' : '') +
+      '</div><div class="mpx-prole">' +
+      (isHostSide ? '👑 Anfitrión' : '🎯 Invitado') +
+      '</div><div class="mpx-pready">' +
+      (present ? '✅ Listo' : '⏳ …') +
+      '</div></div>'
+    );
   }
 
   function mpRoomView() {
@@ -1425,18 +1711,19 @@ window.UI = (function () {
     const isHost = !!(room.host && room.host.uid === me);
     const cfg = MP.normalizeConfig(room.config, mpOpts());
     const full = !!(room.guest && room.guest.uid);
-    const started = room.state === 'playing' || room.state === 'finished';
 
-    const card = document.createElement('div');
-    card.className = 'prog-card mp-room';
-    card.innerHTML =
-      '<h3>🌐 SALA PRIVADA</h3><div class="mp-code" id="mpRoomCode">' +
+    // Código + compartir
+    const top = document.createElement('div');
+    top.className = 'mpx-codecard';
+    top.innerHTML =
+      '<div class="mpx-codelbl">CÓDIGO DE LA SALA</div><div class="mp-code" id="mpRoomCode">' +
       esc(room.code) +
-      '</div>' +
-      '<div class="set-note">Comparte este código. Ambos jugaréis exactamente la misma carrera.</div>';
+      '</div>';
+    const acts = document.createElement('div');
+    acts.className = 'mpx-row';
     const copy = document.createElement('button');
     copy.className = 'btn btn-small';
-    copy.textContent = '📋 COPIAR CÓDIGO';
+    copy.textContent = '📋 Copiar';
     copy.onclick = () => {
       SND.sfx.click();
       try {
@@ -1450,86 +1737,55 @@ window.UI = (function () {
         toast('Código de sala: ' + room.code, 'info');
       }
     };
-    card.appendChild(copy);
-    body.appendChild(card);
+    const share = document.createElement('button');
+    share.className = 'btn btn-small';
+    share.textContent = '📤 Invitar';
+    share.onclick = () => mpSharePrompt(room.code);
+    acts.appendChild(copy);
+    acts.appendChild(share);
+    top.appendChild(acts);
+    body.appendChild(top);
 
-    const rules = document.createElement('div');
-    rules.className = 'prog-card';
-    const mapName = DAT.getMap(cfg.map).name;
-    const diffName = DAT.getDiff(cfg.diff).name;
-    const winTxt =
-      cfg.winBy === 'goal'
-        ? 'Meta · cruza primero 🏁'
-        : cfg.winBy === 'score'
-          ? 'Puntuación · mejor marca 🏆'
-          : 'Supervivencia · último vivo 🛡️';
-    rules.innerHTML =
-      '<h3>⚙️ REGLAS DE LA CARRERA</h3>' +
-      '<div class="stat-row"><span>Victoria</span><b>' +
-      winTxt +
-      '</b></div>' +
-      '<div class="stat-row"><span>Meta</span><b>' +
-      (cfg.mode === 'goal' && cfg.pipes > 0 ? cfg.pipes + ' tubos' : 'Sin meta') +
-      '</b></div>' +
-      '<div class="stat-row"><span>Tiempo</span><b>' +
-      (cfg.time > 0 ? cfg.time + ' s' : 'Sin límite') +
-      '</b></div>' +
-      '<div class="stat-row"><span>Mapa</span><b>' +
-      esc(mapName) +
-      (SAVE.owns(SAVE.get().mapsOwned, cfg.map) ? '' : ' · mapa del anfitrión') +
-      '</b></div>' +
-      '<div class="stat-row"><span>Dificultad</span><b>' +
-      esc(diffName) +
-      '</b></div>' +
-      '<div class="stat-row"><span>Herramientas</span><b>' +
-      (cfg.tools ? 'Sí' : 'No') +
-      '</b></div>' +
-      '<div class="stat-row"><span>Enemigos</span><b>' +
-      (cfg.enemies ? 'Sí' : 'No') +
-      '</b></div>' +
-      '<div class="stat-row"><span>Power-ups</span><b>' +
-      (cfg.powers ? 'Sí' : 'No') +
-      '</b></div>' +
-      '<div class="stat-row"><span>Semilla</span><b>' +
-      cfg.seed +
-      '</b></div>';
-    body.appendChild(rules);
+    // Jugadores + cuenta atrás central
+    const vs = document.createElement('div');
+    vs.className = 'mpx-vs';
+    vs.innerHTML =
+      mpPlayerCard('host', room.host, me, true) +
+      '<div class="mpx-mid"><div class="mpx-ring" id="mpRing" style="--p:0"><div class="mpx-ring-in"><b id="mpRingNum">' +
+      (full ? '…' : '–') +
+      '</b><small id="mpRingLbl">' +
+      (full ? 'listos' : 'espera') +
+      '</small></div></div><div class="mpx-vslbl">VS</div></div>' +
+      mpPlayerCard('guest', room.guest, me, false);
+    body.appendChild(vs);
 
-    const players = document.createElement('div');
-    players.className = 'prog-card';
-    const hostName = room.host ? room.host.name : '—';
-    const guestName = full ? room.guest.name : 'Esperando…';
-    players.innerHTML =
-      '<h3>👥 JUGADORES</h3>' +
-      '<div class="stat-row"><span>🟦 ' +
-      esc(hostName) +
-      (room.host && room.host.uid === me ? ' (tú)' : '') +
-      '</span><b>Anfitrión</b></div>' +
-      '<div class="stat-row"><span>🟥 ' +
-      esc(guestName) +
-      (full && room.guest.uid === me ? ' (tú)' : '') +
-      '</span><b>Invitado</b></div>';
-    body.appendChild(players);
-
-    const status = document.createElement('div');
-    status.className = 'prog-card';
     const statusText =
       room.state === 'finished'
         ? 'La carrera ya terminó.'
         : room.state === 'playing'
-          ? 'Preparando la salida…'
+          ? 'Entrando al mapa…'
           : full
             ? isHost
-              ? 'Rival listo. La carrera empieza sola en unos segundos; también puedes empezar ya.'
-              : 'Rival listo. La carrera empezará automáticamente en unos segundos.'
-            : 'Esperando a que entre un rival…';
-    status.innerHTML =
-      '<h3>⏳ ESTADO</h3><div id="mpCount" class="set-note">' + statusText + '</div>';
+              ? 'Rival listo. Empieza sola en unos segundos; también puedes empezar ya.'
+              : 'Rival listo. La carrera empezará automáticamente.'
+            : 'Comparte el código y espera a que entre tu rival.';
+    const status = document.createElement('div');
+    status.className = 'mpx-status-line';
+    status.innerHTML = '<span id="mpCount">' + statusText + '</span>';
     body.appendChild(status);
+
+    const rules = document.createElement('div');
+    rules.className = 'mpx-card';
+    rules.innerHTML =
+      '<h4>⚙️ Reglas de la carrera</h4><div class="mpx-chips">' +
+      mpRuleChips(cfg) +
+      (SAVE.owns(SAVE.get().mapsOwned, cfg.map) ? '' : '<span class="mpx-chip warn">Mapa del anfitrión</span>') +
+      '</div>';
+    body.appendChild(rules);
 
     if (isHost && full && room.state === 'waiting') {
       const start = document.createElement('button');
-      start.className = 'btn btn-play';
+      start.className = 'btn btn-play mpx-cta';
       start.textContent = '▶ EMPEZAR AHORA';
       start.onclick = () => {
         SND.sfx.click();
@@ -1551,7 +1807,7 @@ window.UI = (function () {
 
     const leave = document.createElement('button');
     leave.className = 'btn btn-danger';
-    leave.textContent = '✖ SALIR DE LA SALA';
+    leave.textContent = '✖ Salir de la sala';
     leave.onclick = () => {
       SND.sfx.click();
       mpLeaveRoom();
@@ -1560,13 +1816,11 @@ window.UI = (function () {
     body.appendChild(leave);
 
     if (room.state === 'playing') {
-      if (!room.startAt || mpNow() >= room.startAt) {
-        setTimeout(() => {
-          if (mpRoom && mpRoom.code === room.code) mpLaunch(room);
-        }, 200);
-      } else if (currentGeneric === 'pvp') {
-        mpShowCountdown(room);
-      }
+      setTimeout(() => {
+        if (mpRoom && mpRoom.code === room.code) mpLaunch(room);
+      }, 100);
+    } else if (!full) {
+      mpWaitStart(room);
     } else {
       mpAutoStartWatch(room);
     }
@@ -1898,24 +2152,65 @@ window.UI = (function () {
     CLOUD.rematchDuel(r.code, r.cfg)
       .then((room) => {
         if (btn) btn.disabled = false;
-        rematchStop();
-        clearRematch = null;
         if (!room) {
+          rematchLabel();
           toast('No se pudo preparar la revancha', 'warning');
           return;
         }
+        rematchStop();
         SND.sfx.level();
-        G.goMenu(); // libera la carrera anterior y vuelve a un estado limpio
+        // Se queda en la pantalla de resultados y entra directo al mapa en
+        // cuanto los dos estén en la sala nueva (sin pasar por el menú de salas).
+        mpRematchAuto = true;
+        mpRematchStarting = false;
         mpRoom = room;
-        openGeneric('pvp');
         mpWatch();
-        toast('🔁 Revancha lista: en cuanto entre tu rival empieza la cuenta atrás', 'good');
+        const me = window.CLOUD && CLOUD.session ? CLOUD.session().uid || '' : '';
+        const iAmHost = !!(room.host && room.host.uid === me);
+        rematchWaitShow(
+          iAmHost && !(room.guest && room.guest.uid)
+            ? '⏳ Esperando a que ' + (r.rival || 'tu rival') + ' acepte la revancha…'
+            : 'Entrando a la revancha…',
+        );
+        mpHandleRoom(room);
       })
       .catch((err) => {
         if (btn) btn.disabled = false;
         rematchLabel();
         toast('⚠️ ' + ((err && err.message) || 'No se pudo preparar la revancha'), 'warning');
       });
+  }
+
+  /* Panel de espera de la revancha (encima de los resultados). */
+  function rematchWaitShow(text) {
+    let el = document.getElementById('rematchWait');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'rematchWait';
+      el.className = 'mpx-wait';
+      el.innerHTML =
+        '<div class="mpx-wait-card"><div class="mpx-spin"></div><div class="mpx-wait-txt" id="rematchWaitTxt"></div>' +
+        '<button class="btn btn-danger" id="rematchWaitCancel" type="button">Cancelar</button></div>';
+      document.body.appendChild(el);
+      document.getElementById('rematchWaitCancel').onclick = () => {
+        SND.sfx.click();
+        mpLeaveRoom();
+        rematchWaitHide();
+        if (clearRematch) {
+          rematchLabel();
+          rematchWatchStart();
+        }
+      };
+    }
+    rematchWaitText(text);
+  }
+  function rematchWaitText(text) {
+    const t = document.getElementById('rematchWaitTxt');
+    if (t) t.textContent = text;
+  }
+  function rematchWaitHide() {
+    const el = document.getElementById('rematchWait');
+    if (el) el.remove();
   }
 
   function buildClear(o) {
@@ -5033,7 +5328,7 @@ window.UI = (function () {
       type: 'update',
       icon: '🔁',
       title: 'Multijugador: cuenta atrás y revancha',
-      body: 'Ahora la carrera arranca con una cuenta atrás grande (5, 4, 3, 2, 1) para que los dos salgan a la vez. Y al terminar, el botón REVANCHA crea una sala nueva con las mismas reglas: tu rival solo tiene que aceptar.',
+      body: 'Menú de salas renovado: tipos de carrera listos, invitar por código y sala con cuenta atrás. Al entrar al mapa corre la cuenta atrás (5…1) y los dos salen a la vez. Con REVANCHA seguís en el mapa, sin pasar por la sala.',
       createdAt: Date.UTC(2026, 11, 24),
       link: 'pvp',
     },
@@ -6837,6 +7132,7 @@ window.UI = (function () {
     rematchPending,
     rematchGo,
     rematchStop,
+    pvpCountdown,
     toast,
     confirm,
     openGeneric,

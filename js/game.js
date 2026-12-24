@@ -1142,6 +1142,11 @@ window.G = (function () {
         airborne = true;
         UI.showStartHint(false);
         activatePendingAutoTools();
+      } else if (mode === 'pvp' && pvp && !pvp.released && pvpHoldTick()) {
+        // Multijugador: cuenta atrás sincronizada con la sala; los dos salen a la vez.
+        BG.update(dt, 18);
+        bird.wingPhase += dt * 6;
+        bird.y = bird.y0 + Math.sin(t * 2.4) * 6;
       } else {
         // Antes del primer toque el mundo está congelado (solo aleteo + obstáculos visibles parados)
         BG.update(dt, 18);
@@ -1564,6 +1569,7 @@ window.G = (function () {
     // que el superviviente siga viéndose en pantalla): sin este chequeo, al
     // caído le seguía funcionando el aleteo como si su ave siguiera viva.
     if (paused || resumeLeft > 0 || state !== 'play' || replayMode || !bird || bird.dead) return; // en el Replay los aleteos los pone la grabación
+    if (mode === 'pvp' && pvp && !pvp.released) return; // hasta que acabe la cuenta atrás
     SND.unlock();
     SND.sfx.flap();
     if (readyTap) {
@@ -2107,6 +2113,25 @@ window.G = (function () {
     );
   }
 
+  // Cuenta atrás de salida del multijugador. Devuelve true mientras se espera;
+  // al llegar la hora de la sala suelta el ave sola (primer aleteo incluido).
+  function pvpHoldTick() {
+    const now = window.CLOUD && CLOUD.serverNow ? CLOUD.serverNow() : Date.now();
+    const left = pvp.startAt > 0 ? pvp.startAt - now : 0;
+    if (left > 0) {
+      UI.pvpCountdown(Math.max(1, Math.ceil(left / 1000)));
+      return true;
+    }
+    pvp.released = true;
+    UI.pvpCountdown(0);
+    readyTap = false;
+    airborne = true;
+    UI.showStartHint(false);
+    activatePendingAutoTools();
+    flapPhys(bird);
+    return false;
+  }
+
   function pvpApplyRoom(room) {
     if (!pvp) return;
     pvp.room = room;
@@ -2423,6 +2448,7 @@ window.G = (function () {
   }
 
   function pvpCleanup() {
+    if (typeof UI !== 'undefined' && UI.pvpCountdown) UI.pvpCountdown(-1);
     if (!pvp) return;
     if (pvp.stopWatch) {
       try {
@@ -2479,6 +2505,8 @@ window.G = (function () {
       reportT: 0,
       reportBusy: false,
       cleaned: false,
+      startAt: Number(room.startAt) || 0,
+      released: false,
     };
     pvpGoal = cfg.mode === 'goal' && cfg.pipes > 0 ? cfg.pipes : 0;
     pvpTimeLimit = cfg.time;
@@ -2555,7 +2583,7 @@ window.G = (function () {
     clearResumeCountdown();
     UI.setPaused(false);
     UI.setHudVisible(true);
-    UI.showStartHint(true);
+    UI.showStartHint(!(mode === 'pvp' && pvp));
     UI.hideAllScreens();
     updateHUD();
     SND.startMusic();
@@ -3298,7 +3326,7 @@ window.G = (function () {
     if (wind.on && !bird.dead && state === 'play') drawWind();
     if (mode === 'duel' && rival && bird && !bird.dead) drawRival();
 
-    if (state === 'play' && readyTap) drawReady();
+    if (state === 'play' && readyTap && !(mode === 'pvp' && pvp && !pvp.released)) drawReady();
     FX.draw(ctx, false);
     ctx.restore();
   }
