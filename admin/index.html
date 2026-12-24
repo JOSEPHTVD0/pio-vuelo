@@ -1589,7 +1589,7 @@
               <span class="muted">Crea una temporada completa con un botón</span>
             </div>
             <p class="hint">
-              Genera los niveles gratuitos, premium y de temporada con XP
+              Elige el tipo de pase, cuántas recompensas lleva cada nivel y cuántos pases crear (si pides varios, se guardan uno por temporada). Genera los niveles gratuitos, premium y de temporada con XP
               creciente y recompensas variadas del catálogo. Todo queda en el
               editor de abajo: cambia cualquier nivel y guarda cuando quieras.
               Si no te gusta el resultado, vuelve a generar.
@@ -1614,9 +1614,17 @@
                 </select>
               </label>
               <label>Precio del pase premium<input id="pgPrice" type="number" min="0" value="6000" /></label>
-              <label class="check"><input id="pgFree" type="checkbox" checked /> Pase gratuito</label>
-              <label class="check"><input id="pgPremium" type="checkbox" checked /> Pase premium</label>
-              <label class="check"><input id="pgSeason" type="checkbox" checked /> Escalera de temporada</label>
+              <label>Tipo de pase
+                <select id="pgType">
+                  <option value="all" selected>Completo (gratis + premium + temporada)</option>
+                  <option value="free_premium">Gratis + premium</option>
+                  <option value="free">Solo pase gratuito</option>
+                  <option value="premium">Solo pase premium</option>
+                  <option value="season">Solo escalera de temporada</option>
+                </select>
+              </label>
+              <label>Recompensas por nivel (1 a 4)<input id="pgRewards" type="number" min="1" max="4" value="1" /></label>
+              <label>Cantidad de pases a generar (1 a 8)<input id="pgCount" type="number" min="1" max="8" value="1" /></label>
               <label class="check"><input id="pgCurrent" type="checkbox" /> Dejarla como temporada actual al guardar</label>
             </div>
             <div class="row wrap">

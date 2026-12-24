@@ -3755,6 +3755,7 @@ function pgRng(seed) {
 const pgRound10 = (n) => Math.max(0, Math.round(n / 10) * 10);
 function pgBuild(opts) {
   const { levels: L, diff: f, theme } = opts;
+  const perLevel = Math.max(1, Math.min(4, Math.round(opts.perLevel || 1)));
   const rnd = pgRng(opts.seed);
   const inCat = (key, id) => (MASTER_CATALOG[key] || []).some((o) => o.id === id);
   const tools = PG_TOOLS.filter((id) => inCat('tools', id));
@@ -3818,49 +3819,128 @@ function pgBuild(opts) {
     else r = { coins: pgRound10(60 + j * 30) };
     season.push(row(xp, r));
   }
+  // Recompensas por nivel: además del premio principal, suma extras distintos en cada nivel.
+  const addExtras = (rows, withCosmetic, cosmeticPool) => {
+    if (perLevel < 2) return;
+    rows.forEach((r, i) => {
+      const kinds = ['coins', 'tool', 'shield', 'parts'];
+      if (withCosmetic && cosmeticPool.length) kinds.push('cosmetic');
+      for (let k = 0; k < perLevel - 1; k++) {
+        const kind = kinds[(i + k) % kinds.length];
+        if (kind === 'coins') r.coins += pgRound10(40 + i * 12);
+        else if (kind === 'shield') r.shields += 1;
+        else if (kind === 'parts') r.parts += 1;
+        else if (kind === 'tool' && tools.length) {
+          const id = tools[Math.floor(rnd() * tools.length)];
+          const have = r.rewards.find((x) => x.type === 'tool' && x.id === id);
+          if (have) have.qty += 1;
+          else r.rewards = r.rewards.concat([{ type: 'tool', id, qty: 1 }]);
+        } else if (kind === 'cosmetic') r.rewards = r.rewards.concat([pick(cosmeticPool)]);
+        else r.coins += pgRound10(40 + i * 12);
+      }
+    });
+  };
+  addExtras(free, false, []);
+  addExtras(premium, true, sk.concat(ht, fx));
+  addExtras(season, false, []);
   return { free, premium, season };
 }
 let pgLastKey = '';
-async function pgRun(save) {
-  const levels = Math.max(8, Math.min(40, Math.round(num($('pgLevels').value, 20))));
-  $('pgLevels').value = levels;
-  const wantFree = $('pgFree').checked;
-  const wantPremium = $('pgPremium').checked;
-  const wantSeason = $('pgSeason').checked;
-  if (!wantFree && !wantPremium && !wantSeason) {
-    toast('Marca al menos un bloque para generar', true);
-    return;
-  }
-  const hasWork = seTiersRows.length || sePremiumRows.length || seSeasonRows.length;
-  if (hasWork && !(await confirmAsk('Reemplazar niveles', 'El editor ya tiene niveles. Al generar se reemplazarán los bloques marcados.'))) return;
-  const themeKey = $('pgTheme').value === 'auto' ? pgThemeOfToday() : $('pgTheme').value;
+const PG_ORDER = ['winter', 'spring', 'summer', 'autumn'];
+const PG_TYPES = {
+  all: { free: true, premium: true, season: true },
+  free: { free: true, premium: false, season: false },
+  premium: { free: false, premium: true, season: false },
+  season: { free: false, premium: false, season: true },
+  free_premium: { free: true, premium: true, season: false },
+};
+function pgFillEditor(themeKey, year, out, want, clearOthers, price, active) {
   const theme = PG_THEMES[themeKey];
-  const year = Math.round(num($('pgYear').value, new Date().getFullYear()));
-  const out = pgBuild({
-    levels,
-    diff: num($('pgDiff').value, 1) || 1,
-    theme,
-    seed: (Date.now() ^ (Math.random() * 1e9)) >>> 0,
-  });
-  if (wantFree) seTiersRows = out.free;
-  if (wantPremium) sePremiumRows = out.premium;
-  if (wantSeason) seSeasonRows = out.season;
-  const curKey = $('seKey').value.trim();
-  if (!curKey || (!seEditing && curKey === pgLastKey)) {
-    pgLastKey = year + '-' + themeKey;
-    $('seKey').value = pgLastKey;
-    $('seName').value = theme.name + ' ' + year;
-    $('sePassName').value = theme.pass;
-    $('seIcon').value = theme.icon;
-    $('seAccent').value = theme.accent;
-    $('seMonths').value = theme.months;
-    $('seYear').value = year;
-    $('sePrice').value = Math.max(0, num($('pgPrice').value));
-    $('seActive').checked = $('pgCurrent').checked;
-  }
+  if (want.free) seTiersRows = out.free;
+  else if (clearOthers) seTiersRows = [];
+  if (want.premium) sePremiumRows = out.premium;
+  else if (clearOthers) sePremiumRows = [];
+  if (want.season) seSeasonRows = out.season;
+  else if (clearOthers) seSeasonRows = [];
+  $('seKey').value = year + '-' + themeKey;
+  $('seName').value = theme.name + ' ' + year;
+  $('sePassName').value = theme.pass;
+  $('seIcon').value = theme.icon;
+  $('seAccent').value = theme.accent;
+  $('seMonths').value = theme.months;
+  $('seYear').value = year;
+  $('sePrice').value = price;
+  $('seActive').checked = active;
   renderSeTiers();
   renderSePremium();
   renderSeSeason();
+}
+async function pgRun(save) {
+  const levels = Math.max(8, Math.min(40, Math.round(num($('pgLevels').value, 20))));
+  $('pgLevels').value = levels;
+  const perLevel = Math.max(1, Math.min(4, Math.round(num($('pgRewards').value, 1))));
+  $('pgRewards').value = perLevel;
+  const count = Math.max(1, Math.min(8, Math.round(num($('pgCount').value, 1))));
+  $('pgCount').value = count;
+  const want = PG_TYPES[$('pgType').value] || PG_TYPES.all;
+  const diff = num($('pgDiff').value, 1) || 1;
+  const price = Math.max(0, num($('pgPrice').value));
+  const startKey = $('pgTheme').value === 'auto' ? pgThemeOfToday() : $('pgTheme').value;
+  const startYear = Math.round(num($('pgYear').value, new Date().getFullYear()));
+  const startIdx = PG_ORDER.indexOf(startKey);
+  const plan = [];
+  for (let c = 0; c < count; c++) {
+    const idx = startIdx + c;
+    plan.push({ themeKey: PG_ORDER[idx % 4], year: startYear + Math.floor(idx / 4) });
+  }
+  const mkOut = (themeKey) =>
+    pgBuild({ levels, diff, theme: PG_THEMES[themeKey], seed: (Date.now() ^ (Math.random() * 1e9)) >>> 0, perLevel });
+
+  // Varios pases: se generan y se guardan todos, cada uno con su temporada.
+  if (count > 1) {
+    const keys = plan.map((x) => x.year + '-' + x.themeKey);
+    const existing = [];
+    for (const k of keys) {
+      if ((await getDoc(doc(db, 'seasons', k))).exists()) existing.push(k);
+    }
+    const msg =
+      'Se generarán y guardarán ' + count + ' pases: ' + keys.join(', ') + '.' +
+      (existing.length ? ' Ya existen y se reemplazarán: ' + existing.join(', ') + '.' : '');
+    if (!(await confirmAsk('Generar ' + count + ' pases', msg))) return;
+    let saved = 0;
+    for (let c = 0; c < plan.length; c++) {
+      const { themeKey, year } = plan[c];
+      seEditing = null;
+      pgFillEditor(themeKey, year, mkOut(themeKey), want, true, price, c === 0 && $('pgCurrent').checked);
+      await $('seSave').onclick();
+      saved++;
+    }
+    if ($('pgCurrent').checked) {
+      $('seCurrentKey').value = keys[0].toLowerCase().replace(/[^a-z0-9_-]/g, '');
+      $('seCurrentName').value = PG_THEMES[plan[0].themeKey].name + ' ' + plan[0].year;
+      await $('seCurrentSave').onclick();
+    }
+    toast(saved + ' pases generados y guardados. Ábrelos en la lista de abajo para modificarlos.');
+    return;
+  }
+
+  // Un solo pase: se deja en el editor para modificar antes de guardar.
+  const hasWork = seTiersRows.length || sePremiumRows.length || seSeasonRows.length;
+  if (hasWork && !(await confirmAsk('Reemplazar niveles', 'El editor ya tiene niveles. Al generar se reemplazarán los bloques del tipo elegido.'))) return;
+  const { themeKey, year } = plan[0];
+  const out = mkOut(themeKey);
+  const curKey = $('seKey').value.trim();
+  if (!curKey || (!seEditing && curKey === pgLastKey)) {
+    pgLastKey = year + '-' + themeKey;
+    pgFillEditor(themeKey, year, out, want, false, price, $('pgCurrent').checked);
+  } else {
+    if (want.free) seTiersRows = out.free;
+    if (want.premium) sePremiumRows = out.premium;
+    if (want.season) seSeasonRows = out.season;
+    renderSeTiers();
+    renderSePremium();
+    renderSeSeason();
+  }
   if (!save) {
     toast('Pase generado: revisa los niveles, cámbialos si quieres y pulsa «Guardar temporada»');
     $('seKey').scrollIntoView({ behavior: 'smooth', block: 'start' });
