@@ -253,6 +253,8 @@ window.SAVE = (function () {
       passPremiumClaimed: [],
       seasonClaimed: [],
       lastDaily: '',
+      graceUsed: '',
+      h2h: {},
       dailyStreak: 0,
       firstRun: true,
       // Identidad local + ranking de este dispositivo (no hay servidor)
@@ -632,6 +634,8 @@ window.SAVE = (function () {
         if (!Array.isArray(data.best3)) data.best3 = [];
         data.best3 = data.best3.filter((e) => e && typeof e.s === 'number').slice(0, 3);
         if (typeof data.lastDaily !== 'string') data.lastDaily = '';
+        if (typeof data.graceUsed !== 'string') data.graceUsed = '';
+        if (!data.h2h || typeof data.h2h !== 'object' || Array.isArray(data.h2h)) data.h2h = {};
         if (typeof data.dailyStreak !== 'number') data.dailyStreak = 0;
         if (!data.set) data.set = defaults().set;
         [
@@ -1840,6 +1844,28 @@ window.SAVE = (function () {
       CLOUD.recordPurchase(type, item.id, item.price);
     return { ok: true, item };
   }
+  /* Marcador cara a cara con amigos (solo duelos 1 contra 1 online) */
+  function recordH2H(uid, name, result) {
+    uid = String(uid || '');
+    if (!uid) return;
+    if (!data.h2h || typeof data.h2h !== 'object') data.h2h = {};
+    const e = data.h2h[uid] || { w: 0, l: 0, d: 0, name: '', at: 0 };
+    if (result === 'win') e.w++;
+    else if (result === 'lose') e.l++;
+    else e.d++;
+    e.name = String(name || e.name || 'Jugador').slice(0, 16);
+    e.at = Date.now();
+    data.h2h[uid] = e;
+    const ks = Object.keys(data.h2h);
+    if (ks.length > 40) {
+      ks.sort((a, b) => data.h2h[a].at - data.h2h[b].at);
+      delete data.h2h[ks[0]];
+    }
+    save();
+  }
+  function getH2H(uid) {
+    return (data.h2h && data.h2h[uid]) || null;
+  }
   function finishTutorial() {
     data.tutorialDone = true;
     save();
@@ -1858,27 +1884,59 @@ window.SAVE = (function () {
   function todayStr(d) {
     return d.getFullYear() + '-' + padN(d.getMonth() + 1) + '-' + padN(d.getDate());
   }
+  /* Ciclo de 7 días: el premio crece y el día 7 trae escudo y piezas.
+     Cada ciclo completado suma +10 % (máx. +50 %). Si fallas UN día se perdona
+     (como máximo una vez cada 7 días) para que la racha no duela tanto. */
+  const DAILY_CYCLE = [
+    { coins: 40 },
+    { coins: 60 },
+    { coins: 80 },
+    { coins: 100 },
+    { coins: 130 },
+    { coins: 160 },
+    { coins: 250, shields: 1, parts: 2 },
+  ];
+  function daysBetween(a, b) {
+    const pa = String(a || '').split('-').map(Number);
+    const pb = String(b || '').split('-').map(Number);
+    if (pa.length !== 3 || pb.length !== 3) return 999;
+    return Math.round((Date.UTC(pb[0], pb[1] - 1, pb[2]) - Date.UTC(pa[0], pa[1] - 1, pa[2])) / 86400000);
+  }
+  function dailyReward(streak) {
+    const day = ((streak - 1) % 7) + 1;
+    const base = DAILY_CYCLE[day - 1];
+    const cycles = Math.floor((streak - 1) / 7);
+    const mult = 1 + Math.min(5, cycles) * 0.1;
+    const r = { coins: Math.round(base.coins * mult) };
+    if (base.shields) r.shields = base.shields;
+    if (base.parts) r.parts = base.parts;
+    return { day: day, reward: r };
+  }
   function dailyInfo() {
-    const now = new Date();
-    const today = todayStr(now);
-    if (data.lastDaily === today) return { ready: false, streak: data.dailyStreak || 1 };
-    const y = new Date(now);
-    y.setDate(now.getDate() - 1);
-    const yesterday = todayStr(y);
-    const streak = data.lastDaily === yesterday ? (data.dailyStreak || 0) + 1 : 1;
-    return { ready: true, streak: streak };
+    const today = todayStr(new Date());
+    const last = data.lastDaily;
+    if (last === today) return { ready: false, streak: data.dailyStreak || 1, day: (((data.dailyStreak || 1) - 1) % 7) + 1 };
+    const gap = last ? daysBetween(last, today) : 999;
+    let streak = 1;
+    let graced = false;
+    if (gap === 1) streak = (data.dailyStreak || 0) + 1;
+    else if (gap === 2 && (data.dailyStreak || 0) > 0 && daysBetween(data.graceUsed || '2000-01-01', today) >= 7) {
+      streak = (data.dailyStreak || 0) + 1;
+      graced = true;
+    }
+    const dr = dailyReward(streak);
+    return { ready: true, streak: streak, day: dr.day, reward: dr.reward, graced: graced };
   }
   function claimDaily() {
     const info = dailyInfo();
     if (!info.ready) return null;
-    const bonus = info.streak % 7 === 0 ? 50 : 0;
-    const reward = 20 + info.streak * 10 + bonus;
     data.lastDaily = todayStr(new Date());
     data.dailyStreak = info.streak;
+    if (info.graced) data.graceUsed = data.lastDaily;
     data.stats.dailyClaimed = (data.stats.dailyClaimed || 0) + 1;
-    addCoins(reward);
+    grantReward(info.reward);
     save();
-    return { streak: info.streak, reward: reward, bonus: bonus };
+    return { streak: info.streak, day: info.day, reward: info.reward.coins, full: info.reward, graced: info.graced, bonus: info.reward.shields ? 1 : 0 };
   }
   /* Eventos publicados desde el panel admin (colección adminEvents).
      Antes solo se mostraban como aviso: la recompensa nunca se entregaba.
@@ -2717,6 +2775,7 @@ window.SAVE = (function () {
     addEvent,
     getEvents,
     dailyInfo,
+    dailyReward,
     claimDaily,
     claimEvent,
     applyCouponResult,
@@ -2771,6 +2830,8 @@ window.SAVE = (function () {
     isDecorOwned,
     buyDecor,
     themeInfo,
+    recordH2H,
+    getH2H,
     themeAddCoins,
     claimThemeTier,
     buyTheme,

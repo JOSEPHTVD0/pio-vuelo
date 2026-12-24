@@ -2723,6 +2723,7 @@ window.G = (function () {
     const st = SAVE.get().stats;
     st.mpMatches = (st.mpMatches || 0) + 1;
     if (win) st.mpWins = (st.mpWins || 0) + 1;
+    if (pvp.rival && pvp.rival.uid) SAVE.recordH2H(pvp.rival.uid, pvp.rival.name, win ? 'win' : draw ? 'draw' : 'lose');
     st.mpSurvivalBest = Math.max(st.mpSurvivalBest || 0, Math.round(myTime * 100) / 100);
     st.mpKills = (st.mpKills || 0) + runKills;
     SAVE.save();

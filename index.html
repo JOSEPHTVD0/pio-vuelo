@@ -42,7 +42,7 @@
       });
       // Versión real del cliente cargado, para comparar contra la "versión
       // mínima" que el panel de admin puede exigir (ver js/main.js, isVersionBlocked).
-      window.PIO_VERSION = "3.24.0";
+      window.PIO_VERSION = "3.25.0";
     </script>
   </head>
   <body>
@@ -138,7 +138,7 @@
       <!-- PANTALLA DE CARGA -->
       <div id="screen-loading" class="screen">
         <div class="load-wrap">
-          <div class="logo-txt">P&#237;o <span>Vuelo</span></div>
+          <div class="logo-txt">P&#237;o <span data-noi18n="1">Vuelo</span></div>
           <div class="load-bird">
             <canvas id="loadBird" width="120" height="100"></canvas>
           </div>
@@ -176,7 +176,7 @@
         <div class="home-hero">
           <div class="home-title">
             <p class="home-kicker">ARCADE • AVENTURA • RÉCORDS</p>
-            <h1>P&#237;o <span>Vuelo</span></h1>
+            <h1>P&#237;o <span data-noi18n="1">Vuelo</span></h1>
             <p class="home-tagline" id="homeTagline">
               Esquiva, mejora tu ave y rompe tu mejor marca.
             </p>
@@ -239,7 +239,7 @@
                   Elige un modo y supera tu récord.
                 </div>
               </div>
-              <div class="hm-play-pill" id="homeVersionPill">v3.24.0</div>
+              <div class="hm-play-pill" id="homeVersionPill">v3.25.0</div>
             </div>
             <button class="btn btn-play" id="btnPlay">
               <span class="btn-play-ico">&#9654;</span><span>JUGAR</span>
@@ -434,7 +434,7 @@
           <button class="btn" data-nav="records">&#127942; Récords</button>
           <button class="btn btn-danger" id="btnExit">&#8962; Salir</button>
           <div class="panel-note">
-            P&#237;o Vuelo v3.24.0 · Temporada 2026 🌍
+            P&#237;o Vuelo v3.25.0 · Temporada 2026 🌍
           </div>
         </div>
       </div>
@@ -571,6 +571,7 @@
     </div>
 
     <script src="js/firebase-config.js"></script>
+    <script src="js/i18n.js"></script>
     <script src="js/data.js"></script>
     <script src="js/mp.js"></script>
     <script src="js/audio.js"></script>

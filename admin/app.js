@@ -485,6 +485,7 @@ onAuthStateChanged(auth, async (user) => {
     role = data.role || 'support';
     $('whoEmail').textContent = user.email || user.uid;
     $('whoRole').textContent = role.toUpperCase();
+    await loadMyPerms();
     showOnly('app');
     refreshAll();
   } catch (e) {
@@ -501,6 +502,7 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
       control: 'Centro de control',
       mproom: 'Salas en vivo',
       mpcfg: 'Arena y modos online',
+      calendar: 'Calendario de eventos',
       alerts: 'Alertas automáticas',
       reports: 'Reportes de jugadores',
       templates: 'Plantillas de mensajes y eventos',
@@ -569,11 +571,19 @@ function refreshAll() {
 }
 function loadSection() {
   stopAutoTimers();
+  if (!sectionAllowed(currentSection)) {
+    toast('No tienes permiso para esta sección', true);
+    currentSection = 'players';
+    document.querySelector('.nav-btn[data-section="players"]')?.click();
+    return;
+  }
+  if (currentSection === 'calendar') loadCalendar();
   if (currentSection === 'guide') return; // sección estática, no carga datos
   if (currentSection === 'control') loadControl();
   if (currentSection === 'mproom') loadMpRooms();
   if (currentSection === 'mpcfg') loadMpCfg();
   if (currentSection === 'uicfg') loadUiCfg();
+  if (currentSection === 'audit') paintPerms();
   if (currentSection === 'alerts') loadAlerts();
   if (currentSection === 'reports') loadReports();
   if (currentSection === 'templates') loadTemplates();
@@ -5448,6 +5458,233 @@ async function saleChange(i, patch, msg) {
 }
 $('slRefresh').onclick = loadSales;
 
+/* ====================== Permisos finos (v1.6) ======================
+   Se guardan en config/adminPerms { perms: { uid: [permisos] } }. Si un admin no
+   tiene lista propia se usa la de su rol. Se aplican en este panel (oculta
+   secciones y bloquea acciones); las reglas del servidor siguen separando solo
+   superadmin / admin / soporte. */
+const PERMS = [
+  ['reports', '🚩 Ver y resolver reportes, alertas y salas'],
+  ['players_ban', '⛔ Banear y sancionar jugadores'],
+  ['players_edit', '✏️ Editar jugadores (monedas, nivel, ítems)'],
+  ['broadcast', '📣 Mensajes masivos, novedades y plantillas'],
+  ['events', '🎪 Eventos, temporadas, desafíos y calendario'],
+  ['economy', '💰 Catálogo, precios, cupones y ventas'],
+  ['config', '🎛️ Interfaz, mantenimiento y modos online'],
+  ['danger', '🧰 Herramientas y borrados masivos'],
+];
+const ROLE_PERMS = {
+  support: ['reports', 'players_ban'],
+  admin: PERMS.map((p) => p[0]),
+  superadmin: PERMS.map((p) => p[0]),
+};
+const SECTION_PERM = {
+  alerts: 'reports', reports: 'reports', mproom: 'reports', sanctions: 'players_ban',
+  bcast: 'broadcast', news: 'broadcast', templates: 'broadcast',
+  events: 'events', seasons: 'events', calendar: 'events', challenges: 'events',
+  economy: 'economy', coupons: 'economy', catalog: 'economy', sales: 'economy',
+  maint: 'config', uicfg: 'config', mpcfg: 'config', config: 'config', tools: 'danger',
+};
+let myPerms = ROLE_PERMS.support;
+let permsDoc = {};
+function can(p) {
+  return role === 'superadmin' || myPerms.includes(p);
+}
+function sectionAllowed(sec) {
+  const p = SECTION_PERM[sec];
+  return !p || can(p);
+}
+async function loadMyPerms() {
+  try {
+    const snap = await getDoc(doc(db, 'config', 'adminPerms'));
+    permsDoc = (snap.exists() && snap.data().perms) || {};
+  } catch (e) {
+    permsDoc = {};
+  }
+  const own = permsDoc[me.uid];
+  myPerms = Array.isArray(own) ? own : ROLE_PERMS[role] || ROLE_PERMS.support;
+  document.querySelectorAll('.nav-btn[data-section]').forEach((b) => {
+    b.style.display = sectionAllowed(b.dataset.section) ? '' : 'none';
+  });
+}
+const GUARDS = {
+  playerSave: 'players_edit', playerDelete: 'players_edit', progGrant: 'players_edit', progUnlockAll: 'players_edit',
+  progMaxTools: 'players_edit', progPassAll: 'players_edit', progResetAll: 'players_edit', itemGrantSend: 'players_edit',
+  playerBan: 'players_ban', sanAdd: 'players_ban', sanBanPlayer: 'players_ban', sanUnbanPlayer: 'players_ban',
+  bcSend: 'broadcast', globalSend: 'broadcast', batchSend: 'broadcast', nwSave: 'broadcast', nwDelete: 'broadcast',
+  evSave: 'events', seSave: 'events', chSave: 'events', chGenerate: 'events',
+  cpSave: 'economy', catSave: 'economy', catDelete: 'economy', rewardSend: 'economy',
+  uiSave: 'config', cfgSave: 'config', mpSave: 'config', bannerSave: 'config',
+};
+function installGuards() {
+  Object.keys(GUARDS).forEach((id) => {
+    const el = $(id);
+    if (!el || !el.onclick) return;
+    const f = el.onclick;
+    el.onclick = function (e) {
+      if (!can(GUARDS[id])) {
+        toast('Tu rol no tiene permiso para esta acción', true);
+        return;
+      }
+      return f.call(this, e);
+    };
+  });
+}
+async function paintPerms() {
+  const card = $('pmAdmin') && $('pmAdmin').closest('.card');
+  if (!card) return;
+  card.classList.toggle('hidden', role !== 'superadmin');
+  if (role !== 'superadmin') return;
+  const snap = await getDocs(collection(db, 'admins')).catch(() => ({ docs: [] }));
+  const sel = $('pmAdmin');
+  const keep = sel.value;
+  sel.innerHTML = snap.docs.map((d) => `<option value="${esc(d.id)}">${esc(d.data().email || d.id)} · ${esc(d.data().role)}</option>`).join('');
+  if (keep) sel.value = keep;
+  const draw = () => {
+    const uid = sel.value;
+    const r = (snap.docs.find((d) => d.id === uid) || { data: () => ({}) }).data().role || 'support';
+    const cur = Array.isArray(permsDoc[uid]) ? permsDoc[uid] : ROLE_PERMS[r] || [];
+    $('pmChecks').innerHTML = PERMS.map((p) => `<label class="check"><input type="checkbox" data-pm="${p[0]}" ${cur.includes(p[0]) || r === 'superadmin' ? 'checked' : ''} ${r === 'superadmin' ? 'disabled' : ''}/> ${esc(p[1])}</label>`).join('');
+  };
+  sel.onchange = draw;
+  draw();
+}
+$('pmSave').onclick = async () => {
+  if (role !== 'superadmin') return toast('Solo un superadmin puede cambiar permisos', true);
+  const uid = $('pmAdmin').value;
+  if (!uid) return;
+  const list = [...document.querySelectorAll('#pmChecks input[data-pm]')].filter((i) => i.checked).map((i) => i.dataset.pm);
+  permsDoc[uid] = list;
+  try {
+    await setDoc(doc(db, 'config', 'adminPerms'), { perms: permsDoc, updatedAt: Date.now() }, { merge: true });
+    await audit('permisos', 'admin', uid, 'Cambió permisos: ' + (list.join(', ') || 'ninguno'));
+    toast('Permisos guardados');
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+$('pmReset').onclick = async () => {
+  if (role !== 'superadmin') return;
+  const uid = $('pmAdmin').value;
+  delete permsDoc[uid];
+  try {
+    await setDoc(doc(db, 'config', 'adminPerms'), { perms: permsDoc, updatedAt: Date.now() });
+    await audit('permisos', 'admin', uid, 'Restableció permisos según su rol');
+    toast('Restablecido');
+    paintPerms();
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+
+/* ====================== Ficha completa del jugador ====================== */
+$('playerFileBtn').onclick = async () => {
+  const p = currentPlayer;
+  if (!p) return;
+  const box = $('playerFile');
+  box.classList.remove('hidden');
+  box.innerHTML = '<p class="muted">Cargando ficha…</p>';
+  const uid = p.uid;
+  const [acc, sanSnap, audSnap, ban, pres, repSnap] = await Promise.all([
+    getDoc(doc(db, 'accounts', uid)).catch(() => null),
+    getDocs(query(collection(db, 'adminSanctions'), where('uid', '==', uid))).catch(() => ({ docs: [] })),
+    getDocs(query(collection(db, 'adminAudit'), where('targetId', '==', uid))).catch(() => ({ docs: [] })),
+    get(ref(rtdb, 'bans/' + uid)).catch(() => null),
+    get(ref(rtdb, 'presence/' + uid)).catch(() => null),
+    get(ref(rtdb, 'reports')).catch(() => null),
+  ]);
+  const save = (acc && acc.exists() && acc.data().save) || {};
+  const hist = Array.isArray(save.history) ? save.history : [];
+  const reps = Object.values((repSnap && repSnap.val()) || {});
+  const against = reps.filter((r) => r.target === uid);
+  const byHim = reps.filter((r) => r.from === uid);
+  const sans = sanSnap.docs.map((d) => d.data()).sort((a, b) => num(b.at) - num(a.at));
+  const auds = audSnap.docs.map((d) => d.data()).sort((a, b) => num(b.at) - num(a.at)).slice(0, 12);
+  const st = save.stats || {};
+  const banned = ban && ban.val();
+  const online = pres && pres.val();
+  const li = (arr, f, empty) => (arr.length ? '<ul style="margin:6px 0;padding-left:18px">' + arr.map((x) => '<li>' + f(x) + '</li>').join('') + '</ul>' : '<div class="muted">' + empty + '</div>');
+  box.innerHTML = `
+    <div class="card" style="background:rgba(255,255,255,.05)">
+      <h4>📇 ${esc(p.name || 'Jugador')} <small class="mono">${esc(uid)}</small></h4>
+      <p>${banned ? '⛔ <b>Baneado</b>' : '✅ Sin baneo'} · ${online ? '🟢 conectado' : '⚪ desconectado'} · Nv. ${num(p.level, 1)} · récord ${num(p.best)} · ${num(p.flights)} vuelos · ${num(p.coins)} 🪙<br>
+      <small>Última actualización: ${p.updatedAt ? fmt(num(p.updatedAt)) : '—'} · Duelos ganados: ${num(st.duelWins)} · Online: ${num(st.mpWins)}/${num(st.mpMatches)} · Gastado: ${num(st.spent)} 🪙</small></p>
+      <h4>🛒 Últimos movimientos (guardado en la nube)</h4>
+      ${li(hist.slice(0, 10), (h) => esc(h.k || '') + ' · ' + esc(h.n || '') + (h.d ? ' (' + esc(h.d) + ')' : '') + ' · ' + ago(h.t) + ' atrás', 'Sin historial.')}
+      <h4>🚩 Reportes recibidos (${against.length}) y enviados (${byHim.length})</h4>
+      ${li(against, (r) => esc(r.reason) + ' · de ' + esc(r.fromName || '?') + ' · ' + esc(r.status) + ' · ' + ago(r.at) + ' atrás' + (r.note ? ' · «' + esc(r.note) + '»' : ''), 'Sin reportes contra este jugador.')}
+      <h4>⚖️ Sanciones</h4>
+      ${li(sans, (x) => esc(x.type) + ' · ' + esc(x.reason || '') + ' · ' + (x.until ? 'hasta ' + fmt(num(x.until)) : 'indefinida'), 'Sin sanciones.')}
+      <h4>🛡️ Acciones del equipo sobre este jugador</h4>
+      ${li(auds, (a) => esc(a.summary) + ' <small>(' + esc(a.actorEmail || a.actorRole) + ' · ' + ago(a.at) + ' atrás)</small>', 'Sin acciones registradas.')}
+      <div class="row wrap"><button class="btn" id="pfClose">Cerrar ficha</button></div>
+    </div>`;
+  $('pfClose').onclick = () => box.classList.add('hidden');
+};
+
+/* ====================== Calendario de eventos ====================== */
+let calMonth = new Date();
+calMonth.setDate(1);
+const CAL_THEMES = [
+  { id: 'navidad', n: '🎄 Navidad', from: [12, 1], to: [1, 6], c: '#2fbf71' },
+  { id: 'halloween', n: '🎃 Halloween', from: [10, 15], to: [11, 2], c: '#ff8a1f' },
+  { id: 'sanvalentin', n: '💘 San Valentín', from: [2, 1], to: [2, 16], c: '#ff4f8b' },
+];
+async function calItems(year) {
+  const items = [];
+  try {
+    (await getDocs(collection(db, 'adminEvents'))).docs.forEach((d) => {
+      const e = d.data();
+      if (e.start || e.end) items.push({ n: (e.icon || '🎉') + ' ' + (e.name || 'Evento'), from: num(e.start) || Date.now(), to: num(e.end) || (num(e.start) || Date.now()) + 86400000, c: '#6ab8ff', t: 'Evento' });
+    });
+  } catch (e) {}
+  try {
+    const cfg = await getDoc(doc(db, 'config', 'app'));
+    const sch = (cfg.exists() && cfg.data().ui && cfg.data().ui.schedule) || [];
+    sch.forEach((x) => items.push({ n: (SCH_LABEL[x.type] || x.type) + (x.text ? ': ' + x.text.slice(0, 24) : x.kind ? ' · ' + x.kind : ''), from: num(x.from), to: num(x.to), c: x.type === 'theme' ? '#ff9ac0' : '#b48cff', t: 'Programado' }));
+  } catch (e) {}
+  [year - 1, year, year + 1].forEach((y) =>
+    CAL_THEMES.forEach((t) => {
+      const a = new Date(y, t.from[0] - 1, t.from[1]).getTime();
+      const b = new Date(t.to[0] < t.from[0] ? y + 1 : y, t.to[0] - 1, t.to[1] + 1).getTime();
+      items.push({ n: t.n + ' (automático)', from: a, to: b, c: t.c, t: 'Temporada' });
+    }),
+  );
+  return items.filter((i) => i.from && i.to && i.to > i.from);
+}
+async function loadCalendar() {
+  const y = calMonth.getFullYear();
+  const m = calMonth.getMonth();
+  $('calTitle').textContent = calMonth.toLocaleDateString('es', { month: 'long', year: 'numeric' });
+  const items = await calItems(y);
+  const first = new Date(y, m, 1);
+  const days = new Date(y, m + 1, 0).getDate();
+  const lead = (first.getDay() + 6) % 7;
+  let html = '<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px">' + ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((d) => `<b style="text-align:center">${d}</b>`).join('');
+  for (let i = 0; i < lead; i++) html += '<div></div>';
+  const today = new Date();
+  const overlap = [];
+  for (let d = 1; d <= days; d++) {
+    const a = new Date(y, m, d).getTime();
+    const b = a + 86400000;
+    const hit = items.filter((it) => it.from < b && it.to > a);
+    const kinds = {};
+    hit.forEach((h) => (kinds[h.t] = (kinds[h.t] || 0) + 1));
+    if ((kinds.Evento || 0) > 1 && !overlap.includes(d)) overlap.push(d);
+    const isT = today.getFullYear() === y && today.getMonth() === m && today.getDate() === d;
+    html += `<div style="min-height:62px;padding:3px;border-radius:8px;background:rgba(255,255,255,${isT ? '.16' : '.06'});${isT ? 'outline:2px solid #ffd54f;' : ''}"><small>${d}</small>${hit.slice(0, 3).map((h) => `<div title="${esc(h.n)}" style="font-size:10px;line-height:1.2;margin-top:2px;padding:1px 3px;border-radius:4px;background:${h.c};color:#000;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${esc(h.n)}</div>`).join('')}${hit.length > 3 ? `<small>+${hit.length - 3}</small>` : ''}</div>`;
+  }
+  $('calGrid').innerHTML = html + '</div>';
+  $('calWarn').textContent = overlap.length ? '⚠️ Hay más de un evento activo a la vez los días: ' + overlap.join(', ') + '. Revisa que no se pisen.' : '✅ Sin eventos que se pisen este mes.';
+  const a0 = new Date(y, m, 1).getTime();
+  const b0 = new Date(y, m + 1, 1).getTime();
+  const list = items.filter((it) => it.from < b0 && it.to > a0).sort((p, q) => p.from - q.from);
+  $('calList').innerHTML = list.length ? list.map((i) => `<div style="padding:6px 0;border-top:1px solid rgba(255,255,255,.1)"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${i.c}"></span> <b>${esc(i.n)}</b> <small>· ${i.t} · ${fmt(i.from)} → ${fmt(i.to)}</small></div>`).join('') : 'Nada programado este mes.';
+}
+$('calPrev').onclick = () => { calMonth.setMonth(calMonth.getMonth() - 1); loadCalendar(); };
+$('calNext').onclick = () => { calMonth.setMonth(calMonth.getMonth() + 1); loadCalendar(); };
+$('calToday').onclick = () => { calMonth = new Date(); calMonth.setDate(1); loadCalendar(); };
+
 /* ---------- Arena y modos online ---------- */
 const MP_DEFAULT = { max: 15, min: 2, lobbySec: 25, map: 'day', diff: 'normal', enemies: true, tools: true, powers: true };
 const MP_MAPS = ['day:Día Soleado','sunset:Atardecer','night:Noche Estrellada','space:Espacio Profundo','neon:Sintetizador','water:Fondo del Mar','forest:Bosque Encantado','tundra:Tundra Blanca','candy:Tierra de Dulces','volcano:Volcán','primavera:Cerezos','desierto:Desierto','cyber:Cyberpunk','arcade:Retro Arcade'];
@@ -6322,3 +6559,4 @@ $('resetSend').onclick = async () => {
     toast(e.message, true);
   }
 };
+installGuards();

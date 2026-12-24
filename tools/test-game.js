@@ -2922,6 +2922,34 @@ section('TEMPORADAS TEMÁTICAS Y PASIVAS DE AVES');
   }
 }
 
+
+section('RACHA DIARIA, MARCADOR CON AMIGOS (v3.25)');
+{
+  SAVE.reset();
+  SAVE.load();
+  const i1 = SAVE.dailyInfo();
+  ok(i1.ready && i1.day === 1 && i1.reward.coins === 40, 'día 1 de racha: 40 monedas');
+  const c1 = SAVE.claimDaily();
+  ok(c1 && c1.streak === 1, 'se reclama la racha');
+  ok(SAVE.claimDaily() === null, 'no se reclama dos veces el mismo día');
+  ok(SAVE.dailyReward(7).reward.shields === 1 && SAVE.dailyReward(7).reward.coins === 250, 'el día 7 da 250 monedas y escudo');
+  ok(SAVE.dailyReward(8).reward.coins === 44, 'la semana 2 sube 10 %');
+  ok(SAVE.dailyReward(499).reward.coins === 90 && SAVE.dailyReward(500).reward.coins === 120, 'el bono por semanas tiene tope (+50 %)');
+  const d = SAVE.get();
+  const ymd = (n) => { const x = new Date(); x.setDate(x.getDate() - n); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
+  d.lastDaily = ymd(2); d.dailyStreak = 4; d.graceUsed = '';
+  ok(SAVE.dailyInfo().streak === 5 && SAVE.dailyInfo().graced, 'un día perdido se perdona');
+  SAVE.claimDaily();
+  d.lastDaily = ymd(2); 
+  ok(SAVE.dailyInfo().streak === 1, 'el perdón no se repite en la misma semana');
+  d.lastDaily = ymd(4); d.dailyStreak = 6;
+  ok(SAVE.dailyInfo().streak === 1, 'faltar 3 días reinicia la racha');
+  SAVE.recordH2H('u1', 'Ana', 'win'); SAVE.recordH2H('u1', 'Ana', 'win'); SAVE.recordH2H('u1', 'Ana', 'lose');
+  const h = SAVE.getH2H('u1');
+  ok(h && h.w === 2 && h.l === 1, 'marcador cara a cara 2-1');
+  ok(SAVE.getH2H('nadie') === null, 'sin marcador con desconocidos');
+}
+
 /* ---------------- Resumen ---------------- */
 console.log('\n────────────────────────────────────────');
 console.log('Pruebas superadas: ' + pass + ' · fallidas: ' + fail);

@@ -1231,8 +1231,38 @@ window.UI = (function () {
     return out;
   }
 
+  /* Racha diaria: muestra la semana y permite reclamar */
+  function openDailyStreak() {
+    const info = SAVE.dailyInfo();
+    const row = [];
+    for (let d = 1; d <= 7; d++) {
+      const r = SAVE.dailyReward(d + Math.floor((info.streak - 1) / 7) * 7).reward;
+      const done = d < info.day || (d === info.day && !info.ready);
+      const cur = d === info.day && info.ready;
+      row.push((done ? '✅' : cur ? '🎁' : d === 7 ? '🏆' : '⬜') + ' Día ' + d + ': ' + r.coins + ' 🪙' + (r.shields ? ' + 🛡️ + 🔩' : ''));
+    }
+    const claim = () => {
+      const r = SAVE.claimDaily();
+      if (!r) return;
+      SND.sfx.level();
+      FX.confetti(400, 150);
+      toast('🎁 +' + r.reward + ' 🪙' + (r.full.shields ? ' +🛡️' : '') + ' · racha 🔥' + r.streak + (r.graced ? ' (perdoné 1 día)' : ''), 'good');
+      refreshHome();
+      SAVE.checkAch().forEach((a) => popAch(a));
+    };
+    confirm(
+      '🔥 Racha de ' + info.streak + ' día' + (info.streak === 1 ? '' : 's'),
+      row.join('\n') + '\n\nCada semana completa sube los premios un 10 %. Si faltas un día, se perdona (1 vez por semana).',
+      info.ready ? [{ label: '🎁 Reclamar hoy', cb: claim }, { label: 'Luego', cb: () => {} }] : [{ label: '¡Vuelve mañana!', cb: () => {} }],
+    );
+  }
+
   function handleAlert(action) {
     if (action === 'daily') {
+      openDailyStreak();
+      return;
+    }
+    if (action === 'daily-old') {
       const r = SAVE.claimDaily();
       if (r) {
         SND.sfx.achieve();
@@ -2185,6 +2215,36 @@ window.UI = (function () {
       }))
       .concat([{ label: 'Cerrar', cb: () => {} }]));
   }
+  /* Retar a un amigo conectado a un duelo 1 contra 1 */
+  function challengeFriend(f, btn) {
+    if (!window.CLOUD || !CLOUD.createDuel) return;
+    if (mpRoom) {
+      toast('Ya tienes una sala abierta. Usa Invitar.', 'info');
+      return;
+    }
+    if (btn) btn.disabled = true;
+    let cfg;
+    try {
+      cfg = MP.normalizeConfig({}, mpOpts());
+    } catch (e) {
+      cfg = undefined;
+    }
+    CLOUD.createDuel(cfg)
+      .then((room) => {
+        if (!room) throw new Error('No se pudo crear la sala');
+        return CLOUD.friendsInvite(f.uid, room.code, 'duel').then(() => room);
+      })
+      .then((room) => {
+        SND.sfx.level();
+        mpRememberCode(room.code);
+        mpRoom = room;
+        mpWatch();
+        openGeneric('pvp');
+        toast('⚔️ Reto enviado a ' + f.name, 'good');
+      })
+      .catch((e) => toast('⚠️ ' + ((e && e.message) || 'No se pudo retar'), 'warning'))
+      .then(() => btn && (btn.disabled = false));
+  }
   function friendsStopPanel() {
     friendsPanelUn = null;
   }
@@ -2234,7 +2294,15 @@ window.UI = (function () {
       row.className = 'fr-row' + (f.online ? ' on' : '');
       row.innerHTML =
         '<span class="fr-av">' + (f.online ? '🟢' : '⚪') + '</span><div class="fr-main"><b>' + esc(f.name) + '</b><small>Nv. ' + f.level +
-        (f.online ? ' · conectado' : f.lastSeen ? ' · visto ' + fmtAgo(f.lastSeen) : '') + '</small></div>';
+        (f.online ? ' · conectado' : f.lastSeen ? ' · visto ' + fmtAgo(f.lastSeen) : '') +
+        (SAVE.getH2H(f.uid) ? ' · 🆚 ' + SAVE.getH2H(f.uid).w + '-' + SAVE.getH2H(f.uid).l : '') + '</small></div>';
+      if (f.online && !room) {
+        const ch = document.createElement('button');
+        ch.className = 'btn btn-small btn-play';
+        ch.textContent = '⚔️ Retar';
+        ch.onclick = () => challengeFriend(f, ch);
+        row.appendChild(ch);
+      }
       if (f.online && room) {
         const inv = document.createElement('button');
         inv.className = 'btn btn-small btn-play';
@@ -3275,17 +3343,8 @@ window.UI = (function () {
     if (!el) return;
     const info = SAVE.dailyInfo();
     if (info.ready) {
-      const bonus = info.streak % 7 === 0 ? 50 : 0;
       el.classList.remove('hidden');
-      el.textContent =
-        '🎁 Recompensa diaria: +' +
-        (20 + info.streak * 10 + bonus) +
-        ' 🪙' +
-        (bonus ? ' (+' + bonus + ' bono)' : '') +
-        ' · 🔥 ' +
-        info.streak +
-        ' día' +
-        (info.streak === 1 ? '' : 's');
+      el.textContent = '🎁 Racha de ' + info.streak + ' día' + (info.streak === 1 ? '' : 's') + ' · día ' + info.day + '/7: +' + info.reward.coins + ' 🪙' + (info.reward.shields ? ' + 🛡️' : '') + (info.graced ? ' (día perdonado)' : '');
     } else {
       el.classList.add('hidden');
     }
@@ -6927,6 +6986,15 @@ window.UI = (function () {
      activos y el aviso global del panel, más las notas de versión locales. */
   const RELEASE_NOTES = [
     {
+      id: 'rel-3.25.0',
+      type: 'update',
+      icon: '🔥',
+      title: 'Racha de 7 días, retos a amigos e idiomas',
+      body: 'La racha diaria ahora es un ciclo de 7 días con premio creciente (el día 7 trae escudo y piezas) y te perdona un día fallado por semana. Puedes retar a un amigo conectado a un duelo con un toque y ver vuestro marcador. Y ya puedes cambiar el idioma a English o Português en Ajustes (menús y textos principales).',
+      createdAt: Date.UTC(2026, 11, 25, 3),
+      link: 'friends',
+    },
+    {
       id: 'rel-3.24.0',
       type: 'update',
       icon: '🎄',
@@ -7720,15 +7788,22 @@ window.UI = (function () {
 
     // Idioma: solo español por ahora (se muestra deshabilitado, sin simularlo)
     const langRow = document.createElement('div');
-    langRow.className = 'set-row disabled';
+    langRow.className = 'set-row';
     langRow.innerHTML = '<span>🌐 Idioma</span>';
     const langWrap = document.createElement('div');
     langWrap.className = 'set-pick';
-    const langBtn = document.createElement('button');
-    langBtn.textContent = 'Español (único)';
-    langBtn.disabled = true;
-    langBtn.className = 'active';
-    langWrap.appendChild(langBtn);
+    [['es', 'Español'], ['en', 'English'], ['pt', 'Português']].forEach((l) => {
+      const lb = document.createElement('button');
+      lb.textContent = l[1];
+      lb.setAttribute('data-noi18n', '1');
+      lb.className = window.I18N && I18N.lang === l[0] ? 'active' : '';
+      lb.onclick = () => {
+        if (window.I18N) I18N.set(l[0]);
+        SND.sfx.click();
+        renderSettings();
+      };
+      langWrap.appendChild(lb);
+    });
     langRow.appendChild(langWrap);
     gGame.appendChild(langRow);
     const langNote = document.createElement('div');
@@ -8816,6 +8891,7 @@ window.UI = (function () {
     showHome,
     refreshHome,
     startTutorialPlay,
+    openDailyStreak,
     applyThemeLook,
     setHudVisible,
     showStartHint,

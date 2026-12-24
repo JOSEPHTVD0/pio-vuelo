@@ -707,17 +707,7 @@ window.APP = (function () {
       SND.setSfx(next);
       UI.refreshHome();
     };
-    $('dailyPill').onclick = () => {
-      const r = SAVE.claimDaily();
-      if (!r) {
-        UI.toast('Ya reclamaste tu recompensa de hoy 🎁', 'info');
-        return;
-      }
-      SND.sfx.level();
-      UI.toast('🎁 Recompensa diaria: +' + r.reward + ' 🪙 (racha 🔥' + r.streak + ')', 'good');
-      UI.refreshHome();
-      SAVE.checkAch().forEach((a) => UI.popAch(a));
-    };
+    $('dailyPill').onclick = () => UI.openDailyStreak();
     $('dailyRunPill').onclick = () => {
       if (SAVE.challengePlayedToday()) {
         UI.toast('Ya jugaste el desafío de hoy 🌙 ¡Vuelve mañana!', 'info');

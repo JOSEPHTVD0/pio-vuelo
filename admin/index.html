@@ -108,6 +108,9 @@
           <button class="nav-btn" data-section="uicfg">
             <span>🎛️</span> Interfaz y secciones
           </button>
+          <button class="nav-btn" data-section="calendar">
+            <span>🗓️</span> Calendario de eventos
+          </button>
           <button class="nav-btn" data-section="templates">
             <span>📋</span> Plantillas
           </button>
@@ -379,7 +382,9 @@
             <div class="card-head">
               <h3>Editar jugador</h3>
               <span class="mono" id="editUid"></span>
+              <button class="btn" id="playerFileBtn">📇 Ficha completa</button>
             </div>
+            <div id="playerFile" class="hidden"></div>
             <div class="form-grid">
               <label>Nombre<input id="edName" maxlength="16" /></label>
               <label
@@ -2191,6 +2196,20 @@
         <section class="view hidden" id="view-audit">
           <div class="card">
             <div class="card-head">
+              <h3>🔐 Permisos finos por administrador</h3>
+              <span class="muted">Solo superadmin · se aplican en este panel</span>
+            </div>
+            <div class="row wrap">
+              <label>Administrador
+                <select id="pmAdmin"></select>
+              </label>
+              <button class="btn" id="pmReset">↺ Restablecer según su rol</button>
+            </div>
+            <div id="pmChecks" class="row wrap"></div>
+            <div class="row wrap"><button class="btn primary" id="pmSave">💾 Guardar permisos</button></div>
+          </div>
+          <div class="card">
+            <div class="card-head">
               <h3>Equipo de administración</h3>
               <span class="muted">Solo superadmin puede cambiar roles</span>
             </div>
@@ -2523,6 +2542,25 @@
             <div class="card-head"><h3>🧊 Lo menos comprado</h3><span class="muted">candidatos a rebajar o retirar</span></div>
             <div id="slLow" class="muted">—</div>
             <div class="row wrap"><button class="btn" id="slRefresh">↻ Actualizar</button></div>
+          </div>
+        </section>
+        <section class="view hidden" id="view-calendar">
+          <div class="card">
+            <div class="card-head">
+              <h3>🗓️ Calendario de eventos</h3>
+              <span class="row wrap">
+                <button class="btn" id="calPrev">‹</button>
+                <b id="calTitle"></b>
+                <button class="btn" id="calNext">›</button>
+                <button class="btn" id="calToday">Hoy</button>
+              </span>
+            </div>
+            <div id="calGrid"></div>
+            <div id="calWarn" class="muted"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>Este mes</h3><span class="muted">eventos, cambios programados y temporadas</span></div>
+            <div id="calList" class="muted">—</div>
           </div>
         </section>
         <section class="view hidden" id="view-mpcfg">

@@ -1,10 +1,11 @@
-var CACHE = "piovuelo-v75";
+var CACHE = "piovuelo-v76";
 var FILES = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
   "./css/style.css",
   "./js/firebase-config.js",
+  "./js/i18n.js",
   "./js/data.js",
   "./js/mp.js",
   "./js/audio.js",
