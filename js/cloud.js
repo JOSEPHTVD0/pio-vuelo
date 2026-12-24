@@ -2415,7 +2415,22 @@ window.CLOUD = (function () {
       if (again.state !== 'waiting') throw new Error('La partida ya empezó');
       throw new Error('La sala está llena');
     }
-    return await getRoom(key);
+    const after = await getRoom(key);
+    // Aforo: las reglas no pueden contar jugadores, así que si entraron más de
+    // los permitidos a la vez, quien llegó el último sale.
+    if (after && after.players) {
+      const list = window.MP ? MP.multiPlayers(after) : [];
+      const idx = list.findIndex(function (p) {
+        return p.uid === state.uid;
+      });
+      if (idx >= (Number(after.max) || 4)) {
+        try {
+          await M.rtdbMod.remove(M.rtdbMod.ref(rtdb, 'rooms/' + key + '/players/' + state.uid));
+        } catch (e) {}
+        throw new Error('La sala está llena');
+      }
+    }
+    return after;
   }
 
   // Arena: entra en una sala pública con hueco o crea una nueva. Sin código.

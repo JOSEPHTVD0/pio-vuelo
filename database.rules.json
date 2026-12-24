@@ -463,7 +463,7 @@
         "players": {
           "$uid": {
             ".write": "auth != null && (auth.uid === $uid || root.child('admins/' + auth.uid + '/active').val() === true || (!newData.exists() && data.parent().parent().child('host').val() === auth.uid && data.parent().parent().child('state').val() === 'waiting')) && (data.exists() || data.parent().parent().child('state').val() === 'waiting' || root.child('admins/' + auth.uid + '/active').val() === true)",
-            ".validate": "newData.val() === null || (newData.hasChildren(['uid', 'name', 'joinedAt']) && newData.child('uid').val() === $uid && (data.exists() || (newData.parent().parent().child('players').numChildren() <= newData.parent().parent().child('max').val())))",
+            ".validate": "newData.val() === null || (newData.hasChildren(['uid', 'name', 'joinedAt']) && newData.child('uid').val() === $uid)",
             "uid": {
               ".validate": "newData.isString() && newData.val() === $uid"
             },
