@@ -562,6 +562,20 @@
           ".validate": "newData.val() === null || (newData.hasChildren(['code','kind','name','at']) && newData.child('code').isString() && newData.child('code').val().length <= 8 && (newData.child('kind').val() === 'duel' || newData.child('kind').val() === 'squad' || newData.child('kind').val() === 'arena') && newData.child('name').isString() && newData.child('name').val().length <= 16 && newData.child('at').isNumber())"
         }
       }
+    },
+    "reports": {
+      ".read": "auth != null && root.child('admins/' + auth.uid + '/active').val() === true",
+      "$rid": {
+        ".write": "auth != null && (root.child('admins/' + auth.uid + '/active').val() === true || ($rid.beginsWith(auth.uid + '_') && newData.exists() && newData.child('status').val() === 'open' && newData.child('from').val() === auth.uid && (!data.exists() || data.child('status').val() !== 'open')))",
+        ".validate": "newData.val() === null || (newData.hasChildren(['from','target','reason','at','status']) && newData.child('from').isString() && newData.child('target').isString() && $rid === newData.child('from').val() + '_' + newData.child('target').val() && newData.child('from').val() !== newData.child('target').val() && (newData.child('reason').val() === 'trampas' || newData.child('reason').val() === 'insultos' || newData.child('reason').val() === 'abandona' || newData.child('reason').val() === 'otro') && newData.child('at').isNumber() && (newData.child('status').val() === 'open' || newData.child('status').val() === 'resolved' || newData.child('status').val() === 'dismissed') && (!newData.child('note').exists() || (newData.child('note').isString() && newData.child('note').val().length <= 140)) && (!newData.child('fromName').exists() || (newData.child('fromName').isString() && newData.child('fromName').val().length <= 16)) && (!newData.child('targetName').exists() || (newData.child('targetName').isString() && newData.child('targetName').val().length <= 16)))"
+      }
+    },
+    "clientErrors": {
+      ".read": "auth != null && root.child('admins/' + auth.uid + '/active').val() === true",
+      "$eid": {
+        ".write": "auth != null && (root.child('admins/' + auth.uid + '/active').val() === true && !newData.exists() || (!data.exists() && newData.exists()))",
+        ".validate": "newData.val() === null || (newData.hasChildren(['msg','at']) && newData.child('msg').isString() && newData.child('msg').val().length <= 200 && newData.child('at').isNumber() && (!newData.child('src').exists() || (newData.child('src').isString() && newData.child('src').val().length <= 120)) && (!newData.child('v').exists() || (newData.child('v').isString() && newData.child('v').val().length <= 16)) && !newData.child('uid').exists())"
+      }
     }
   }
 }

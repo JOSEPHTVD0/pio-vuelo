@@ -236,6 +236,7 @@ window.SAVE = (function () {
         artStyle: 'classic', // 'classic' (vectorial) o 'pixel' (retro pixel-art HD)
       },
       tutorialDone: false,
+      theme: { key: '', coins: 0, claimed: [] }, // progreso de la temporada temática activa
       registrationPrompted: false, // ya se ofreció crear cuenta en el primer vuelo
       history: [], // últimas compras/mejoras/reparaciones (máx. 30)
       dailyM: { date: '', claimed: [] },
@@ -611,6 +612,10 @@ window.SAVE = (function () {
           .filter((h) => h && typeof h === 'object' && typeof h.k === 'string')
           .slice(0, 30);
         data.tutorialDone = data.tutorialDone === true;
+        if (!data.theme || typeof data.theme !== 'object') data.theme = { key: '', coins: 0, claimed: [] };
+        data.theme.key = String(data.theme.key || '');
+        data.theme.coins = Math.max(0, Math.floor(num(data.theme.coins)));
+        if (!Array.isArray(data.theme.claimed)) data.theme.claimed = [];
         data.registrationPrompted = data.registrationPrompted === true;
         if (!Array.isArray(data.history)) data.history = [];
         if (!data.dailyC || typeof data.dailyC !== 'object')
@@ -1412,6 +1417,7 @@ window.SAVE = (function () {
     if (!item) return { ok: false, msg: 'No existe' };
     if (item.adminDisabled) return { ok: false, msg: 'No disponible' };
     if (DAT.isExclusive && DAT.isExclusive(item)) return { ok: false, msg: 'exclusivo' };
+    if (item.theme) return { ok: false, msg: 'Solo en el evento de temporada' };
     if (item.week && !DAT.isUnlocked(item))
       return { ok: false, msg: 'Se habilitará en la ' + DAT.weekLabel(item) };
     if (data.coins < item.price) return { ok: false, msg: 'no_money' };
@@ -1476,7 +1482,7 @@ window.SAVE = (function () {
     // skin cualquiera (el patrón rng de spawnMega). 5% por defecto.
     if (Math.random() * 100 < goldenChancePct) {
       // Las skins exclusivas del Pase no pueden salir en dorado ni en la caja.
-      const goldPool = DAT.SKINS.filter((s) => !DAT.isExclusive(s));
+      const goldPool = DAT.SKINS.filter((s) => !DAT.isExclusive(s) && !s.theme);
       const base = goldPool[Math.floor(Math.random() * goldPool.length)];
       const gold = DAT.getSkin(base.id + '-gold');
       if (!owns(data.skinsOwned, gold.id)) data.skinsOwned.push({ id: gold.id });
@@ -1486,13 +1492,13 @@ window.SAVE = (function () {
     }
     const pool = [];
     DAT.SKINS.forEach((s) => {
-      if (!DAT.isExclusive(s) && !owns(data.skinsOwned, s.id)) pool.push({ kind: 'skin', item: s });
+      if (!DAT.isExclusive(s) && !s.theme && !owns(data.skinsOwned, s.id)) pool.push({ kind: 'skin', item: s });
     });
     DAT.HATS.forEach((h) => {
-      if (!DAT.isExclusive(h) && !owns(data.hatsOwned, h.id)) pool.push({ kind: 'hat', item: h });
+      if (!DAT.isExclusive(h) && !h.theme && !owns(data.hatsOwned, h.id)) pool.push({ kind: 'hat', item: h });
     });
     DAT.EFFECTS.forEach((f) => {
-      if (!DAT.isExclusive(f) && !owns(data.fxOwned, f.id)) pool.push({ kind: 'fx', item: f });
+      if (!DAT.isExclusive(f) && !f.theme && !owns(data.fxOwned, f.id)) pool.push({ kind: 'fx', item: f });
     });
     if (pool.length === 0) {
       data.coins += 100; // consolación: ya lo tienes todo
@@ -1772,6 +1778,67 @@ window.SAVE = (function () {
     data.set = defaults().set;
     save();
     return data.set;
+  }
+
+  /* --- Temporadas temáticas (Navidad, Halloween, San Valentín) --- */
+  function themeState() {
+    const a = DAT.activeTheme();
+    if (!a) return null;
+    if (data.theme.key !== a.key) data.theme = { key: a.key, coins: 0, claimed: [] };
+    return a;
+  }
+  function themeAddCoins(n) {
+    const a = themeState();
+    if (!a) return;
+    data.theme.coins += Math.max(0, Math.floor(num(n)));
+    scheduleSave();
+  }
+  function themeInfo() {
+    const a = themeState();
+    if (!a) return null;
+    return { active: a, coins: data.theme.coins, claimed: data.theme.claimed.slice() };
+  }
+  function claimThemeTier(i) {
+    const a = themeState();
+    if (!a) return null;
+    const t = a.theme.tiers[i];
+    if (!t || data.theme.coins < t.need || data.theme.claimed.indexOf(i) !== -1) return null;
+    data.theme.claimed.push(i);
+    grantReward(t);
+    if (t.skin) {
+      // las aves temáticas son exclusivas: se entregan directamente
+      if (!owns(data.skinsOwned, t.skin)) data.skinsOwned.push({ id: t.skin });
+    }
+    if (t.decor && !owns(data.nest.decorOwned, t.decor)) data.nest.decorOwned.push(t.decor);
+    pushHistory('recompensa', a.theme.name, 'nivel ' + (i + 1));
+    save();
+    return t;
+  }
+  function buyTheme(type, id) {
+    const a = themeState();
+    if (maintenanceShop) return { ok: false, msg: maintMsg('La tienda está en mantenimiento.') };
+    if (type === 'decor') {
+      const d = DAT.getDecor(id);
+      if (!d || !d.theme) return { ok: false, msg: 'No existe' };
+      if (!a || a.theme.id !== d.theme) return { ok: false, msg: 'Fuera de temporada' };
+      return buyDecor(id);
+    }
+    const lists = { skin: ['skinsOwned', DAT.SKINS], hat: ['hatsOwned', DAT.HATS], fx: ['fxOwned', DAT.EFFECTS] };
+    const L = lists[type];
+    if (!L) return { ok: false, msg: 'Error' };
+    const item = L[1].find((i) => i.id === id);
+    if (!item || !item.theme) return { ok: false, msg: 'No existe' };
+    if (!a || a.theme.id !== item.theme) return { ok: false, msg: 'Fuera de temporada' };
+    if (owns(data[L[0]], id)) return { ok: false, msg: 'Ya lo tienes' };
+    if (data.coins < item.price) return { ok: false, msg: 'no_money' };
+    data.coins -= item.price;
+    data.stats.spent = (data.stats.spent || 0) + item.price;
+    data[L[0]].push({ id });
+    pushHistory('compra', item.name, item.price + ' 🪙');
+    save();
+    if (window.CLOUD && typeof CLOUD.recordPurchase === 'function')
+      CLOUD.recordPurchase(type, item.id, item.price);
+    return { ok: true, item };
   }
   function finishTutorial() {
     data.tutorialDone = true;
@@ -2470,6 +2537,8 @@ window.SAVE = (function () {
     const d = DAT.getDecor(id);
     if (!d) return { ok: false, msg: 'No existe' };
     if (d.adminDisabled) return { ok: false, msg: 'No disponible' };
+    if (d.theme && !DAT.themeActive(d.theme))
+      return { ok: false, msg: 'Fuera de temporada' };
     if (owns(data.nest.decorOwned, id)) return { ok: false, msg: 'Ya lo tienes' };
     if (data.coins < d.price) return { ok: false, msg: 'no_money' };
     data.coins -= d.price;
@@ -2701,6 +2770,10 @@ window.SAVE = (function () {
     nestDecor,
     isDecorOwned,
     buyDecor,
+    themeInfo,
+    themeAddCoins,
+    claimThemeTier,
+    buyTheme,
     equipDecor,
     eggSlotsFree,
     eggIncubating,

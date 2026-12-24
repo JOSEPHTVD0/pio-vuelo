@@ -673,6 +673,10 @@ window.UI = (function () {
     const flights = (s.stats && s.stats.flights) || 0;
     const streak = SAVE.dailyInfo ? SAVE.dailyInfo().streak || 0 : s.dailyStreak || 0;
     $('homeCoins').textContent = s.coins;
+    try {
+      applyThemeLook();
+      paintHomeTheme();
+    } catch (e) {}
     $('homeBest').textContent = best;
     const hb = document.getElementById('homeBestHero');
     if (hb) hb.textContent = best;
@@ -795,12 +799,15 @@ window.UI = (function () {
       sectionsOff: Object.assign({}, base.sectionsOff || {}),
       sectionsMsg: base.sectionsMsg || '',
       panelNotes: Object.assign({}, base.panelNotes || {}),
+      themeForce: base.themeForce || '',
+      themeOff: !!base.themeOff,
     };
     const now = Date.now();
     (base.schedule || []).forEach((e) => {
       if (now < e.from || now >= e.to) return;
       if (e.type === 'banner') out.homeBanner = e.text;
       else if (e.type === 'lite') out.forceLite = true;
+      else if (e.type === 'theme' && e.kind) out.themeForce = e.kind;
       else if (e.type === 'off' && e.kind) {
         out.sectionsOff[e.kind] = true;
         if (e.text) out.sectionsMsg = e.text;
@@ -808,12 +815,242 @@ window.UI = (function () {
     });
     return out;
   }
+
+  /* =================== TEMPORADAS TEMÁTICAS (v3.24) =================== */
+  function applyThemeLook() {
+    const a = DAT.activeTheme && DAT.activeTheme();
+    const root = document.documentElement;
+    DAT.THEMES.forEach((t) => root.classList.toggle('season-' + t.id, !!a && a.theme.id === t.id));
+    let fx = document.getElementById('themeFx');
+    if (!a || root.classList.contains('pv-lite')) {
+      if (fx) fx.remove();
+      return;
+    }
+    if (fx && fx.dataset.t === a.theme.id) return;
+    if (fx) fx.remove();
+    fx = document.createElement('div');
+    fx.id = 'themeFx';
+    fx.className = 'theme-fx';
+    fx.dataset.t = a.theme.id;
+    fx.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < 14; i++) {
+      const sp = document.createElement('span');
+      sp.textContent = a.theme.fx[i % a.theme.fx.length];
+      sp.style.left = Math.round((i / 14) * 100 + Math.random() * 6) + '%';
+      sp.style.animationDuration = 9 + Math.random() * 9 + 's';
+      sp.style.animationDelay = -Math.random() * 14 + 's';
+      sp.style.fontSize = 12 + Math.round(Math.random() * 12) + 'px';
+      fx.appendChild(sp);
+    }
+    document.body.appendChild(fx);
+  }
+  function fmtThemeLeft(ms) {
+    const d = Math.floor(ms / 86400000);
+    const h = Math.floor((ms % 86400000) / 3600000);
+    return d > 0 ? d + ' d ' + h + ' h' : h + ' h ' + Math.floor((ms % 3600000) / 60000) + ' min';
+  }
+  function paintHomeTheme() {
+    const home = document.getElementById('screen-home');
+    if (!home) return;
+    let el = document.getElementById('homeThemeCard');
+    const a = DAT.activeTheme && DAT.activeTheme();
+    if (!a) {
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement('button');
+      el.id = 'homeThemeCard';
+      el.className = 'home-theme';
+      el.onclick = () => {
+        SND.sfx.click();
+        openGeneric('events');
+      };
+      const ref = document.getElementById('homeTutorial');
+      if (ref && ref.parentNode) ref.parentNode.insertBefore(el, ref.nextSibling);
+      else home.appendChild(el);
+    }
+    const info = SAVE.themeInfo();
+    const left = Math.max(0, a.end - Date.now());
+    el.style.setProperty('--ac', a.theme.accent);
+    el.style.setProperty('--ac2', a.theme.accent2);
+    el.innerHTML =
+      '<span class="ht-ico">' + a.theme.icon + '</span><span class="ht-txt"><b>Evento de ' + esc(a.theme.name) + '</b><small>' +
+      esc(a.theme.blurb) + ' · ' + (info ? info.coins : 0) + ' 🪙 recogidas · quedan ' + fmtThemeLeft(left) + '</small></span><span class="ht-go">›</span>';
+  }
+  function themeItemArt(kind, item) {
+    const box = document.createElement('div');
+    box.className = 'th-art';
+    if (kind === 'skin') {
+      const cv = document.createElement('canvas');
+      cv.width = 88;
+      cv.height = 60;
+      ENTS.drawBird(cv.getContext('2d'), 44, 34, { skin: item, hat: null, t: 1, wingPhase: 0.5, squash: 1, rot: 0, r: 17, stage: 0, golden: false });
+      box.appendChild(cv);
+    } else {
+      box.textContent = kind === 'hat' ? '🎩' : kind === 'fx' ? '✨' : item.art || '🎁';
+      box.style.fontSize = '30px';
+    }
+    return box;
+  }
+  function themeCard() {
+    const a = DAT.activeTheme && DAT.activeTheme();
+    const card = document.createElement('div');
+    card.className = 'prog-card theme-card';
+    if (!a) {
+      const nx = DAT.nextTheme();
+      card.innerHTML = '<h3>🎭 EVENTOS DE TEMPORADA</h3><div class="set-note">' +
+        (nx ? 'Próximo: ' + nx.theme.icon + ' ' + esc(nx.theme.name) + ' en ' + fmtThemeLeft(nx.at - Date.now()) + '.' : 'Pronto habrá un nuevo evento.') + '</div>';
+      return card;
+    }
+    const th = a.theme;
+    card.style.setProperty('--ac', th.accent);
+    card.style.setProperty('--ac2', th.accent2);
+    const info = SAVE.themeInfo();
+    const coins = info ? info.coins : 0;
+    const max = th.tiers[th.tiers.length - 1].need;
+    let h = '<h3>' + th.icon + ' EVENTO DE ' + esc(th.name.toUpperCase()) + '</h3>' +
+      '<div class="set-note">' + esc(th.blurb) + ' Recoge monedas en vuelo para ganar premios. ⏳ Quedan <b>' + fmtThemeLeft(Math.max(0, a.end - Date.now())) + '</b>.</div>' +
+      '<div class="th-bar"><i style="width:' + Math.min(100, Math.round((coins / max) * 100)) + '%"></i><span>' + coins + ' / ' + max + ' 🪙</span></div>';
+    card.innerHTML = h;
+    const tiers = document.createElement('div');
+    tiers.className = 'th-tiers';
+    th.tiers.forEach((t, i) => {
+      const got = info.claimed.indexOf(i) !== -1;
+      const ready = !got && coins >= t.need;
+      const b = document.createElement('button');
+      b.className = 'th-tier' + (got ? ' got' : ready ? ' ready' : '');
+      const what = t.coins ? '+' + t.coins + ' 🪙' : t.shields ? '+' + t.shields + ' 🛡️' : t.decor ? '🏡 ' + esc((DAT.getDecor(t.decor) || {}).name || 'Pieza') : t.skin ? '🐤 ' + esc((DAT.getSkin(t.skin) || {}).name || 'Ave') : '🎁';
+      b.innerHTML = '<small>' + t.need + ' 🪙</small><b>' + what + '</b><em>' + (got ? '✔ Reclamado' : ready ? 'Reclamar' : '🔒') + '</em>';
+      b.disabled = !ready;
+      b.onclick = () => {
+        if (SAVE.claimThemeTier(i)) {
+          SND.sfx.power();
+          toast('🎁 ¡Recompensa reclamada!', 'good');
+          renderEvents();
+          refreshHome();
+        }
+      };
+      tiers.appendChild(b);
+    });
+    card.appendChild(tiers);
+    const sh = document.createElement('div');
+    sh.className = 'th-shop';
+    sh.innerHTML = '<h4>🛍️ Tienda de temporada <small>(solo mientras dura)</small></h4>';
+    const grid = document.createElement('div');
+    grid.className = 'th-grid';
+    const s = SAVE.get();
+    [['skin', DAT.SKINS, s.skinsOwned], ['hat', DAT.HATS, s.hatsOwned], ['fx', DAT.EFFECTS, s.fxOwned], ['decor', DAT.DECOR, s.nest.decorOwned.map((id) => ({ id }))]].forEach(([kind, list, owned]) => {
+      list.filter((i) => i.theme === th.id).forEach((item) => {
+        const have = SAVE.owns(owned, item.id);
+        const c = document.createElement('div');
+        c.className = 'th-item' + (have ? ' have' : '');
+        c.appendChild(themeItemArt(kind, item));
+        const n = document.createElement('div');
+        n.className = 'th-name';
+        n.textContent = item.name;
+        c.appendChild(n);
+        if (kind === 'skin') {
+          const pk = DAT.skinPerk(item.id);
+          if (pk) {
+            const p = document.createElement('div');
+            p.className = 'th-perk';
+            p.textContent = pk.icon + ' ' + pk.text;
+            c.appendChild(p);
+          }
+        }
+        const b = document.createElement('button');
+        b.className = 'btn btn-small';
+        b.disabled = have;
+        b.textContent = have ? '✔ Tuyo' : item.price + ' 🪙';
+        b.onclick = () => {
+          const r = SAVE.buyTheme(kind, item.id);
+          if (r.ok) {
+            SND.sfx.buy && SND.sfx.buy();
+            toast('🎉 ¡' + item.name + ' es tuyo!', 'good');
+            renderEvents();
+            refreshHome();
+          } else toast(r.msg === 'no_money' ? 'Te faltan monedas' : r.msg, 'warn');
+        };
+        c.appendChild(b);
+        grid.appendChild(c);
+      });
+    });
+    sh.appendChild(grid);
+    card.appendChild(sh);
+    return card;
+  }
+
+  /* =================== TUTORIAL JUGABLE (v3.24) =================== */
+  let tutTimer = 0;
+  function startTutorialPlay() {
+    if (!window.G || G.getState() === 'play') return;
+    SND.sfx.click();
+    G.startTutorial();
+    if (!G.getTutorial()) return;
+    let ov = document.getElementById('tutOverlay');
+    if (ov) ov.remove();
+    ov = document.createElement('div');
+    ov.id = 'tutOverlay';
+    ov.className = 'tut-overlay';
+    ov.innerHTML = '<div class="to-card"><div class="to-step" id="toStep"></div><div class="to-bar"><i id="toBar"></i></div></div><button class="btn btn-small to-skip" id="toSkip">Saltar</button>';
+    document.body.appendChild(ov);
+    const STEPS = [
+      { t: '👆 Toca la pantalla (o Espacio) para aletear', ok: (g) => g.flaps >= 4, n: (g) => Math.min(4, g.flaps) + '/4 aleteos' },
+      { t: '🟩 Cruza 3 tubos sin miedo: aquí no puedes morir', ok: (g) => g.pipes >= 3, n: (g) => Math.min(3, g.pipes) + '/3 tubos' },
+      { t: '🪙 Recoge 2 monedas doradas', ok: (g) => g.coins >= 2, n: (g) => Math.min(2, g.coins) + '/2 monedas' },
+    ];
+    let step = 0;
+    let stepSince = Date.now();
+    const finish = (skipped) => {
+      clearInterval(tutTimer);
+      tutTimer = 0;
+      ov.remove();
+      G.endTutorial();
+      G.goMenu();
+      if (!skipped && !SAVE.get().tutorialDone) {
+        SAVE.addCoins(50);
+        toast('🎓 ¡Tutorial completado! +50 🪙', 'good');
+      }
+      SAVE.finishTutorial();
+      refreshHome();
+    };
+    $('toSkip').onclick = () => finish(true);
+    const paint = () => {
+      const g = G.getTutorial();
+      if (!g) {
+        clearInterval(tutTimer);
+        ov.remove();
+        return;
+      }
+      if (step < STEPS.length && (STEPS[step].ok(g) || Date.now() - stepSince > 25000)) {
+        step++;
+        stepSince = Date.now();
+        SND.sfx.power && SND.sfx.power();
+      }
+      if (step >= STEPS.length) {
+        $('toStep').textContent = '🎉 ¡Listo, ya sabes volar!';
+        $('toBar').style.width = '100%';
+        clearInterval(tutTimer);
+        setTimeout(() => finish(false), 1200);
+        return;
+      }
+      $('toStep').textContent = STEPS[step].t + ' · ' + STEPS[step].n(g);
+      $('toBar').style.width = Math.round((step / STEPS.length) * 100) + '%';
+    };
+    paint();
+    clearInterval(tutTimer);
+    tutTimer = setInterval(paint, 200);
+  }
+
   let schedSig = '';
   function applyScheduleTick() {
     try {
       const eu = effectiveUi();
-      const sig = JSON.stringify([eu.homeBanner, eu.forceLite, eu.sectionsOff]);
+      const sig = JSON.stringify([eu.homeBanner, eu.forceLite, eu.sectionsOff, eu.themeForce, eu.themeOff]);
       document.documentElement.classList.toggle('pv-forcelite', !!eu.forceLite);
+      if (window.DAT && DAT.setThemeOverride) DAT.setThemeOverride({ force: eu.themeForce, off: eu.themeOff });
+      applyThemeLook();
       if (eu.forceLite) document.documentElement.classList.add('pv-lite');
       if (sig !== schedSig) {
         schedSig = sig;
@@ -824,6 +1061,7 @@ window.UI = (function () {
   setInterval(applyScheduleTick, 30000);
 
   function setRemoteState(next) {
+    setTimeout(applyScheduleTick, 0);
     if (next && Array.isArray(next.events)) remoteEvents = next.events.slice();
     if (next && Array.isArray(next.news)) remoteNews = next.news.slice();
     if (next && next.config && typeof next.config === 'object')
@@ -2010,6 +2248,12 @@ window.UI = (function () {
         };
         row.appendChild(inv);
       }
+      const rep = document.createElement('button');
+      rep.className = 'btn btn-small btn-ghost';
+      rep.textContent = '🚩';
+      rep.title = 'Reportar';
+      rep.onclick = () => reportPlayerUi(f.uid, f.name);
+      row.appendChild(rep);
       const del = document.createElement('button');
       del.className = 'btn btn-small btn-ghost';
       del.textContent = '✕';
@@ -2715,6 +2959,18 @@ window.UI = (function () {
           '</div><div class="mpx-prole">' +
           (p.uid === room.host && !arena ? '👑 Anfitrión' : '✅ Listo') +
           '</div>';
+        if (p.uid !== me) {
+          const rp = document.createElement('button');
+          rp.className = 'mpx-report';
+          rp.type = 'button';
+          rp.title = 'Reportar jugador';
+          rp.textContent = '🚩';
+          rp.onclick = () => {
+            SND.sfx.click();
+            reportPlayerUi(p.uid, p.name);
+          };
+          slot.appendChild(rp);
+        }
         if (isHost && !arena && p.uid !== me && room.state === 'waiting') {
           const kick = document.createElement('button');
           kick.className = 'mpx-kick';
@@ -3486,6 +3742,22 @@ window.UI = (function () {
     else cb();
   }
 
+  /* Reportar a un jugador (trampas, insultos, abandono, otro) */
+  function reportPlayerUi(uid, name) {
+    if (!uid || !window.CLOUD || !CLOUD.reportPlayer) return;
+    const send = (reason) => () =>
+      CLOUD.reportPlayer(uid, name, reason, '')
+        .then(() => toast('🚩 Reporte enviado. ¡Gracias por cuidar la comunidad!', 'good'))
+        .catch((e) => toast('⚠️ ' + ((e && e.message) || 'No se pudo enviar el reporte'), 'warning'));
+    confirm('🚩 Reportar a ' + (name || 'jugador'), '¿Qué pasó? El equipo lo revisará.', [
+      { label: '🎮 Trampas', cb: send('trampas') },
+      { label: '🤬 Insultos', cb: send('insultos') },
+      { label: '🚪 Abandona partidas', cb: send('abandona') },
+      { label: '❓ Otro motivo', cb: send('otro') },
+      { label: 'Cancelar', cb: () => {} },
+    ]);
+  }
+
   function confirm(title, text, actions) {
     $('modalTitle').textContent = title;
     $('modalText').textContent = text;
@@ -4105,7 +4377,7 @@ window.UI = (function () {
     const ownedList = cat === 'skins' ? s.skinsOwned : cat === 'hats' ? s.hatsOwned : s.fxOwned;
     // Los exclusivos del Pase Prémium no se venden: solo aparecen si ya se poseen.
     const list = fullList.filter(
-      (i) => !i.adminDisabled && (!DAT.isExclusive(i) || SAVE.owns(ownedList, i.id)),
+      (i) => !i.adminDisabled && ((!DAT.isExclusive(i) && !i.theme) || SAVE.owns(ownedList, i.id)),
     );
     const equals = cat === 'skins' ? s.skin : cat === 'hats' ? s.hat : s.fx;
 
@@ -4190,8 +4462,17 @@ window.UI = (function () {
       div.appendChild(nm);
       const rar = document.createElement('div');
       rar.className = 'i-rarity' + (DAT.isExclusive(item) ? ' excl' : '');
-      rar.textContent = DAT.rarityOf(item) + (DAT.isExclusive(item) ? ' · 🎫 Prémium' : '');
+      rar.textContent = DAT.rarityOf(item) + (item.theme ? ' · 🎭 Temporada' : DAT.isExclusive(item) ? ' · 🎫 Prémium' : '');
       div.appendChild(rar);
+      if (cat === 'skins') {
+        const pk = DAT.skinPerk(item.id);
+        if (pk) {
+          const pe = document.createElement('div');
+          pe.className = 'i-perk';
+          pe.textContent = pk.icon + ' ' + pk.text;
+          div.appendChild(pe);
+        }
+      }
       const pr = document.createElement('div');
       pr.className = 'i-price';
       if (locked) {
@@ -6646,6 +6927,15 @@ window.UI = (function () {
      activos y el aviso global del panel, más las notas de versión locales. */
   const RELEASE_NOTES = [
     {
+      id: 'rel-3.24.0',
+      type: 'update',
+      icon: '🎄',
+      title: 'Eventos de temporada, pasivas y tutorial jugable',
+      body: 'Navidad, Halloween y San Valentín traen aves, sombreros, estelas y piezas del nido propias, con premios por monedas recogidas. Cada ave tiene ahora una pequeña pasiva (monedas, XP, poderes o alcance). Y el nuevo tutorial se juega de verdad: pulsa Practicar ahora. Ya puedes reportar jugadores desde las salas.',
+      createdAt: Date.UTC(2026, 11, 25, 1),
+      link: 'events',
+    },
+    {
       id: 'rel-3.23.0',
       type: 'update',
       icon: '👥',
@@ -6858,6 +7148,9 @@ window.UI = (function () {
     const maint = remoteConfig && remoteConfig.maintenance;
     const ban = remoteBan && remoteBan.active;
     let h = '<h3>🎪 EVENTOS Y AVISOS</h3>';
+    try {
+      body.appendChild(themeCard());
+    } catch (e) {}
     if (!eventsEnabled())
       h +=
         '<div class="set-note" style="border-left:4px solid #f59e0b">Los eventos están desactivados temporalmente.</div>';
@@ -8453,7 +8746,7 @@ window.UI = (function () {
       const grid = document.createElement('div');
       grid.className = 'items';
       DAT.decorsByCat(cat[0])
-        .filter((d) => !d.adminDisabled)
+        .filter((d) => !d.adminDisabled && (!d.theme || SAVE.isDecorOwned(d.id) || DAT.themeActive(d.theme)))
         .forEach((d) => {
           const owned = SAVE.isDecorOwned(d.id);
           const equipped = s.nest.decor[cat[0]] === d.id;
@@ -8522,6 +8815,8 @@ window.UI = (function () {
     showLoading,
     showHome,
     refreshHome,
+    startTutorialPlay,
+    applyThemeLook,
     setHudVisible,
     showStartHint,
     setPaused,

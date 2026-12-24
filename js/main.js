@@ -636,6 +636,8 @@ window.APP = (function () {
           startPlaySafe();
         });
       };
+    const tutPlay = document.getElementById('btnTutorialPlay');
+    if (tutPlay) tutPlay.onclick = () => UI.startTutorialPlay();
     const tutGuide = document.getElementById('btnTutorialGuide');
     if (tutGuide)
       tutGuide.onclick = () => {

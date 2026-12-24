@@ -1,6 +1,6 @@
 {
   "name": "pio-vuelo",
-  "version": "3.23.0",
+  "version": "3.24.0",
   "private": true,
   "description": "Pío Vuelo: juego arcade PWA con nube opcional en Firebase",
   "scripts": {
@@ -10,6 +10,7 @@
     "test:functions": "node tools/test-functions.js",
     "test:functions:emu": "npx --yes firebase-tools@13 emulators:exec --only functions,database,auth,firestore --project demo-pio-vuelo \"node tools/firebase-functions-emulator-test.js\"",
     "test:friends": "npx --yes firebase-tools@13 emulators:exec --only database,auth --project demo-pio-vuelo \"node tools/friends-rules-test.js\"",
+    "test:reports": "npx --yes firebase-tools@13 emulators:exec --only database,auth --project demo-pio-vuelo \"node tools/reports-rules-test.js\"",
     "test:rules": "npx --yes firebase-tools@13 emulators:exec --only firestore,database,auth --project demo-pio-vuelo \"node tools/firebase-rules-test.js\"",
     "serve": "node tools/test-server.js",
     "firebase:seed": "node firebase/seed.js",

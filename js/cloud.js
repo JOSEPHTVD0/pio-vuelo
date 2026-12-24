@@ -2389,6 +2389,53 @@ window.CLOUD = (function () {
     const { r, uid } = frNeed();
     await r.remove(r.ref(rtdb, 'friends/' + uid + '/' + fid));
   }
+
+  /* --- Reportes de jugadores y registro de errores (v3.24) --- */
+  async function reportPlayer(targetUid, targetName, reason, note) {
+    await init();
+    const { r, uid } = frNeed();
+    targetUid = String(targetUid || '');
+    if (!targetUid || targetUid === uid) throw new Error('No se puede reportar a este jugador');
+    const rs = ['trampas', 'insultos', 'abandona', 'otro'].indexOf(reason) >= 0 ? reason : 'otro';
+    await r.set(r.ref(rtdb, 'reports/' + uid + '_' + targetUid), {
+      from: uid,
+      fromName: frName(),
+      target: targetUid,
+      targetName: String(targetName || 'Jugador').slice(0, 16),
+      reason: rs,
+      note: String(note || '').slice(0, 140),
+      at: Date.now(),
+      status: 'open',
+    });
+    return true;
+  }
+  let errSent = 0;
+  const errSeen = {};
+  function logClientError(msg, src) {
+    try {
+      msg = String(msg || '').slice(0, 200);
+      if (!msg || errSent >= 5 || errSeen[msg]) return;
+      if (!state.ready || !rtdb || !M) return;
+      errSeen[msg] = 1;
+      errSent++;
+      const r = M.rtdbMod;
+      const rec = { msg: msg, at: Date.now() };
+      if (src) rec.src = String(src).slice(0, 120);
+      const v = String((window.PIO_VERSION || '')).slice(0, 16);
+      if (v) rec.v = v;
+      r.set(r.push(r.ref(rtdb, 'clientErrors')), rec).catch(function () {});
+    } catch (e) {
+      /* nunca romper por registrar */
+    }
+  }
+  window.addEventListener('error', function (e) {
+    logClientError(e && e.message, (e && e.filename ? String(e.filename).split('/').pop() : '') + ':' + ((e && e.lineno) || 0));
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    const rs = e && e.reason;
+    logClientError('Promesa: ' + ((rs && rs.message) || rs), '');
+  });
+
   async function friendsInvite(fid, roomCode, kind) {
     await init();
     const { r, uid } = frNeed();
@@ -3257,10 +3304,12 @@ window.CLOUD = (function () {
           sectionsOff: off,
           sectionsMsg: String(u.sectionsMsg || '').slice(0, 120),
           panelNotes: notes,
+          themeForce: ['navidad', 'halloween', 'sanvalentin'].indexOf(u.themeForce) >= 0 ? u.themeForce : '',
+          themeOff: u.themeOff === true,
           schedule: (Array.isArray(u.schedule) ? u.schedule : [])
             .slice(0, 40)
             .map((e) => ({
-              type: ['banner', 'off', 'note', 'lite'].indexOf(e && e.type) >= 0 ? e.type : '',
+              type: ['banner', 'off', 'note', 'lite', 'theme'].indexOf(e && e.type) >= 0 ? e.type : '',
               text: String((e && e.text) || '').slice(0, 140),
               kind: String((e && e.kind) || '').slice(0, 20),
               from: Number(e && e.from) || 0,
@@ -4523,6 +4572,7 @@ window.CLOUD = (function () {
     friendsDecline: friendsDecline,
     friendsRemove: friendsRemove,
     friendsInvite: friendsInvite,
+    reportPlayer: reportPlayer,
     friendsDismissInvite: friendsDismissInvite,
     friendsWatch: friendsWatch,
     stopWatchRoom: stopWatchRoom,

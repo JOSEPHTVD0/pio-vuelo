@@ -2883,6 +2883,45 @@ section('MULTIJUGADOR: salas de 4 jugadores y Arena de 15');
   ok(plan && plan.patch.lobbyEndsAt === now + 5000, 'sala privada llena: salida en 5 s');
 }
 
+
+section('TEMPORADAS TEMÁTICAS Y PASIVAS DE AVES');
+{
+  const d = (y, m, dd) => new Date(y, m - 1, dd, 12).getTime();
+  ok((DAT.activeTheme(d(2026, 12, 24)) || {}).theme.id === 'navidad', 'Navidad activa el 24 dic');
+  ok((DAT.activeTheme(d(2027, 1, 5)) || {}).theme.id === 'navidad', 'Navidad sigue activa el 5 ene');
+  ok(DAT.activeTheme(d(2027, 1, 8)) === null, 'sin tema el 8 ene');
+  ok((DAT.activeTheme(d(2026, 10, 31)) || {}).theme.id === 'halloween', 'Halloween el 31 oct');
+  ok((DAT.activeTheme(d(2027, 2, 14)) || {}).theme.id === 'sanvalentin', 'San Valentín el 14 feb');
+  ok(DAT.activeTheme(d(2027, 6, 1)) === null, 'sin tema en junio');
+  DAT.setThemeOverride({ force: 'halloween' });
+  ok(DAT.activeTheme(d(2027, 6, 1)).theme.id === 'halloween', 'el admin puede forzar un tema');
+  DAT.setThemeOverride({ off: true });
+  ok(DAT.activeTheme(d(2026, 12, 24)) === null, 'el admin puede apagar los temas');
+  DAT.setThemeOverride({});
+  ok(DAT.skinPerk('classic') === null, 'el ave inicial no tiene pasiva');
+  const pk = DAT.skinPerk('berry');
+  ok(pk && pk.pct > 0 && /^\+\d+%/.test(pk.text), 'las aves tienen pasiva con texto');
+  const g = DAT.skinPerk('berry-gold');
+  ok(g && g.pct > pk.pct, 'la variante dorada mejora la pasiva');
+  SAVE.reset();
+  SAVE.load();
+  const bad = SAVE.buy('skin', 'noel');
+  ok(!bad.ok, 'un ave temática no se compra en la tienda normal');
+  const pool = DAT.eggPool(SAVE).filter((e) => e.item.theme);
+  ok(pool.length === 0, 'las cajas sorpresa no dan piezas temáticas');
+  SAVE.addCoins(5000);
+  const r = SAVE.buyTheme('skin', 'noel');
+  ok(r.ok === true || r.msg === 'Fuera de temporada', 'comprar en temporada funciona o se rechaza fuera de ella');
+  const info = SAVE.themeInfo();
+  if (info) {
+    SAVE.themeAddCoins(120);
+    ok(SAVE.themeInfo().coins === 120, 'las monedas de temporada se acumulan');
+    ok(SAVE.claimThemeTier(0) !== null, 'se reclama el primer premio');
+    ok(SAVE.claimThemeTier(0) === null, 'no se reclama dos veces');
+    ok(SAVE.claimThemeTier(4) === null, 'no se reclama sin monedas suficientes');
+  }
+}
+
 /* ---------------- Resumen ---------------- */
 console.log('\n────────────────────────────────────────');
 console.log('Pruebas superadas: ' + pass + ' · fallidas: ' + fail);

@@ -691,3 +691,6 @@ tbody tr:hover {
   background: #12331f;
   color: #c8ffe0;
 }
+
+.nav-badge { margin-left: auto; min-width: 20px; padding: 1px 7px; border-radius: 10px; background: #ff5252; color: #fff; font-size: 11px; text-align: center; }
+.nav-badge.hidden { display: none; }

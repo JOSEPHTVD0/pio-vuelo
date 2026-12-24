@@ -975,7 +975,7 @@ window.G = (function () {
         if (b.dead) continue;
         const dx = c.x - b.x,
           dy = c.y - b.y;
-        const rr = c.r + b.r * (magnetOn ? 1.0 : 0.8);
+        const rr = c.r + b.r * (magnetOn ? 1.0 : 0.8) * (1 + perk('reach'));
         if (dx * dx + dy * dy < rr * rr) {
           pick = b;
           break;
@@ -1005,7 +1005,10 @@ window.G = (function () {
         if (!c.big && (eff.xc > t || rt.coins)) val = val * 2 + toolLv('coins');
         if (eff.ferro > t) val += 2;
         if (rt.legend) val = Math.ceil(val * 1.25);
-        SAVE.addCoins(val);
+        val = perkRound(val, 'coin');
+        if (tut) tut.coins++;
+        else SAVE.themeAddCoins(val);
+        SAVE.addCoins(tut ? 0 : val);
         if (eff.bomb > t) {
           score += 1;
           FX.text(c.x, c.y - 34, '🧨 +1', 11, '#ffab91');
@@ -1564,6 +1567,43 @@ window.G = (function () {
     updateHUD();
   }
 
+
+  /* ---- Pasiva del ave (v3.24): bonus pequeño según la skin equipada ----
+     No se aplica en carreras online (pvp) para que sean justas. */
+  function perk(kind) {
+    if (mode === 'pvp' || tut) return 0;
+    try {
+      const pk = DAT.skinPerk(SAVE.get().skin);
+      return pk && pk.kind === kind ? pk.pct / 100 : 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+  function pw(sec) {
+    return sec * (1 + perk('power'));
+  }
+  function perkRound(v, kind) {
+    const f = perk(kind);
+    if (!f) return v;
+    const x = v * f;
+    return v + Math.floor(x) + (Math.random() < x - Math.floor(x) ? 1 : 0);
+  }
+
+  /* ---- Tutorial jugable (v3.24) ---- */
+  let tut = null; // {flaps, pipes, coins, startedAt}
+  function startTutorial() {
+    if (state === 'play') return;
+    tut = { flaps: 0, pipes: 0, coins: 0, startedAt: Date.now() };
+    startPlay('free');
+    if (state !== 'play') tut = null;
+  }
+  function getTutorial() {
+    return tut ? { flaps: tut.flaps, pipes: score, coins: tut.coins, ms: Date.now() - tut.startedAt } : null;
+  }
+  function endTutorial() {
+    tut = null;
+  }
+
   function activatePendingAutoTools() {
     if (!pendingAutoTools) return;
     pendingAutoTools = false;
@@ -1586,6 +1626,7 @@ window.G = (function () {
       // habilidades automáticas para que su duración y efectos no se gasten antes.
       activatePendingAutoTools();
     }
+    if (tut) tut.flaps++;
     flapPhys(bird);
     if (!replayMode && replayTaps.length < 5000) replayTaps.push(Math.round(runSeconds * 1000));
     if (SAVE.get().set.vib && navigator.vibrate) {
@@ -1690,6 +1731,15 @@ window.G = (function () {
   // Muerte del ave (con la resurrección del Fénix).
   function killBird(b, bi, cause) {
     if (b.dead) return;
+    if (tut) {
+      // en el tutorial no se muere: se reaparece con un respiro
+      b.dead = false;
+      b.y = Math.max(H * 0.42, Math.min(b.y, H - groundH - b.r - 80));
+      b.vy = -280;
+      invulnT = t + 1.8;
+      FX.text(b.x, b.y - b.r - 36, '¡Sin problema! Sigue', 16, '#80deea');
+      return;
+    }
     hitHappened = true;
     if (rt.flot) {
       rt.flot = false;
@@ -1916,7 +1966,7 @@ window.G = (function () {
     state = 'over';
     if (window.RADAR) RADAR.setActive(false);
     const xp = Math.floor(score * 3 + pipesDone * 2 + coinCount * 3);
-    const xpTotal = rt.amuleto ? Math.floor(xp * 1.05) : xp;
+    const xpTotal = perkRound(rt.amuleto ? Math.floor(xp * 1.05) : xp, 'xp');
     const levelUps = SAVE.addXp(xpTotal);
     awardSkinXp(xp);
     const dist = Math.floor(totalDist / 30);
@@ -3150,13 +3200,13 @@ window.G = (function () {
   function applyToolEffect(key, curMode) {
     const lv = toolLv(key);
     if (key === 'slow') {
-      eff.slow = t + 5 + lv * 1.2;
+      eff.slow = t + pw(5 + lv * 1.2);
       effDur.slow = 5 + lv * 1.2;
     } else if (key === 'magnet') {
-      eff.magnet = t + 7 + lv * 1.5;
+      eff.magnet = t + pw(7 + lv * 1.5);
       effDur.magnet = 7 + lv * 1.5;
     } else if (key === 'coins') {
-      eff.xc = t + 8 + lv * 1.5;
+      eff.xc = t + pw(8 + lv * 1.5);
       effDur.xc = 8 + lv * 1.5;
     } else if (key === 'luck') rt.luck = true;
     else if (key === 'score') rt.score = true;
@@ -3185,16 +3235,16 @@ window.G = (function () {
       score += 1;
       FX.text(bird.x, bird.y - bird.r - 52, '💎 ¡Tesoro! +' + mv + ' 🪙', 15, '#ce93d8');
     } else if (key === 'clock') {
-      eff.clock = t + 5 + toolLv('clock');
+      eff.clock = t + pw(5 + toolLv('clock'));
       effDur.clock = 5 + toolLv('clock');
       clockFreeze = score;
       FX.text(bird.x, bird.y - bird.r - 60, '⏱ ¡Reloj Estelar!', 14, '#4dd0e1');
     } else if (key === 'turbo') {
-      eff.turbo = t + 4 + toolLv('turbo') * 0.8;
+      eff.turbo = t + pw(4 + toolLv('turbo') * 0.8);
       effDur.turbo = 4 + toolLv('turbo') * 0.8;
       FX.text(bird.x, bird.y - bird.r - 60, '⚡ ¡Aliento de Cohete!', 14, '#ff5252');
     } else if (key === 'combo') {
-      eff.combo = t + 10 + toolLv('combo') * 1.5;
+      eff.combo = t + pw(10 + toolLv('combo') * 1.5);
       effDur.combo = 10 + toolLv('combo') * 1.5;
       FX.text(bird.x, bird.y - bird.r - 60, '🔥 ¡Racha Extra! +2/tubo', 14, '#ff9100');
     } else if (key === 'shield') {
@@ -3207,11 +3257,11 @@ window.G = (function () {
         '#29b6f6',
       );
     } else if (key === 'ghost') {
-      eff.ghost = t + 4 + toolLv('ghost');
+      eff.ghost = t + pw(4 + toolLv('ghost'));
       effDur.ghost = 4 + toolLv('ghost');
       FX.text(bird.x, bird.y - bird.r - 60, '👻 ¡Pase Fantasma!', 14, '#b388ff');
     } else if (key === 'frenzy') {
-      eff.frenzy = t + 12 + toolLv('frenzy') * 1.5;
+      eff.frenzy = t + pw(12 + toolLv('frenzy') * 1.5);
       effDur.frenzy = 12 + toolLv('frenzy') * 1.5;
       FX.text(bird.x, bird.y - bird.r - 60, '🎇 ¡Frenesí! +1 por power-up', 14, '#ff8a65');
     } else if (key === 'eco') {
@@ -3222,11 +3272,11 @@ window.G = (function () {
       rt.hype = true;
       FX.text(bird.x, bird.y - bird.r - 60, '🔥 ¡Hype! +2 por power-up', 14, '#ff8a65');
     } else if (key === 'bomb') {
-      eff.bomb = t + 10 + toolLv('bomb') * 1;
+      eff.bomb = t + pw(10 + toolLv('bomb') * 1);
       effDur.bomb = 10 + toolLv('bomb') * 1;
       FX.text(bird.x, bird.y - bird.r - 60, '🧨 ¡Cosecha! +1 por moneda', 14, '#ffab91');
     } else if (key === 'aura') {
-      eff.aura = t + 20 + toolLv('aura') * 2;
+      eff.aura = t + pw(20 + toolLv('aura') * 2);
       effDur.aura = 20 + toolLv('aura') * 2;
       FX.text(bird.x, bird.y - bird.r - 60, '🕉️ ¡Aura! +1 por tubo', 14, '#b388ff');
     } else if (key === 'twin') {
@@ -3261,7 +3311,7 @@ window.G = (function () {
       FX.text(bird.x, bird.y - bird.r - 60, '🪄 ¡Cristal Mágico! +' + mv + ' 🪙', 14, '#e1bee7');
       updateHUD();
     } else if (key === 'ferro') {
-      eff.ferro = t + 8 + lv * 1.5;
+      eff.ferro = t + pw(8 + lv * 1.5);
       effDur.ferro = 8 + lv * 1.5;
       FX.text(bird.x, bird.y - bird.r - 60, '🧲 ¡Ferromagnético! +2 por moneda', 14, '#ffb74d');
       updateHUD();
@@ -3294,17 +3344,17 @@ window.G = (function () {
       FX.text(bird.x, bird.y - bird.r - 60, '🎈 ¡Flotador! +1 choque', 14, '#ffcc80');
       updateHUD();
     } else if (key === 'magnetx') {
-      eff.magnet = t + 12 + lv * 1.8;
+      eff.magnet = t + pw(12 + lv * 1.8);
       effDur.magnet = 12 + lv * 1.8;
       FX.text(bird.x, bird.y - bird.r - 60, '🧲 ¡Súper Imán!', 14, '#ff7043');
       updateHUD();
     } else if (key === 'slowx') {
-      eff.slow = t + 10 + lv * 1.6;
+      eff.slow = t + pw(10 + lv * 1.6);
       effDur.slow = 10 + lv * 1.6;
       FX.text(bird.x, bird.y - bird.r - 60, '⏳ ¡Cámara Ultra!', 14, '#ffd54f');
       updateHUD();
     } else if (key === 'coinsx') {
-      eff.xc = t + 12 + lv * 1.8;
+      eff.xc = t + pw(12 + lv * 1.8);
       effDur.xc = 12 + lv * 1.8;
       FX.text(bird.x, bird.y - bird.r - 60, '💰 ¡Monedas Plus+!', 14, '#b2ff59');
       updateHUD();
@@ -3319,22 +3369,22 @@ window.G = (function () {
       );
       updateHUD();
     } else if (key === 'ghostx') {
-      eff.ghost = t + 7 + lv * 1.2;
+      eff.ghost = t + pw(7 + lv * 1.2);
       effDur.ghost = 7 + lv * 1.2;
       FX.text(bird.x, bird.y - bird.r - 60, '👻 ¡Fantasma Pro!', 14, '#b388ff');
       updateHUD();
     } else if (key === 'frenzyx') {
-      eff.frenzy = t + 16 + lv * 2;
+      eff.frenzy = t + pw(16 + lv * 2);
       effDur.frenzy = 16 + lv * 2;
       FX.text(bird.x, bird.y - bird.r - 60, '🎇 ¡Frenesí Total! +1 por power-up', 14, '#ff8a65');
       updateHUD();
     } else if (key === 'aurax') {
-      eff.aura = t + 30 + lv * 2;
+      eff.aura = t + pw(30 + lv * 2);
       effDur.aura = 30 + lv * 2;
       FX.text(bird.x, bird.y - bird.r - 60, '🕉️ ¡Aura Mayor! +1 por tubo', 14, '#b388ff');
       updateHUD();
     } else if (key === 'turbox') {
-      eff.turbo = t + 7 + lv * 0.9;
+      eff.turbo = t + pw(7 + lv * 0.9);
       effDur.turbo = 7 + lv * 0.9;
       FX.text(bird.x, bird.y - bird.r - 60, '⚡ ¡Cohete Pro!', 14, '#ff5252');
       updateHUD();
@@ -3534,6 +3584,7 @@ window.G = (function () {
   }
 
   function goMenu() {
+    tut = null;
     state = 'menu';
     paused = false;
     clearResumeCountdown();
@@ -4143,6 +4194,9 @@ window.G = (function () {
     getShots: () => shots,
     getKillRecord: () => SAVE.killRecord(),
     getScore: () => score,
+    startTutorial,
+    getTutorial,
+    endTutorial,
     getGoal: () => goalTarget,
     getSeed: () => curSeed,
     getDist: () => Math.floor(totalDist / 30),

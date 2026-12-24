@@ -501,6 +501,10 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
       control: 'Centro de control',
       mproom: 'Salas en vivo',
       mpcfg: 'Arena y modos online',
+      alerts: 'Alertas automáticas',
+      reports: 'Reportes de jugadores',
+      templates: 'Plantillas de mensajes y eventos',
+      sales: 'Ranking de ventas',
       uicfg: 'Interfaz y secciones',
       bcast: 'Mensajes masivos',
       guide: 'Guía: qué puedo editar',
@@ -570,6 +574,10 @@ function loadSection() {
   if (currentSection === 'mproom') loadMpRooms();
   if (currentSection === 'mpcfg') loadMpCfg();
   if (currentSection === 'uicfg') loadUiCfg();
+  if (currentSection === 'alerts') loadAlerts();
+  if (currentSection === 'reports') loadReports();
+  if (currentSection === 'templates') loadTemplates();
+  if (currentSection === 'sales') loadSales();
   if (currentSection === 'players') loadPlayers($('playerSearch').value.trim());
   if (currentSection === 'maint') loadConfig();
   if (currentSection === 'analytics') loadAnalytics();
@@ -5082,6 +5090,364 @@ $('toolsCleanRooms').onclick = async () => {
   }
 };
 
+/* ====================== Alertas automáticas (v1.6) ====================== */
+async function computeAlerts() {
+  const out = [];
+  const now = Date.now();
+  let errs = [];
+  try {
+    const snap = await get(ref(rtdb, 'clientErrors'));
+    const v = snap.val() || {};
+    errs = Object.keys(v).map((k) => ({ id: k, ...v[k] }));
+  } catch (e) {
+    /* sin permiso o sin datos */
+  }
+  const hour = errs.filter((e) => now - num(e.at) < 3600000);
+  if (hour.length >= 10) out.push({ sev: 'high', ico: '🐞', t: 'Pico de errores en el juego', d: hour.length + ' errores en la última hora.', go: 'alerts' });
+  else if (hour.length >= 4) out.push({ sev: 'mid', ico: '🐞', t: 'Errores en aumento', d: hour.length + ' errores en la última hora.', go: 'alerts' });
+  const byMsg = {};
+  hour.forEach((e) => (byMsg[e.msg] = (byMsg[e.msg] || 0) + 1));
+  Object.keys(byMsg)
+    .filter((m) => byMsg[m] >= 5)
+    .forEach((m) => out.push({ sev: 'high', ico: '🔁', t: 'Mismo error repetido (' + byMsg[m] + '×)', d: m, go: 'alerts' }));
+  let stuck = 0;
+  try {
+    const rs = (await get(ref(rtdb, 'rooms'))).val() || {};
+    Object.keys(rs).forEach((id) => {
+      const r = rs[id];
+      if (!r) return;
+      const idle = now - num(r.updatedAt || r.createdAt);
+      if ((r.state === 'waiting' && idle > 1800000) || (r.state === 'playing' && idle > 300000) || roomCount(r) === 0) stuck++;
+    });
+  } catch (e) {
+    /* nada */
+  }
+  if (stuck >= 5) out.push({ sev: 'high', ico: '🎮', t: 'Muchas salas colgadas', d: stuck + ' salas sin actividad. Límpialas desde Salas en vivo.', go: 'mproom' });
+  else if (stuck >= 2) out.push({ sev: 'mid', ico: '🎮', t: 'Salas colgadas', d: stuck + ' salas sin actividad.', go: 'mproom' });
+  let reps = [];
+  try {
+    const rv = (await get(ref(rtdb, 'reports'))).val() || {};
+    reps = Object.keys(rv).map((k) => ({ id: k, ...rv[k] }));
+  } catch (e) {
+    /* nada */
+  }
+  const open = reps.filter((r) => r.status === 'open');
+  const per = {};
+  open.forEach((r) => {
+    (per[r.target] = per[r.target] || { n: 0, name: r.targetName || r.target, reasons: {} }).n++;
+    per[r.target].reasons[r.reason] = 1;
+  });
+  Object.keys(per)
+    .filter((u) => per[u].n >= 3)
+    .forEach((u) =>
+      out.push({ sev: 'high', ico: '🕵️', t: 'Jugador sospechoso: ' + per[u].name, d: per[u].n + ' reportes abiertos (' + Object.keys(per[u].reasons).join(', ') + ').', go: 'reports' }),
+    );
+  return { alerts: out, errs, openReports: open.length };
+}
+function setBadge(id, n) {
+  const b = $(id);
+  if (!b) return;
+  b.textContent = String(n);
+  b.classList.toggle('hidden', !n);
+}
+async function refreshAlertBadges() {
+  try {
+    const r = await computeAlerts();
+    setBadge('alertsBadge', r.alerts.length);
+    setBadge('reportsBadge', r.openReports);
+    return r;
+  } catch (e) {
+    return null;
+  }
+}
+async function loadAlerts() {
+  $('alList').textContent = 'Revisando…';
+  const r = await refreshAlertBadges();
+  if (!r) {
+    $('alList').textContent = 'No se pudo revisar (¿permisos?).';
+    return;
+  }
+  $('alStamp').textContent = 'revisado ' + new Date().toLocaleTimeString('es');
+  const box = $('alList');
+  box.innerHTML = '';
+  if (!r.alerts.length) box.textContent = '✅ Todo en orden: sin picos de errores, salas colgadas ni jugadores sospechosos.';
+  r.alerts.forEach((a) => {
+    const row = document.createElement('div');
+    row.className = 'row wrap';
+    row.style.cssText = 'justify-content:space-between;align-items:center;padding:10px;margin:6px 0;border-radius:10px;border-left:4px solid ' + (a.sev === 'high' ? '#ff5252' : '#ffb300') + ';background:rgba(255,255,255,.06)';
+    const t = document.createElement('span');
+    t.innerHTML = '<b>' + a.ico + ' ' + esc(a.t) + '</b><br><small>' + esc(a.d) + '</small>';
+    const b = document.createElement('button');
+    b.className = 'btn';
+    b.textContent = 'Ver';
+    b.onclick = () => document.querySelector('.nav-btn[data-section="' + a.go + '"]').click();
+    row.append(t, b);
+    box.appendChild(row);
+  });
+  const eb = $('alErrors');
+  const last = r.errs.sort((a, b) => num(b.at) - num(a.at)).slice(0, 25);
+  eb.innerHTML = last.length
+    ? last.map((e) => '<div style="padding:4px 0;border-top:1px solid rgba(255,255,255,.08)"><small>' + ago(e.at) + ' · v' + esc(e.v || '?') + ' · ' + esc(e.src || '') + '</small><br>' + esc(e.msg) + '</div>').join('')
+    : 'Sin errores registrados.';
+}
+$('alRefresh').onclick = loadAlerts;
+$('alClearErr').onclick = async () => {
+  if (!(await confirmAsk('Limpiar errores', 'Se borran todos los errores registrados por el juego.'))) return;
+  try {
+    await remove(ref(rtdb, 'clientErrors'));
+    await audit('limpiar_errores', 'clientErrors', 'all', 'Limpió el registro de errores');
+    toast('Errores borrados');
+    loadAlerts();
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+setInterval(() => {
+  if (me && role) refreshAlertBadges();
+}, 60000);
+
+/* ====================== Reportes de jugadores ====================== */
+const RP_REASON = { trampas: '🎮 Trampas', insultos: '🤬 Insultos', abandona: '🚪 Abandona', otro: '❓ Otro' };
+async function loadReports() {
+  const box = $('rpList');
+  box.textContent = 'Cargando…';
+  try {
+    const v = (await get(ref(rtdb, 'reports'))).val() || {};
+    let list = Object.keys(v).map((k) => ({ id: k, ...v[k] }));
+    const all = $('rpAll').checked;
+    const openN = list.filter((r) => r.status === 'open').length;
+    setBadge('reportsBadge', openN);
+    if (!all) list = list.filter((r) => r.status === 'open');
+    list.sort((a, b) => num(b.at) - num(a.at));
+    if (!list.length) {
+      box.textContent = all ? 'No hay reportes.' : '✅ No hay reportes abiertos.';
+      return;
+    }
+    const count = {};
+    list.forEach((r) => (count[r.target] = (count[r.target] || 0) + 1));
+    box.innerHTML = '';
+    list.forEach((r) => {
+      const row = document.createElement('div');
+      row.className = 'row wrap';
+      row.style.cssText = 'justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid rgba(255,255,255,.1)';
+      const st = r.status === 'open' ? '🟠 Abierto' : r.status === 'resolved' ? '🟢 Resuelto' : '⚪ Descartado';
+      const t = document.createElement('span');
+      t.innerHTML = '<b>' + esc(r.targetName || '?') + '</b> <small>(' + esc(r.target) + ')</small> · ' + (RP_REASON[r.reason] || r.reason) + (count[r.target] > 1 ? ' · <b>' + count[r.target] + ' reportes</b>' : '') + '<br><small>' + st + ' · de ' + esc(r.fromName || '?') + ' · hace ' + ago(r.at) + (r.note ? ' · «' + esc(r.note) + '»' : '') + '</small>';
+      const act = document.createElement('span');
+      act.className = 'row wrap';
+      const mk = (label, cls, fn) => {
+        const b = document.createElement('button');
+        b.className = 'btn ' + cls;
+        b.textContent = label;
+        b.onclick = fn;
+        act.appendChild(b);
+      };
+      mk('👤 Ver jugador', '', () => {
+        document.querySelector('.nav-btn[data-section="players"]').click();
+        $('playerSearch').value = r.target;
+        loadPlayers(r.target);
+      });
+      if (r.status === 'open') {
+        mk('✅ Resolver', 'primary', () => resolveReport(r, 'resolved'));
+        mk('✖ Descartar', '', () => resolveReport(r, 'dismissed'));
+      } else mk('🗑️ Borrar', 'danger', async () => { await remove(ref(rtdb, 'reports/' + r.id)); loadReports(); });
+      row.append(t, act);
+      box.appendChild(row);
+    });
+  } catch (e) {
+    box.textContent = 'No se pudo cargar: ' + e.message;
+  }
+}
+async function resolveReport(r, status) {
+  try {
+    await update(ref(rtdb, 'reports/' + r.id), { status, resolvedBy: me ? me.uid : '', resolvedAt: Date.now() });
+    await audit('reporte', 'reports', r.id, (status === 'resolved' ? 'Resolvió' : 'Descartó') + ' un reporte contra ' + (r.targetName || r.target), r.reason);
+    toast(status === 'resolved' ? 'Reporte resuelto' : 'Reporte descartado');
+    loadReports();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+$('rpRefresh').onclick = loadReports;
+$('rpAll').onchange = loadReports;
+
+/* ====================== Plantillas ====================== */
+const TPL_MSGS = [
+  { n: '🎉 Evento de fin de semana', type: 'event', title: '¡Fin de semana de monedas dobles!', body: 'Este fin de semana todas las monedas valen el doble. ¡Entra a volar!' },
+  { n: '🛠️ Mantenimiento programado', type: 'admin', title: 'Mantenimiento breve', body: 'Haremos mejoras en el juego. Puede haber interrupciones cortas. ¡Gracias por la paciencia!' },
+  { n: '🆕 Nueva versión', type: 'info', title: '¡Nueva actualización disponible!', body: 'Actualiza Pío Vuelo para disfrutar de las novedades y correcciones.' },
+  { n: '🎄 Evento de temporada', type: 'event', title: '¡Llegó el evento de temporada!', body: 'Aves, piezas del nido y premios por tiempo limitado. Míralo en Eventos.' },
+  { n: '🎁 Regalo para todos', type: 'info', title: '¡Tienes un regalo!', body: 'Gracias por jugar. Revisa tu bandeja de recompensas.' },
+  { n: '👋 Te extrañamos', type: 'info', title: 'Vuelve a volar', body: 'Hay novedades esperándote: nuevas aves, mapas y eventos.' },
+];
+const TPL_EVS = [
+  { n: '🪙 Fin de semana de monedas', name: 'Monedas dobles', kind: 'bonus', icon: '🪙', desc: 'Todas las monedas valen el doble.', coins: 0, xp: 0, mult: 2 },
+  { n: '⭐ Doble XP', name: 'XP doble', kind: 'bonus', icon: '⭐', desc: 'Sube de nivel más rápido.', coins: 0, xp: 0, mult: 2 },
+  { n: '🏁 Reto semanal', name: 'Reto semanal', kind: 'reto', icon: '🏁', desc: 'Supera tu récord esta semana y gana monedas.', coins: 300, xp: 150, mult: 1 },
+  { n: '🎄 Navidad', name: 'Navidad en el nido', kind: 'temporada', icon: '🎄', desc: 'Recoge monedas y gana premios navideños.', coins: 200, xp: 100, mult: 1.5 },
+  { n: '🎃 Halloween', name: 'Noche de Halloween', kind: 'temporada', icon: '🎃', desc: 'Murciélagos, calabazas y premios.', coins: 200, xp: 100, mult: 1.5 },
+  { n: '💘 San Valentín', name: 'San Valentín', kind: 'temporada', icon: '💘', desc: 'Corazones y premios para volar en pareja.', coins: 200, xp: 100, mult: 1.5 },
+  { n: '👥 Comunidad', name: 'Semana de la comunidad', kind: 'comunidad', icon: '👥', desc: 'Juega con amigos en salas multijugador.', coins: 150, xp: 80, mult: 1 },
+];
+function tplCustom() {
+  try {
+    return JSON.parse(localStorage.getItem('pvTpl') || '{"msgs":[],"evs":[]}');
+  } catch (e) {
+    return { msgs: [], evs: [] };
+  }
+}
+function tplStore(c) {
+  try {
+    localStorage.setItem('pvTpl', JSON.stringify(c));
+  } catch (e) {
+    toast('No se pudo guardar la plantilla', true);
+  }
+}
+function loadTemplates() {
+  const c = tplCustom();
+  const paint = (boxId, builtin, custom, kind) => {
+    const box = $(boxId);
+    box.innerHTML = '';
+    builtin.concat(custom).forEach((t, i) => {
+      const isCustom = i >= builtin.length;
+      const row = document.createElement('div');
+      row.className = 'row wrap';
+      row.style.cssText = 'justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid rgba(255,255,255,.1)';
+      const sp = document.createElement('span');
+      sp.innerHTML = '<b>' + esc(t.n) + '</b>' + (isCustom ? ' <small>(tuya)</small>' : '') + '<br><small>' + esc(kind === 'msgs' ? t.title + ' — ' + t.body : t.desc) + '</small>';
+      const act = document.createElement('span');
+      act.className = 'row wrap';
+      const use = document.createElement('button');
+      use.className = 'btn primary';
+      use.textContent = 'Usar';
+      use.onclick = () => (kind === 'msgs' ? useMsgTpl(t) : useEvTpl(t));
+      act.appendChild(use);
+      if (isCustom) {
+        const del = document.createElement('button');
+        del.className = 'btn danger';
+        del.textContent = '🗑️';
+        del.onclick = () => {
+          const cc = tplCustom();
+          cc[kind].splice(i - builtin.length, 1);
+          tplStore(cc);
+          loadTemplates();
+        };
+        act.appendChild(del);
+      }
+      row.append(sp, act);
+      box.appendChild(row);
+    });
+  };
+  paint('tplMsgs', TPL_MSGS, c.msgs || [], 'msgs');
+  paint('tplEvs', TPL_EVS, c.evs || [], 'evs');
+}
+function useMsgTpl(t) {
+  document.querySelector('.nav-btn[data-section="bcast"]').click();
+  $('bcTitle').value = t.title;
+  $('bcBody').value = t.body;
+  if ([...$('bcType').options].some((o) => o.value === t.type)) $('bcType').value = t.type;
+  $('bcTitle').dispatchEvent(new Event('input'));
+  toast('Plantilla cargada: revisa y envía');
+}
+function useEvTpl(t) {
+  document.querySelector('.nav-btn[data-section="events"]').click();
+  $('evName').value = t.name;
+  $('evKind').value = t.kind;
+  $('evIcon').value = t.icon;
+  $('evDesc').value = t.desc;
+  $('evCoins').value = t.coins;
+  $('evXp').value = t.xp;
+  $('evMult').value = t.mult;
+  toast('Plantilla cargada: elige las fechas y guarda');
+}
+$('tplSaveMsg').onclick = () => {
+  const title = $('bcTitle').value.trim();
+  const body = $('bcBody').value.trim();
+  if (!title || !body) return toast('Rellena título y mensaje en "Mensajes masivos" primero', true);
+  const c = tplCustom();
+  c.msgs = (c.msgs || []).concat([{ n: '⭐ ' + title.slice(0, 30), type: $('bcType').value, title, body }]).slice(-20);
+  tplStore(c);
+  loadTemplates();
+  toast('Plantilla guardada');
+};
+$('tplSaveEv').onclick = () => {
+  const name = $('evName').value.trim();
+  if (!name) return toast('Rellena el nombre en "Eventos" primero', true);
+  const c = tplCustom();
+  c.evs = (c.evs || []).concat([{ n: '⭐ ' + name.slice(0, 30), name, kind: $('evKind').value, icon: $('evIcon').value || '🎉', desc: $('evDesc').value.trim(), coins: num($('evCoins').value), xp: num($('evXp').value), mult: num($('evMult').value) || 1 }]).slice(-20);
+  tplStore(c);
+  loadTemplates();
+  toast('Plantilla guardada');
+};
+
+/* ====================== Ranking de ventas ====================== */
+const SALE_TYPES = ['skins', 'hats', 'effects', 'maps', 'tools', 'eggs', 'decor'];
+async function loadSales() {
+  $('slTop').textContent = 'Cargando…';
+  $('slLow').textContent = 'Cargando…';
+  try {
+    const items = [];
+    await Promise.all(
+      SALE_TYPES.map(async (type) => {
+        const snap = await getDocs(collection(db, 'catalog', type, 'items')).catch(() => ({ docs: [] }));
+        snap.docs.forEach((d) => {
+          const v = d.data() || {};
+          items.push({ type, id: d.id, name: v.name || v.id || d.id, price: num(v.price), purchases: num(v.purchases), revenue: num(v.revenue), enabled: v.enabled !== false, exclusive: v.exclusive === true });
+        });
+      }),
+    );
+    const sellable = items.filter((i) => i.enabled && i.price > 0 && !i.exclusive);
+    const top = items.filter((i) => i.purchases > 0).sort((a, b) => b.purchases - a.purchases).slice(0, 10);
+    const low = sellable.sort((a, b) => a.purchases - b.purchases || b.price - a.price).slice(0, 10);
+    const paint = (box, list, isLow) => {
+      box.innerHTML = '';
+      if (!list.length) {
+        box.textContent = 'Aún no hay datos de compras. Se llenan cuando los jugadores compran.';
+        return;
+      }
+      list.forEach((i, n) => {
+        const row = document.createElement('div');
+        row.className = 'row wrap';
+        row.style.cssText = 'justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid rgba(255,255,255,.1)';
+        const sp = document.createElement('span');
+        sp.innerHTML = '<b>' + (n + 1) + '. ' + esc(i.name) + '</b> <small>(' + i.type + ')</small><br><small>' + i.purchases + ' compras · ' + i.price + ' 🪙 · ingresos ' + i.revenue.toLocaleString('es') + (i.enabled ? '' : ' · retirado') + '</small>';
+        row.appendChild(sp);
+        if (isLow) {
+          const act = document.createElement('span');
+          act.className = 'row wrap';
+          const cut = document.createElement('button');
+          cut.className = 'btn';
+          cut.textContent = '−20%';
+          cut.onclick = () => saleChange(i, { price: Math.max(1, Math.round(i.price * 0.8)) }, 'Rebajó 20% ' + i.name);
+          const off = document.createElement('button');
+          off.className = 'btn danger';
+          off.textContent = 'Retirar';
+          off.onclick = () => saleChange(i, { enabled: false }, 'Retiró de la tienda ' + i.name);
+          act.append(cut, off);
+          row.appendChild(act);
+        }
+        box.appendChild(row);
+      });
+    };
+    paint($('slTop'), top, false);
+    paint($('slLow'), low, true);
+  } catch (e) {
+    $('slTop').textContent = 'No se pudo cargar: ' + e.message;
+  }
+}
+async function saleChange(i, patch, msg) {
+  if (!(await confirmAsk('Confirmar', msg + '. Se aplica enseguida en el juego.'))) return;
+  try {
+    await setDoc(doc(db, 'catalog', i.type, 'items', i.id), { ...patch, updatedAt: Date.now() }, { merge: true });
+    await audit('guardar_catalogo', 'catalog', i.type + '/' + i.id, msg, JSON.stringify(patch));
+    toast('Hecho: ' + msg);
+    loadSales();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+$('slRefresh').onclick = loadSales;
+
 /* ---------- Arena y modos online ---------- */
 const MP_DEFAULT = { max: 15, min: 2, lobbySec: 25, map: 'day', diff: 'normal', enemies: true, tools: true, powers: true };
 const MP_MAPS = ['day:Día Soleado','sunset:Atardecer','night:Noche Estrellada','space:Espacio Profundo','neon:Sintetizador','water:Fondo del Mar','forest:Bosque Encantado','tundra:Tundra Blanca','candy:Tierra de Dulces','volcano:Volcán','primavera:Cerezos','desierto:Desierto','cyber:Cyberpunk','arcade:Retro Arcade'];
@@ -5233,6 +5599,8 @@ function paintUiCfg(c) {
     $('schFrom').value = loc(d);
     $('schTo').value = loc(new Date(d.getTime() + 86400000));
   }
+  $('uiThemeForce').value = u.themeForce || '';
+  $('uiThemeOff').checked = u.themeOff === true;
   uiSched = Array.isArray(u.schedule) ? u.schedule : [];
   updateSchForm();
   paintSchedule();
@@ -5261,6 +5629,8 @@ $('uiSave').onclick = async () => {
     homeBanner: $('uiBanner').value.trim().slice(0, 90),
     homeBannerUntil: hrs > 0 ? Date.now() + hrs * 3600000 : 0,
     forceLite: $('uiForceLite').checked,
+    themeForce: $('uiThemeForce').value,
+    themeOff: $('uiThemeOff').checked,
     sectionsOff,
     sectionsMsg: $('uiSectionsMsg').value.trim().slice(0, 120),
     panelNotes,
@@ -5279,7 +5649,8 @@ $('uiClear').onclick = () => paintUiCfg({ ui: { schedule: uiSched } });
 
 /* ---------- Cambios programados ---------- */
 let uiSched = [];
-const SCH_LABEL = { banner: '📣 Portada', off: '🚧 Sección apagada', note: '📝 Aviso de panel', lite: '⚡ Modo ligero' };
+const SCH_LABEL = { banner: '📣 Portada', off: '🚧 Sección apagada', note: '📝 Aviso de panel', lite: '⚡ Modo ligero', theme: '🎄 Temporada temática' };
+const THEME_OPTS = [['navidad', '🎄 Navidad'], ['halloween', '🎃 Halloween'], ['sanvalentin', '💘 San Valentín']];
 function fmtSchDate(ms) {
   return new Date(ms).toLocaleString('es', { dateStyle: 'short', timeStyle: 'short' });
 }
@@ -5323,8 +5694,20 @@ async function saveSchedule(list, msg) {
 }
 function updateSchForm() {
   const t = $('schType').value;
+  const sk = $('schKind');
+  const wantTheme = t === 'theme';
+  if (sk.dataset.mode !== (wantTheme ? 'theme' : 'ui')) {
+    sk.dataset.mode = wantTheme ? 'theme' : 'ui';
+    sk.innerHTML = '';
+    (wantTheme ? THEME_OPTS : UI_KINDS.concat([['settings', '⚙️ Ajustes']])).forEach(([k, label]) => {
+      const o = document.createElement('option');
+      o.value = k;
+      o.textContent = label;
+      sk.appendChild(o);
+    });
+  }
   $('schKindWrap').classList.toggle('hidden', t === 'banner' || t === 'lite');
-  $('schTextWrap').classList.toggle('hidden', t === 'lite');
+  $('schTextWrap').classList.toggle('hidden', t === 'lite' || t === 'theme');
 }
 $('schType').onchange = updateSchForm;
 $('schAdd').onclick = () => {
@@ -5337,8 +5720,8 @@ $('schAdd').onclick = () => {
   if (to <= Date.now()) return toast('La fecha de fin ya pasó', true);
   if ((type === 'banner' || type === 'note') && !text) return toast('Escribe el texto del mensaje', true);
   if (uiSched.length >= 40) return toast('Máximo 40 cambios programados', true);
-  const kind = type === 'off' || type === 'note' ? $('schKind').value : '';
-  saveSchedule(uiSched.concat([{ type, text: type === 'lite' ? '' : text, kind, from, to }]), 'Programó: ' + (SCH_LABEL[type] || type));
+  const kind = type === 'off' || type === 'note' || type === 'theme' ? $('schKind').value : '';
+  saveSchedule(uiSched.concat([{ type, text: type === 'lite' || type === 'theme' ? '' : text, kind, from, to }]), 'Programó: ' + (SCH_LABEL[type] || type));
   $('schText').value = '';
 };
 
