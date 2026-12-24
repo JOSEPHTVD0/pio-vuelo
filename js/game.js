@@ -1160,7 +1160,7 @@ window.G = (function () {
         // Antes 0.75s: el rival se sentía "a saltos" en el radar. Reportar
         // más seguido (sigue siendo barato: son duelos 1v1, no una sala
         // masiva) + la interpolación del radar hacen que se vea fluido.
-        if (pvp.reportT >= 0.4) {
+        if (pvp.reportT >= (pvp.multi ? 0.6 : 0.4)) {
           pvp.reportT = 0;
           pvpReport(false);
         }
@@ -2011,6 +2011,16 @@ window.G = (function () {
   /* Multijugador online (salas privadas 1v1)                            */
   /* ------------------------------------------------------------------ */
 
+  // Multiplicador de premios online que fija el panel (config.mpRewardMul).
+  function mpRewardMul() {
+    try {
+      const c = window.CLOUD && CLOUD.getAppConfig ? CLOUD.getAppConfig() : null;
+      return c && c.mpRewardMul ? c.mpRewardMul : 1;
+    } catch (e) {
+      return 1;
+    }
+  }
+
   function pvpSelf(finished) {
     const h = Math.max(1, H - groundH);
     const alive = !(bird && bird.dead) && !pvpSelfDeath;
@@ -2035,7 +2045,49 @@ window.G = (function () {
 
   function pvpRivalData() {
     if (!pvp || !pvp.room) return null;
+    if (pvp.multi) return pvpMultiBest();
     return pvp.side === 'host' ? pvp.room.guest : pvp.room.host;
+  }
+
+  /* ---- Salas de 4 y Arena de 15: varios rivales a la vez ---- */
+  function pvpMultiOthers() {
+    if (!pvp || !pvp.multi || !pvp.room || !window.MP) return [];
+    return MP.multiPlayers(pvp.room).filter(function (p) {
+      return p.uid !== pvp.uid;
+    });
+  }
+
+  // El rival que se dibuja como fantasma y sale en el radar: el mejor que siga vivo.
+  function pvpMultiBest() {
+    const others = pvpMultiOthers();
+    if (!others.length) return null;
+    return MP.multiRank(others, pvp.cfg)[0];
+  }
+
+  function pvpMultiCounts() {
+    const list = window.MP && pvp && pvp.room ? MP.multiPlayers(pvp.room) : [];
+    let alive = 0;
+    list.forEach(function (p) {
+      if (MP.multiAlive(p)) alive++;
+    });
+    return { alive: alive, total: list.length };
+  }
+
+  // Mi propia fila de la sala, con mis datos locales encima (más recientes).
+  function pvpMultiMe() {
+    const row = pvp && pvp.room && pvp.room.players ? pvp.room.players[pvp.uid] : null;
+    return Object.assign({}, row || {}, pvp && pvp.self ? pvp.self : bird ? pvpSelf(false) : {}, {
+      uid: pvp ? pvp.uid : '',
+      name: (row && row.name) || (SAVE.getProfile() || {}).name || 'Tú',
+      joinedAt: row ? row.joinedAt : 0,
+    });
+  }
+
+  function pvpMultiRoomView() {
+    if (!pvp || !pvp.room) return null;
+    const players = Object.assign({}, pvp.room.players || {});
+    players[pvp.uid] = pvpMultiMe();
+    return Object.assign({}, pvp.room, { players: players });
   }
 
   function pvpGhostReset() {
@@ -2103,7 +2155,10 @@ window.G = (function () {
     if (!pvp || pvp.done || pvp.reportBusy) return;
     if (!window.CLOUD || !CLOUD.updateDuelProgress) return;
     pvp.reportBusy = true;
-    CLOUD.updateDuelProgress(pvp.code, pvpSelf(false)).then(
+    (pvp.multi && CLOUD.updateRoomProgress
+      ? CLOUD.updateRoomProgress(pvp.code, pvpSelf(false))
+      : CLOUD.updateDuelProgress(pvp.code, pvpSelf(false))
+    ).then(
       function () {
         if (pvp) pvp.reportBusy = false;
       },
@@ -2132,8 +2187,209 @@ window.G = (function () {
     return false;
   }
 
+  // Estado nuevo de una sala de varios jugadores (4 / Arena).
+  function pvpApplyMulti(room) {
+    pvp.room = room;
+    pvp.rival = pvpMultiBest();
+    pvpGhostUpdate(pvp.rival);
+    updateHUD();
+    if (!room) {
+      if (!pvp.shown) pvpMultiEnd('lose', 'La sala se cerró');
+      return;
+    }
+    if (room.closed === true && !pvp.shown) {
+      UI.toast('🛑 Un administrador cerró la sala', 'warning');
+      pvpMultiEnd('draw', 'Sala cerrada');
+      return;
+    }
+    pvp.seenDead = pvp.seenDead || {};
+    pvpMultiOthers().forEach(function (o) {
+      if (o.alive === false && !pvp.seenDead[o.uid]) {
+        pvp.seenDead[o.uid] = true;
+        if (!pvp.done && !pvp.shown && pvp.released) {
+          const c = pvpMultiCounts();
+          UI.toast('💀 ' + String(o.name || 'Alguien').slice(0, 12) + ' cayó · quedan ' + c.alive, '');
+        }
+      }
+    });
+    if (pvp.shown) return;
+    const view = pvpMultiRoomView();
+    const over = MP.multiOver(view);
+    if (room.state === 'finished' || (over.over && pvp.released)) {
+      if (!pvp.done) pvpMultiFinishSelf();
+      pvpMultiResult(room);
+    }
+  }
+
+
+  // Cierro mi vuelo porque la sala ya decidió (soy el último vivo, meta ajena…).
+  function pvpMultiFinishSelf() {
+    if (!pvp || pvp.done) return;
+    pvp.done = true;
+    pvp.finishCause = 'finish';
+    pvp.self = pvpSelf(true);
+    pvp.self.finishedBy = 'finish';
+    pvp.self.alive = !(bird && bird.dead) && !pvpSelfDeath;
+    pvpPushFinal();
+    pvpEndRunStats();
+    state = 'cleared';
+    if (window.RADAR) RADAR.setActive(false);
+    SND.stopMusic();
+    UI.setHudVisible(false);
+  }
+
+  // Fin forzado (sala borrada o cerrada): resultado con lo que se sabe.
+  function pvpMultiEnd(verdict, why) {
+    if (!pvp || pvp.shown) return;
+    if (!pvp.done) pvpMultiFinishSelf();
+    pvpMultiResult(pvp.room, verdict, why);
+  }
+
+  function pvpMultiResult(room, forced, why) {
+    if (!pvp || pvp.shown) return;
+    pvp.shown = true;
+    if (pvp.stopWatch) {
+      try {
+        pvp.stopWatch();
+      } catch (e) {}
+      pvp.stopWatch = null;
+    }
+    if (window.CLOUD && CLOUD.disarmDuelDisconnect) {
+      try {
+        CLOUD.disarmDuelDisconnect();
+      } catch (e) {}
+    }
+    const view = pvpMultiRoomView() || {
+      players: {},
+      config: pvp.cfg,
+    };
+    const byUid = {};
+    MP.multiPlayers(view).forEach(function (p) {
+      byUid[p.uid] = p;
+    });
+    let order = [];
+    if (room && room.state === 'finished' && typeof room.order === 'string' && room.order)
+      order = room.order.split(',').filter(function (u) {
+        return !!byUid[u];
+      });
+    MP.multiOver(view).order.forEach(function (u) {
+      if (order.indexOf(u) === -1) order.push(u);
+    });
+    if (!order.length) order = [pvp.uid];
+    const total = order.length;
+    let rank = Math.max(1, order.indexOf(pvp.uid) + 1);
+    if (!byUid[pvp.uid]) rank = total;
+    const arena = pvp.kind === 'arena';
+    const win = !forced && rank === 1 && total > 1;
+    const podium = !forced && !win && rank <= 3 && total >= 4;
+    const draw = forced === 'draw';
+    const myTime = Math.round(runSeconds * 100) / 100;
+    const tune = SAVE.getTuning ? SAVE.getTuning() : { xpMul: 1, coinMul: 1, rewardMul: 1 };
+    const survBonus = Math.min(90, Math.floor(myTime / 5) * 5);
+    const beaten = Math.max(0, total - rank);
+    let baseReward = win ? 130 : podium ? 75 : 30;
+    baseReward += Math.min(60, pipesDone * 3) + Math.min(60, runKills * 10) + beaten * 8 + survBonus;
+    if (draw) baseReward = 40;
+    const reward = Math.max(
+      0,
+      Math.round(baseReward * (tune.rewardMul || 1) * (tune.coinMul || 1) * mpRewardMul()),
+    );
+    const xpBase = win ? 62 : podium ? 40 : 22;
+    const xpGain = SAVE.xpAmount ? SAVE.xpAmount(xpBase) : xpBase;
+    const lvUps = SAVE.addXp(xpBase);
+    awardSkinXp(xpBase);
+    SAVE.addCoins(reward);
+    if (SAVE.lastLevelUps) {
+      SAVE.lastLevelUps().forEach((r) => {
+        const bits = ['+' + r.coins + ' 🪙'];
+        if (r.parts) bits.push('+' + r.parts + ' 🔩');
+        if (r.item) {
+          const tk = DAT.getTool(r.item);
+          bits.push('+' + (r.n || 1) + ' ' + (tk ? tk.icon + ' ' + tk.name : r.item));
+        }
+        UI.toast('⭐ Nivel ' + r.level + ': ' + bits.join(' · '), 'good');
+      });
+    }
+    const st = SAVE.get().stats;
+    st.mpMatches = (st.mpMatches || 0) + 1;
+    if (win) {
+      st.mpWins = (st.mpWins || 0) + 1;
+      if (arena) st.mpArenaWins = (st.mpArenaWins || 0) + 1;
+      else st.mpSquadWins = (st.mpSquadWins || 0) + 1;
+    }
+    st.mpSurvivalBest = Math.max(st.mpSurvivalBest || 0, myTime);
+    st.mpKills = (st.mpKills || 0) + runKills;
+    SAVE.save();
+    const parts = order.map(function (u) {
+      const p = byUid[u] || {};
+      const me = u === pvp.uid;
+      return {
+        name: String(p.name || (me ? 'Tú' : 'Jugador')).slice(0, 16),
+        score: me ? score : p.score || 0,
+        pipes: me ? pipesDone : p.pipes || 0,
+        time: me ? myTime : Math.max(0, Number(p.time) || Number(p.deathAt) || 0),
+        kills: me ? runKills : p.kills || 0,
+        alive: p.alive !== false,
+        finished: true,
+        online: true,
+      };
+    });
+    SAVE.logMatch({
+      mode: 'pvp',
+      variant: arena ? 'arena' : 'squad',
+      map: pvp.cfg ? pvp.cfg.map : runMap,
+      pipes: pipesDone,
+      result: (win ? 'Victoria' : '#' + rank + ' de ' + total) + (arena ? ' · Arena' : ' · Sala de ' + total),
+      time: myTime,
+      score: score,
+      coins: coinCount,
+      dist: Math.floor(totalDist / 30),
+      online: true,
+      participants: parts.slice(0, 15),
+    });
+    const ach = SAVE.checkAch();
+    SND.sfx.medal();
+    if (win) SND.sfx.achieve();
+    if (bird) FX.confetti(bird.x, bird.y - 30);
+    const medals = ['🥇', '🥈', '🥉'];
+    const winnerName = parts[0] ? parts[0].name : '—';
+    UI.showModeClear({
+      title: draw
+        ? why || 'PARTIDA TERMINADA'
+        : win
+          ? arena
+            ? '🏆 ¡ÚLTIMO EN PIE!'
+            : '🏆 ¡GANASTE LA SALA!'
+          : 'PUESTO #' + rank + ' DE ' + total,
+      lvLbl: 'Tu puesto',
+      lv: '#' + rank + ' de ' + total,
+      tgtLbl: win ? 'Aguantaste' : 'Ganó',
+      tgt: win ? myTime.toFixed(1) + ' s' : winnerName,
+      reward: reward,
+      xp: xpGain,
+      lvUps: lvUps,
+      ach: ach,
+      stars: win ? '🆚 Victoria · ' + (arena ? 'Arena' : 'Sala de ' + total) : (medals[rank - 1] || '🆚') + ' Puesto ' + rank,
+      btn: arena ? '⚔️ OTRA ARENA' : '🔁 OTRA SALA',
+      multi: { kind: pvp.kind },
+      board: parts.map(function (p, i) {
+        const u = order[i];
+        return {
+          rank: i + 1,
+          medal: medals[i] || '',
+          name: p.name,
+          detail: p.pipes + ' tubos · ' + p.time.toFixed(0) + ' s',
+          me: u === pvp.uid,
+          alive: p.alive,
+        };
+      }),
+    });
+    if (window.ADS) ADS.onRunEnd('pvp');
+  }
+
   function pvpApplyRoom(room) {
     if (!pvp) return;
+    if (pvp.multi) return pvpApplyMulti(room);
     pvp.room = room;
     pvp.rival = room ? (pvp.side === 'host' ? room.guest : room.host) : null;
     pvpGhostUpdate(pvp.rival);
@@ -2210,7 +2466,7 @@ window.G = (function () {
     pvp.self.alive = false;
     pvp.self.finished = true;
     pvp.self.finishedBy = 'death';
-    if (window.CLOUD && CLOUD.finishDuel) CLOUD.finishDuel(pvp.code, pvp.self);
+    pvpPushFinal();
     pvpEndRunStats();
     // El superviviente sigue volando; el caído ve la carrera como espectador.
     state = 'play';
@@ -2226,9 +2482,21 @@ window.G = (function () {
     if (window.RADAR) RADAR.setActive(true);
     setTimeout(function () {
       if (!pvp || pvp.shown) return;
+      if (pvp.multi) {
+        if (MP.multiOver(pvpMultiRoomView()).over) pvpMultiResult(pvp.room);
+        return;
+      }
       const opp = pvpRivalData();
       if (opp && opp.uid && (opp.alive === false || opp.finished)) pvpTryResolve();
     }, 900);
+  }
+
+  // Envía mi resultado final a la sala (duelo o sala de varios jugadores).
+  function pvpPushFinal() {
+    if (!window.CLOUD || !pvp) return;
+    if (pvp.multi) {
+      if (CLOUD.updateRoomProgress) CLOUD.updateRoomProgress(pvp.code, pvp.self);
+    } else if (CLOUD.finishDuel) CLOUD.finishDuel(pvp.code, pvp.self);
   }
 
   function pvpTryResolve() {
@@ -2249,12 +2517,27 @@ window.G = (function () {
     pvp.self.finishedBy = why;
     if (why === 'goal') pvp.self.goalAt = Math.round(runSeconds * 100) / 100;
     pvp.self.alive = !(bird && bird.dead);
-    if (window.CLOUD && CLOUD.finishDuel) CLOUD.finishDuel(pvp.code, pvp.self);
+    pvpPushFinal();
     pvpEndRunStats();
     state = 'cleared';
     if (window.RADAR) RADAR.setActive(false);
     SND.stopMusic();
     UI.setHudVisible(false);
+    if (pvp.multi) {
+      // Espera a que lleguen los resultados de los demás (máx. 8 s).
+      const until = Date.now() + 8000;
+      const wait = function () {
+        if (!pvp || pvp.shown) return;
+        const over = MP.multiOver(pvpMultiRoomView());
+        if (over.over || (pvp.room && pvp.room.state === 'finished') || Date.now() > until) {
+          pvpMultiResult(pvp.room);
+          return;
+        }
+        setTimeout(wait, 500);
+      };
+      setTimeout(wait, 600);
+      return;
+    }
     const waitUntil = Date.now() + 3000;
     const decide = function () {
       if (!pvp || pvp.shown) return;
@@ -2352,7 +2635,7 @@ window.G = (function () {
         : 20;
     const reward = Math.max(
       0,
-      Math.round((baseReward + survBonus) * (tune.rewardMul || 1) * (tune.coinMul || 1)),
+      Math.round((baseReward + survBonus) * (tune.rewardMul || 1) * (tune.coinMul || 1) * mpRewardMul()),
     );
     const xpBase = win ? 55 : draw ? 32 : 18;
     const xpGain = SAVE.xpAmount ? SAVE.xpAmount(xpBase) : xpBase;
@@ -2456,10 +2739,12 @@ window.G = (function () {
       } catch (e) {}
       pvp.stopWatch = null;
     }
-    if (window.CLOUD && CLOUD.leaveDuel && pvp.code && !pvp.cleaned) {
+    if (window.CLOUD && pvp.code && !pvp.cleaned) {
       pvp.cleaned = true;
       try {
-        CLOUD.leaveDuel(pvp.code);
+        if (pvp.multi) {
+          if (CLOUD.leaveRoom) CLOUD.leaveRoom(pvp.code);
+        } else if (CLOUD.leaveDuel) CLOUD.leaveDuel(pvp.code);
       } catch (e) {}
     }
     pvp = null;
@@ -2483,6 +2768,39 @@ window.G = (function () {
     const diffs = DAT.DIFFS.map((d) => d.id);
     const cfg = MP.normalizeConfig(room.config, { maps: maps, diffs: diffs });
     const uid = window.CLOUD && CLOUD.session ? CLOUD.session().uid || '' : '';
+    if (room.players && typeof room.players === 'object') {
+      if (!room.players[uid]) {
+        UI.toast('No perteneces a esta sala', 'warning');
+        return;
+      }
+      pvpCleanup();
+      pvp = {
+        multi: true,
+        kind: room.kind === 'arena' ? 'arena' : 'squad',
+        uid: uid,
+        code: room.code,
+        side: 'multi',
+        cfg: cfg,
+        room: room,
+        rival: null,
+        done: false,
+        shown: false,
+        reportT: 0,
+        reportBusy: false,
+        cleaned: false,
+        startAt: Number(room.startAt) || 0,
+        released: false,
+        seenDead: {},
+      };
+      pvp.rival = pvpMultiBest();
+      pvpGoal = cfg.mode === 'goal' && cfg.pipes > 0 ? cfg.pipes : 0;
+      pvpTimeLimit = cfg.time;
+      pvpGhostReset();
+      pvpGhostUpdate(pvp.rival);
+      if (window.CLOUD && CLOUD.watchRoom) pvp.stopWatch = CLOUD.watchRoom(room.code, pvpApplyRoom);
+      startPlay('pvp');
+      return;
+    }
     const side =
       room.host && room.host.uid === uid
         ? 'host'
@@ -3701,7 +4019,19 @@ window.G = (function () {
       if (mode === 'pvp' && pvp) {
         const o = pvpRivalData();
         rvEl.classList.remove('hidden');
-        if (o && o.uid) {
+        if (pvp.multi) {
+          const c = pvpMultiCounts();
+          rvEl.textContent =
+            (pvp.kind === 'arena' ? '⚔️ Arena' : '👥 Sala') +
+            ' · 🟢 ' +
+            c.alive +
+            '/' +
+            c.total +
+            ' vivos' +
+            (o && o.uid && o.alive !== false ? ' · 🥇 ' + String(o.name || '').slice(0, 8) : '') +
+            (pvpSelfDeath ? ' · 👁 espectador' : '');
+          rvEl.style.color = pvpSelfDeath ? '#ff8a80' : '#b3e5fc';
+        } else if (o && o.uid) {
           const alive = o.alive !== false;
           const tSec = Math.max(0, Number(o.time) || Number(o.deathAt) || 0);
           const detail =

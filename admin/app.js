@@ -34,6 +34,7 @@ import {
   push,
   get,
   remove,
+  update,
   connectDatabaseEmulator,
 } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-database.js';
 
@@ -494,6 +495,10 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
     btn.classList.add('active');
     currentSection = btn.dataset.section;
     const titles = {
+      control: 'Centro de control',
+      mproom: 'Salas en vivo',
+      mpcfg: 'Arena y modos online',
+      bcast: 'Mensajes masivos',
       guide: 'Guía: qué puedo editar',
       players: 'Jugadores',
       maint: 'Mantenimiento y control total',
@@ -555,7 +560,11 @@ function refreshAll() {
   loadSection();
 }
 function loadSection() {
+  stopAutoTimers();
   if (currentSection === 'guide') return; // sección estática, no carga datos
+  if (currentSection === 'control') loadControl();
+  if (currentSection === 'mproom') loadMpRooms();
+  if (currentSection === 'mpcfg') loadMpCfg();
   if (currentSection === 'players') loadPlayers($('playerSearch').value.trim());
   if (currentSection === 'maint') loadConfig();
   if (currentSection === 'analytics') loadAnalytics();
@@ -4746,6 +4755,519 @@ function download(name, text, mime) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 3000);
 }
+
+/* ====================================================================
+   v3.19.0 · Centro de control, salas en vivo, Arena y mensajes masivos
+   ==================================================================== */
+let autoTimerCc = null;
+let autoTimerMr = null;
+function stopAutoTimers() {
+  if (autoTimerCc) {
+    clearInterval(autoTimerCc);
+    autoTimerCc = null;
+  }
+  if (autoTimerMr) {
+    clearInterval(autoTimerMr);
+    autoTimerMr = null;
+  }
+}
+function ago(ms) {
+  const s = Math.max(0, Math.floor((Date.now() - num(ms)) / 1000));
+  if (!ms) return '—';
+  if (s < 60) return s + ' s';
+  if (s < 3600) return Math.floor(s / 60) + ' min';
+  if (s < 86400) return Math.floor(s / 3600) + ' h';
+  return Math.floor(s / 86400) + ' d';
+}
+function roomCount(r) {
+  return r && r.players && typeof r.players === 'object' ? Object.keys(r.players).length : 0;
+}
+const ROOM_STATE = { waiting: '⏳ En espera', playing: '🎮 Jugando', finished: '🏁 Terminada' };
+
+/* ---------- Centro de control ---------- */
+async function loadControl() {
+  try {
+    const [rooms, duels, pres, news, evs, cfg, logs] = await Promise.all([
+      get(ref(rtdb, 'rooms')).catch(() => ({ val: () => null })),
+      get(ref(rtdb, 'duels')).catch(() => ({ val: () => null })),
+      get(ref(rtdb, 'presence')).catch(() => ({ val: () => null })),
+      getDocs(collection(db, 'announcements')).catch(() => ({ docs: [] })),
+      getDocs(collection(db, 'adminEvents')).catch(() => ({ docs: [] })),
+      getDoc(doc(db, 'config', 'app')).catch(() => null),
+      getDocs(query(collection(db, 'adminAudit'), orderBy('at', 'desc'), limit(8))).catch(() => ({
+        docs: [],
+      })),
+    ]);
+    const now = Date.now();
+    const rv = rooms.val() || {};
+    const rl = Object.keys(rv).map((k) => rv[k]);
+    const pv = pres.val() || {};
+    const online = Object.keys(pv).filter(
+      (k) => pv[k] && pv[k].online === true && now - num(pv[k].lastSeen) < 120000,
+    ).length;
+    $('ccOnline').textContent = online;
+    $('ccRooms').textContent = rl.filter((r) => r && r.state !== 'finished').length;
+    $('ccArenas').textContent = rl.filter(
+      (r) => r && r.kind === 'arena' && r.state === 'waiting' && roomCount(r) > 0,
+    ).length;
+    $('ccInRooms').textContent = rl.reduce((n, r) => n + (r && r.state !== 'finished' ? roomCount(r) : 0), 0);
+    $('ccPlaying').textContent = rl.filter((r) => r && r.state === 'playing').length;
+    $('ccDuels').textContent = Object.keys(duels.val() || {}).filter((k) => {
+      const d = (duels.val() || {})[k];
+      return d && d.state !== 'finished' && now - num(d.updatedAt || d.createdAt) < 20 * 60000;
+    }).length;
+    const nowMs = Date.now();
+    $('ccNews').textContent = news.docs.filter((d) => {
+      const n = d.data();
+      return n.active !== false && (!n.expiresAt || num(n.expiresAt) > nowMs);
+    }).length;
+    $('ccEvents').textContent = evs.docs.filter((d) => {
+      const e = d.data();
+      return e.active !== false && (!e.start || num(e.start) <= nowMs) && (!e.end || num(e.end) >= nowMs);
+    }).length;
+    const c = cfg && cfg.exists() ? cfg.data() : {};
+    const f = c.features || {};
+    document.querySelectorAll('#ccSwitches [data-cc]').forEach((el) => {
+      const k = el.dataset.cc;
+      el.checked = k.startsWith('f.')
+        ? f[k.slice(2)] !== false
+        : k === 'maintenance'
+          ? c.maintenance === true
+          : c[k] !== false;
+    });
+    $('ccAudit').querySelector('tbody').innerHTML =
+      logs.docs
+        .map((d) => {
+          const a = d.data();
+          return `<tr><td>${fmt(a.at)}</td><td>${esc(a.actorEmail || a.actorUid || '')}</td><td>${esc(a.summary || a.action || '')}</td></tr>`;
+        })
+        .join('') || '<tr><td colspan="3" class="muted">Sin acciones todavía</td></tr>';
+    $('ccStamp').textContent = 'Actualizado ' + new Date().toLocaleTimeString();
+    if ($('ccAuto').checked && !autoTimerCc)
+      autoTimerCc = setInterval(() => {
+        if (currentSection === 'control') loadControl();
+        else stopAutoTimers();
+      }, 10000);
+  } catch (e) {
+    toast('No se pudo cargar el centro de control: ' + e.message, true);
+  }
+}
+$('ccRefresh').onclick = () => loadControl();
+$('ccAuto').onchange = () => {
+  stopAutoTimers();
+  if ($('ccAuto').checked) loadControl();
+};
+document.querySelectorAll('#ccShortcuts [data-go]').forEach((b) => {
+  b.onclick = () => {
+    const nb = document.querySelector('.nav-btn[data-section="' + b.dataset.go + '"]');
+    if (nb) nb.click();
+  };
+});
+document.querySelectorAll('#ccSwitches [data-cc]').forEach((el) => {
+  el.onchange = async () => {
+    const k = el.dataset.cc;
+    const val = el.checked;
+    try {
+      const patch = { updatedAt: Date.now() };
+      if (k.startsWith('f.')) patch.features = { [k.slice(2)]: val };
+      else patch[k] = val;
+      await setDoc(doc(db, 'config', 'app'), patch, { merge: true });
+      await audit('configuracion', 'config', 'app', 'Interruptor rápido: ' + k + ' = ' + val, '', k === 'maintenance' ? 'warn' : 'info');
+      toast('Guardado: ' + k + ' ' + (val ? 'activado' : 'apagado'));
+    } catch (e) {
+      el.checked = !val;
+      toast('No se pudo guardar: ' + e.message, true);
+    }
+  };
+});
+
+/* ---------- Salas en vivo ---------- */
+let mrRooms = {};
+async function loadMpRooms() {
+  try {
+    const [rs, ds] = await Promise.all([
+      get(ref(rtdb, 'rooms')).catch(() => ({ val: () => null })),
+      get(ref(rtdb, 'duels')).catch(() => ({ val: () => null })),
+    ]);
+    mrRooms = rs.val() || {};
+    const duels = ds.val() || {};
+    const ids = Object.keys(mrRooms).filter((k) => mrRooms[k]);
+    ids.sort((a, b) => num(mrRooms[b].createdAt) - num(mrRooms[a].createdAt));
+    const live = ids.filter((k) => mrRooms[k].state !== 'finished');
+    $('mrTotal').textContent = live.length;
+    $('mrArenas').textContent = ids.filter(
+      (k) => mrRooms[k].kind === 'arena' && mrRooms[k].state === 'waiting' && roomCount(mrRooms[k]) > 0,
+    ).length;
+    $('mrPlayers').textContent = live.reduce((n, k) => n + roomCount(mrRooms[k]), 0);
+    $('mrPlaying').textContent = ids.filter((k) => mrRooms[k].state === 'playing').length;
+    $('mrCount').textContent = ids.length + (ids.length === 1 ? ' sala' : ' salas');
+    $('mrTable').querySelector('tbody').innerHTML =
+      ids
+        .map((k) => {
+          const r = mrRooms[k];
+          const kind = r.kind === 'arena' ? '⚔️ Arena' : '👥 Sala de ' + num(r.max, 4);
+          const plist = Object.keys(r.players || {})
+            .map((u) => {
+              const pl = r.players[u] || {};
+              return `<span class="chip">${esc(pl.name || u.slice(0, 6))}${pl.alive === false ? ' 💀' : ''}<button class="btn small" data-kick="${esc(k)}|${esc(u)}" title="Expulsar">✖</button></span>`;
+            })
+            .join(' ');
+          return `<tr>
+        <td class="mono">${esc(k)}${r.closed ? ' 🛑' : ''}</td><td>${kind}${r.listed ? ' 🌐' : ''}</td>
+        <td>${esc(r.hostName || '')}</td><td>${roomCount(r)}/${num(r.max, 4)}</td>
+        <td>${ROOM_STATE[r.state] || esc(r.state || '')}</td><td>${ago(r.createdAt)}</td>
+        <td><button class="btn small" data-mr-close="${esc(k)}">🛑 Cerrar</button>
+        <button class="btn small danger" data-mr-del="${esc(k)}">🗑</button></td></tr>
+        <tr><td colspan="7" class="muted">${plist || 'Sin jugadores'}</td></tr>`;
+        })
+        .join('') || '<tr><td colspan="7" class="muted">No hay salas ahora mismo.</td></tr>';
+    const dids = Object.keys(duels).filter((k) => duels[k]);
+    dids.sort((a, b) => num(duels[b].updatedAt || duels[b].createdAt) - num(duels[a].updatedAt || duels[a].createdAt));
+    const dAct = dids.filter(
+      (k) => duels[k].state !== 'finished' && Date.now() - num(duels[k].updatedAt || duels[k].createdAt) < 20 * 60000,
+    );
+    $('mrDuels').textContent = dAct.length;
+    $('mrDuelCount').textContent = dids.length + ' en total';
+    $('mrDuelTable').querySelector('tbody').innerHTML =
+      dids
+        .slice(0, 60)
+        .map((k) => {
+          const d = duels[k];
+          return `<tr><td class="mono">${esc(k)}</td><td>${esc((d.host || {}).name || '')}</td>
+        <td>${esc((d.guest || {}).name || '—')}</td><td>${ROOM_STATE[d.state] || esc(d.state || '')}</td>
+        <td>${ago(d.updatedAt || d.createdAt)}</td>
+        <td><button class="btn small danger" data-md-del="${esc(k)}">🗑</button></td></tr>`;
+        })
+        .join('') || '<tr><td colspan="6" class="muted">No hay duelos.</td></tr>';
+    wireMpRooms();
+    if ($('mrAuto').checked && !autoTimerMr)
+      autoTimerMr = setInterval(() => {
+        if (currentSection === 'mproom') loadMpRooms();
+        else stopAutoTimers();
+      }, 5000);
+  } catch (e) {
+    toast('No se pudieron leer las salas: ' + e.message, true);
+  }
+}
+function wireMpRooms() {
+  $('mrTable')
+    .querySelectorAll('[data-mr-close]')
+    .forEach(
+      (b) =>
+        (b.onclick = async () => {
+          const id = b.dataset.mrClose;
+          if (!(await confirmAsk('Cerrar sala ' + id, 'Los jugadores verán el aviso y la partida terminará.'))) return;
+          try {
+            await update(ref(rtdb, 'rooms/' + id), { closed: true, updatedAt: Date.now() });
+            await audit('cerrar_sala', 'room', id, 'Cerró la sala ' + id, '', 'warn');
+            toast('Sala cerrada');
+            setTimeout(() => remove(ref(rtdb, 'rooms/' + id)).catch(() => null), 6000);
+            setTimeout(loadMpRooms, 800);
+          } catch (e) {
+            toast(e.message, true);
+          }
+        }),
+    );
+  $('mrTable')
+    .querySelectorAll('[data-mr-del]')
+    .forEach(
+      (b) =>
+        (b.onclick = async () => {
+          const id = b.dataset.mrDel;
+          if (!(await confirmAsk('Borrar sala ' + id, 'Se elimina de la base de datos de inmediato.'))) return;
+          try {
+            await remove(ref(rtdb, 'rooms/' + id));
+            await audit('borrar_sala', 'room', id, 'Borró la sala ' + id, '', 'warn');
+            toast('Sala borrada');
+            loadMpRooms();
+          } catch (e) {
+            toast(e.message, true);
+          }
+        }),
+    );
+  $('mrTable')
+    .querySelectorAll('[data-kick]')
+    .forEach(
+      (b) =>
+        (b.onclick = async () => {
+          const [id, uid] = b.dataset.kick.split('|');
+          if (!(await confirmAsk('Expulsar jugador', 'Saldrá de la sala ' + id + '.'))) return;
+          try {
+            await remove(ref(rtdb, 'rooms/' + id + '/players/' + uid));
+            await audit('expulsar_sala', 'room', id, 'Expulsó a ' + uid + ' de la sala ' + id, '', 'warn');
+            toast('Jugador expulsado');
+            loadMpRooms();
+          } catch (e) {
+            toast(e.message, true);
+          }
+        }),
+    );
+  $('mrDuelTable')
+    .querySelectorAll('[data-md-del]')
+    .forEach(
+      (b) =>
+        (b.onclick = async () => {
+          const id = b.dataset.mdDel;
+          if (!(await confirmAsk('Borrar duelo ' + id, 'Se elimina de la base de datos.'))) return;
+          try {
+            await remove(ref(rtdb, 'duels/' + id));
+            await audit('borrar_duelo', 'duel', id, 'Borró el duelo ' + id, '', 'warn');
+            loadMpRooms();
+          } catch (e) {
+            toast(e.message, true);
+          }
+        }),
+    );
+}
+$('mrRefresh').onclick = () => loadMpRooms();
+$('mrAuto').onchange = () => {
+  stopAutoTimers();
+  if ($('mrAuto').checked) loadMpRooms();
+};
+async function sweepRooms(all) {
+  const snap = await get(ref(rtdb, 'rooms'));
+  const val = snap.val() || {};
+  const now = Date.now();
+  let n = 0;
+  for (const id of Object.keys(val)) {
+    const r = val[id];
+    const empty = !r || roomCount(r) === 0;
+    const old = r && now - num(r.updatedAt || r.createdAt) > 3600000;
+    if (all || empty || old || (r && r.state === 'finished' && now - num(r.finishedAt || r.updatedAt) > 300000)) {
+      await remove(ref(rtdb, 'rooms/' + id)).catch(() => null);
+      n++;
+    }
+  }
+  return n;
+}
+$('mrSweep').onclick = async () => {
+  try {
+    const n = await sweepRooms(false);
+    await audit('limpiar_salas', 'rooms', 'all', 'Limpió ' + n + ' salas vacías o antiguas');
+    toast('Salas limpiadas: ' + n);
+    loadMpRooms();
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+$('mrCloseAll').onclick = async () => {
+  if (!(await confirmAsk('Cerrar TODAS las salas', 'Se echará a todos los jugadores de las salas de 3-4 y de la Arena.'))) return;
+  try {
+    const snap = await get(ref(rtdb, 'rooms'));
+    const val = snap.val() || {};
+    const ids = Object.keys(val);
+    for (const id of ids) await update(ref(rtdb, 'rooms/' + id), { closed: true, updatedAt: Date.now() }).catch(() => null);
+    await audit('cerrar_salas', 'rooms', 'all', 'Cerró todas las salas (' + ids.length + ')', '', 'warn');
+    toast('Salas cerradas: ' + ids.length);
+    setTimeout(() => sweepRooms(true).catch(() => null), 6000);
+    setTimeout(loadMpRooms, 1000);
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+$('toolsCleanRooms').onclick = async () => {
+  if (!(await confirmAsk('Limpiar salas', 'Se borran las salas vacías, terminadas o con más de una hora.'))) return;
+  try {
+    const n = await sweepRooms(false);
+    await audit('limpiar_salas', 'rooms', 'all', 'Limpió ' + n + ' salas');
+    logTool('Salas eliminadas: ' + n);
+    toast('Salas limpias: ' + n);
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+
+/* ---------- Arena y modos online ---------- */
+const MP_DEFAULT = { max: 15, min: 2, lobbySec: 25, map: 'day', diff: 'normal', enemies: true, tools: true, powers: true };
+const MP_MAPS = ['day:Día Soleado','sunset:Atardecer','night:Noche Estrellada','space:Espacio Profundo','neon:Sintetizador','water:Fondo del Mar','forest:Bosque Encantado','tundra:Tundra Blanca','candy:Tierra de Dulces','volcano:Volcán','primavera:Cerezos','desierto:Desierto','cyber:Cyberpunk','arcade:Retro Arcade'];
+function fillMpMaps() {
+  const sel = $('mpArMap');
+  if (sel && !sel.options.length)
+    sel.innerHTML = MP_MAPS.map((m) => {
+      const [id, name] = m.split(':');
+      return `<option value="${id}">${esc(name)}</option>`;
+    }).join('');
+}
+function paintMpCfg(c) {
+  fillMpMaps();
+  const f = c.features || {};
+  const a = { ...MP_DEFAULT, ...(c.arena || {}) };
+  $('mpFtDuels').checked = f.duels !== false;
+  $('mpFtSquad').checked = f.squad !== false;
+  $('mpFtArena').checked = f.arena !== false;
+  $('mpRewardMul').value = c.mpRewardMul ?? 1;
+  $('mpArMax').value = a.max;
+  $('mpArMin').value = a.min;
+  $('mpArLobby').value = a.lobbySec;
+  if (![...$('mpArMap').options].some((o) => o.value === a.map)) {
+    const o = document.createElement('option');
+    o.value = a.map;
+    o.textContent = a.map;
+    $('mpArMap').appendChild(o);
+  }
+  $('mpArMap').value = a.map;
+  $('mpArDiff').value = a.diff;
+  $('mpArEnemies').checked = a.enemies !== false;
+  $('mpArTools').checked = a.tools !== false;
+  $('mpArPowers').checked = a.powers !== false;
+  $('mpStatus').textContent =
+    'Arena: ' + (f.arena !== false ? '🟢 abierta' : '🔴 cerrada') + ' · Salas de 3-4: ' + (f.squad !== false ? '🟢' : '🔴') + ' · Duelos: ' + (f.duels !== false ? '🟢' : '🔴');
+}
+async function loadMpCfg() {
+  try {
+    const snap = await getDoc(doc(db, 'config', 'app'));
+    paintMpCfg(snap.exists() ? snap.data() : {});
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+$('mpSave').onclick = async () => {
+  const clamp = (v, lo, hi, d) => Math.max(lo, Math.min(hi, Math.floor(num(v, d))));
+  const patch = {
+    features: { duels: $('mpFtDuels').checked, squad: $('mpFtSquad').checked, arena: $('mpFtArena').checked },
+    mpRewardMul: Math.max(0.1, Math.min(5, num($('mpRewardMul').value, 1))),
+    arena: {
+      max: clamp($('mpArMax').value, 4, 15, 15),
+      min: clamp($('mpArMin').value, 2, 8, 2),
+      lobbySec: clamp($('mpArLobby').value, 8, 120, 25),
+      map: String($('mpArMap').value || 'day').slice(0, 32),
+      diff: $('mpArDiff').value,
+      enemies: $('mpArEnemies').checked,
+      tools: $('mpArTools').checked,
+      powers: $('mpArPowers').checked,
+    },
+    updatedAt: Date.now(),
+  };
+  if (patch.arena.min > patch.arena.max) patch.arena.min = patch.arena.max;
+  try {
+    await setDoc(doc(db, 'config', 'app'), patch, { merge: true });
+    await audit('configuracion', 'config', 'app', 'Actualizó la Arena y los modos online', JSON.stringify(patch));
+    toast('Configuración guardada');
+    loadMpCfg();
+  } catch (e) {
+    toast('No se pudo guardar: ' + e.message, true);
+  }
+};
+$('mpReset').onclick = () => paintMpCfg({ features: {}, arena: MP_DEFAULT, mpRewardMul: 1 });
+$('mpAnnounce').onclick = async () => {
+  if (!(await confirmAsk('Anunciar la Arena', 'Se publica una novedad fijada en la bandeja de todos los jugadores.'))) return;
+  try {
+    const id = 'arena' + Date.now().toString(36);
+    await setDoc(doc(db, 'announcements', id), {
+      title: '⚔️ ¡Llega la Arena de 15!',
+      body: 'Entra en Multijugador → Arena y compite sin códigos contra hasta 15 jugadores. ¡Gana el último en pie!',
+      type: 'update',
+      icon: '⚔️',
+      link: 'pvp',
+      pinned: true,
+      active: true,
+      expiresAt: Date.now() + 14 * 86400000,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      createdBy: me.uid,
+    });
+    await audit('crear_novedad', 'announcement', id, 'Publicó el anuncio de la Arena');
+    toast('Anuncio publicado');
+  } catch (e) {
+    toast('No se pudo publicar: ' + e.message, true);
+  }
+};
+
+/* ---------- Mensajes masivos ---------- */
+let bcTargets = [];
+async function bcCollect() {
+  const snap = await getDocs(collection(db, 'players'));
+  const aud = $('bcAud').value;
+  const max = Math.max(1, Math.min(2000, Math.floor(num($('bcMax').value, 500))));
+  const now = Date.now();
+  const list = [];
+  snap.docs.forEach((d) => {
+    const p = d.data();
+    const lvl = num(p.level, 1);
+    const seen = toMillis(p.updatedAt);
+    if (aud === 'recent' && now - seen > 7 * 86400000) return;
+    if (aud === 'lvl10' && lvl < 10) return;
+    if (aud === 'lvl25' && lvl < 25) return;
+    if (aud === 'new' && lvl >= 5) return;
+    list.push(d.id);
+  });
+  return list.slice(0, max);
+}
+$('bcCount').onclick = async () => {
+  try {
+    bcTargets = await bcCollect();
+    $('bcStatus').textContent = '👥 ' + bcTargets.length + ' destinatarios listos.';
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+$('bcSend').onclick = async () => {
+  const title = $('bcTitle').value.trim();
+  const body = $('bcBody').value.trim();
+  if (!title) {
+    toast('Escribe un título', true);
+    return;
+  }
+  try {
+    bcTargets = await bcCollect();
+    if (!bcTargets.length) {
+      toast('No hay destinatarios con ese filtro', true);
+      return;
+    }
+    if (!(await confirmAsk('Enviar mensaje masivo', 'Llegará a ' + bcTargets.length + ' jugadores: «' + title + '».'))) return;
+    const prog = $('bcProg');
+    prog.classList.remove('hidden');
+    prog.max = bcTargets.length;
+    prog.value = 0;
+    let ok = 0;
+    let fail = 0;
+    for (let i = 0; i < bcTargets.length; i += 20) {
+      const chunk = bcTargets.slice(i, i + 20);
+      await Promise.all(
+        chunk.map((uid) =>
+          sendNotice(uid, title, body || 'Aviso del equipo', $('bcType').value).then(
+            () => ok++,
+            () => fail++,
+          ),
+        ),
+      );
+      prog.value = Math.min(bcTargets.length, i + chunk.length);
+    }
+    await audit('mensaje_masivo', 'players', $('bcAud').value, 'Mensaje masivo: ' + title + ' (' + ok + ' enviados)', fail ? fail + ' fallos' : '');
+    $('bcStatus').textContent = '✅ Enviados: ' + ok + (fail ? ' · fallidos: ' + fail : '');
+    toast('Mensaje enviado a ' + ok + ' jugadores');
+  } catch (e) {
+    toast('No se pudo enviar: ' + e.message, true);
+  }
+};
+
+/* ---------- Herramientas nuevas ---------- */
+$('toolsExportAudit').onclick = async () => {
+  try {
+    const snap = await getDocs(query(collection(db, 'adminAudit'), orderBy('at', 'desc'), limit(1000)));
+    const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const rows = [['fecha', 'admin', 'accion', 'objetivo', 'resumen', 'severidad'].join(',')];
+    snap.docs.forEach((d) => {
+      const a = d.data();
+      rows.push([q(new Date(num(a.at)).toISOString()), q(a.actorEmail || a.actorUid), q(a.action), q((a.targetType || '') + ':' + (a.targetId || '')), q(a.summary), q(a.severity)].join(','));
+    });
+    download('auditoria-pio.csv', rows.join('\n'), 'text/csv');
+    logTool('Auditoría exportada: ' + snap.size + ' filas');
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+$('toolsExportNews').onclick = async () => {
+  try {
+    const snap = await getDocs(collection(db, 'announcements'));
+    const out = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    download('novedades-pio.json', JSON.stringify(out, null, 2), 'application/json');
+    logTool('Novedades exportadas: ' + out.length);
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+
 async function loadToolsInfo() {
   try {
     const [cfg, events, seasons, challenges, duels, bans] = await Promise.all([

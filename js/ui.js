@@ -851,11 +851,16 @@ window.UI = (function () {
       seed: mpVal('mpSeed'),
     };
     const cfg = MP.normalizeConfig(raw, mpOpts());
+    const nPlayers = Math.max(2, Math.min(4, parseInt(mpVal('mpPlayers'), 10) || 2));
+    const listed = !!(document.getElementById('mpListed') && document.getElementById('mpListed').checked);
     if (btn) {
       btn.disabled = true;
       btn.textContent = 'CREANDO…';
     }
-    CLOUD.createDuel(cfg)
+    (nPlayers > 2
+      ? CLOUD.createRoom({ kind: 'squad', max: nPlayers, config: cfg, listed: listed })
+      : CLOUD.createDuel(cfg)
+    )
       .then((room) => {
         if (btn) {
           btn.disabled = false;
@@ -893,7 +898,10 @@ window.UI = (function () {
       btn.disabled = true;
       btn.textContent = 'ENTRANDO…';
     }
-    CLOUD.joinDuel(code)
+    (CLOUD.getRoom
+      ? CLOUD.getRoom(code).then((r) => (r ? CLOUD.joinRoom(code) : CLOUD.joinDuel(code)))
+      : CLOUD.joinDuel(code)
+    )
       .then((room) => {
         if (btn) {
           btn.disabled = false;
@@ -923,8 +931,19 @@ window.UI = (function () {
       mpStopWatch = null;
     }
     const code = mpRoom.code;
-    mpStopWatch = CLOUD.watchDuel(code, (room) => {
+    const multi = mpIsMulti(mpRoom);
+    const meUid = window.CLOUD && CLOUD.session ? CLOUD.session().uid || '' : '';
+    mpStopWatch = (multi && CLOUD.watchRoom ? CLOUD.watchRoom : CLOUD.watchDuel)(code, (room) => {
       if (!mpRoom || mpRoom.code !== code) return;
+      if (multi && room && room.state === 'waiting' && room.players && !room.players[meUid]) {
+        // El anfitrión te sacó de la sala.
+        mpMultiStop();
+        mpStopWatch = null;
+        mpRoom = null;
+        toast('Saliste de la sala', 'info');
+        if (currentGeneric === 'pvp') renderMultiplayer();
+        return;
+      }
       mpRoom = room;
       if (!room) {
         mpStopWatch = null;
@@ -942,6 +961,13 @@ window.UI = (function () {
 
   function mpHandleRoom(room) {
     if (!room || !mpRoom) return;
+    if (mpIsMulti(room)) {
+      if (room.state === 'playing') {
+        mpMultiStop();
+        mpLaunch(room);
+      } else if (currentGeneric === 'pvp') renderMultiplayer();
+      return;
+    }
     if (room.state === 'playing') {
       // Se entra al mapa de inmediato: la cuenta atrás de salida corre dentro
       // del mapa (sincronizada con room.startAt) y los dos salen a la vez.
@@ -1136,7 +1162,8 @@ window.UI = (function () {
     currentGeneric = null; // el juego toma el control de la pantalla
     // Si se cae la conexión durante la carrera, RTDB marcará la caída y el
     // rival podrá terminar sin esperar eternamente.
-    if (window.CLOUD && CLOUD.armDuelDisconnect) {
+    mpMultiStop();
+    if (!mpIsMulti(room) && window.CLOUD && CLOUD.armDuelDisconnect) {
       try {
         CLOUD.armDuelDisconnect(room.code);
       } catch (e) {}
@@ -1162,14 +1189,21 @@ window.UI = (function () {
       } catch (e) {}
       mpStopWatch = null;
     }
+    mpMultiStop();
+    mpPubUnwatch();
     const code = mpRoom && mpRoom.code;
+    const wasMulti = mpIsMulti(mpRoom);
     mpRoom = null;
     if (window.CLOUD && CLOUD.disarmDuelDisconnect) {
       try {
         CLOUD.disarmDuelDisconnect();
       } catch (e) {}
     }
-    if (code && window.CLOUD && CLOUD.leaveDuel) {
+    if (code && wasMulti && window.CLOUD && CLOUD.leaveRoom) {
+      try {
+        CLOUD.leaveRoom(code);
+      } catch (e) {}
+    } else if (code && window.CLOUD && CLOUD.leaveDuel) {
       try {
         CLOUD.leaveDuel(code);
       } catch (e) {}
@@ -1268,7 +1302,7 @@ window.UI = (function () {
   /* ====================================================================
      MULTIJUGADOR · menú de salas (crear / unirse / sala en espera)
      ==================================================================== */
-  let mpTab = 'create'; // 'create' | 'join'
+  let mpTab = 'arena'; // 'arena' | 'create' | 'join' | 'public'
   let mpWaitTimer = null;
   let mpRematchAuto = false; // la revancha arranca sola en cuanto entra el rival
   let mpRematchStarting = false;
@@ -1358,6 +1392,8 @@ window.UI = (function () {
 
   function renderMultiplayer() {
     mpWaitStop();
+    mpMultiStop();
+    mpPubUnwatch();
     const body = $('genBody');
     body.innerHTML = '';
     if (mpRoom) {
@@ -1370,8 +1406,8 @@ window.UI = (function () {
     hero.className = 'mpx-hero';
     hero.innerHTML =
       '<div class="mpx-hero-ico">🆚</div>' +
-      '<div class="mpx-hero-txt"><h3>CARRERA ONLINE 1v1</h3>' +
-      '<p>Mismo mapa, misma semilla y mismas reglas para los dos. Crea una sala y pasa el código, o únete con el de tu amigo.</p></div>' +
+      '<div class="mpx-hero-txt"><h3>MULTIJUGADOR ONLINE</h3>' +
+      '<p>Duelo 1v1, salas de hasta 4 amigos o la Arena de 15 jugadores sin códigos. Mismo mapa y mismas reglas para todos.</p></div>' +
       '<span class="mpx-status ' +
       (online ? 'on' : 'off') +
       '">' +
@@ -1391,8 +1427,10 @@ window.UI = (function () {
     const tabs = document.createElement('div');
     tabs.className = 'mpx-tabs';
     [
-      ['create', '➕ Crear sala'],
-      ['join', '🔑 Unirse'],
+      ['arena', '⚔️ Arena'],
+      ['create', '➕ Crear'],
+      ['join', '🔑 Código'],
+      ['public', '🌐 Salas'],
     ].forEach((t) => {
       const b = document.createElement('button');
       b.type = 'button';
@@ -1408,6 +1446,8 @@ window.UI = (function () {
     body.appendChild(tabs);
 
     if (mpTab === 'join') mpRenderJoin(body);
+    else if (mpTab === 'arena') mpRenderArena(body);
+    else if (mpTab === 'public') mpRenderPublic(body);
     else mpRenderCreate(body);
   }
 
@@ -1483,6 +1523,21 @@ window.UI = (function () {
       ],
       def.winBy || 'survival',
     );
+    const playersSel = mpSelectEl(
+      'mpPlayers',
+      [
+        ['2', '🆚 2 jugadores · duelo'],
+        ['3', '👥 3 jugadores'],
+        ['4', '👥 4 jugadores'],
+      ],
+      '2',
+    );
+    mpField(form, 'Jugadores', playersSel, true);
+    const listedLab = document.createElement('label');
+    listedLab.className = 'mpx-switch';
+    listedLab.innerHTML =
+      '<input type="checkbox" id="mpListed"><span>🌐 Sala pública (aparece en la lista de cualquier dispositivo)</span>';
+    mpField(form, 'Visibilidad', listedLab, true);
     mpField(form, 'Regla de victoria', winSel, true);
     const pipesSel = mpSelectEl('mpPipes', MP.PIPE_GOALS.map((n) => [n, n + ' tubos']), def.pipes);
     const pipesRow = mpField(form, 'Meta de tubos', pipesSel);
@@ -1533,6 +1588,7 @@ window.UI = (function () {
     body.appendChild(rules);
 
     const refresh = () => {
+      listedLab.style.display = playersSel.value === '2' ? 'none' : '';
       pipesRow.style.display = winSel.value === 'goal' ? '' : 'none';
       seedRow.style.display = seedSel.value === 'manual' ? '' : 'none';
       try {
@@ -1576,6 +1632,7 @@ window.UI = (function () {
     btnCreate.className = 'btn btn-play mpx-cta';
     btnCreate.textContent = 'CREAR SALA';
     btnCreate.onclick = () => mpCreate(btnCreate);
+    playersSel.addEventListener('change', refresh);
     body.appendChild(btnCreate);
     const note = document.createElement('p');
     note.className = 'mpx-note center';
@@ -1650,6 +1707,355 @@ window.UI = (function () {
     }
   }
 
+  /* ---------- Salas de 4 y Arena de 15 ---------- */
+  let mpMultiTimer = null;
+  let mpPubStop = null;
+  let mpArenaBusy = false;
+
+  function mpIsMulti(room) {
+    return !!(room && room.players && typeof room.players === 'object' && room.kind);
+  }
+
+  function mpMultiStop() {
+    if (mpMultiTimer) {
+      clearInterval(mpMultiTimer);
+      mpMultiTimer = null;
+    }
+  }
+
+  function mpPubUnwatch() {
+    if (mpPubStop) {
+      try {
+        mpPubStop();
+      } catch (e) {}
+      mpPubStop = null;
+    }
+  }
+
+  // Entrar a la Arena: sala pública con hueco o una nueva, sin escribir códigos.
+  function mpArenaGo(btn) {
+    if (mpArenaBusy) return;
+    mpArenaBusy = true;
+    SND.sfx.click();
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '🔎 BUSCANDO ARENA…';
+    }
+    CLOUD.quickArena()
+      .then((room) => {
+        mpArenaBusy = false;
+        if (!room) throw new Error('No se pudo entrar en la Arena');
+        SND.sfx.level();
+        mpPubUnwatch();
+        mpRoom = room;
+        mpWatch();
+        renderMultiplayer();
+      })
+      .catch((err) => {
+        mpArenaBusy = false;
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '⚔️ ENTRAR A LA ARENA';
+        }
+        toast('⚠️ ' + ((err && err.message) || 'No se pudo entrar en la Arena'), 'warning');
+      });
+  }
+
+  function mpJoinPublic(id, btn) {
+    if (btn && btn.disabled) return;
+    SND.sfx.click();
+    if (btn) btn.disabled = true;
+    CLOUD.joinRoom(id)
+      .then((room) => {
+        SND.sfx.level();
+        mpPubUnwatch();
+        mpRoom = room;
+        mpWatch();
+        renderMultiplayer();
+      })
+      .catch((err) => {
+        if (btn) btn.disabled = false;
+        toast('⚠️ ' + ((err && err.message) || 'No se pudo entrar'), 'warning');
+      });
+  }
+
+  function mpRenderArena(body) {
+    const set = window.CLOUD && CLOUD.arenaSettings ? CLOUD.arenaSettings() : { max: 15, min: 2, lobbySec: 25 };
+    const card = document.createElement('div');
+    card.className = 'mpx-arena';
+    card.innerHTML =
+      '<div class="mpx-arena-ico">⚔️</div><h3>ARENA · ÚLTIMO EN PIE</h3>' +
+      '<p>Hasta <b>' +
+      set.max +
+      ' jugadores</b> en el mismo mapa. Sin códigos: pulsa entrar y te metemos en una arena abierta de cualquier dispositivo. ' +
+      'Cae quien choca; gana el último que sigue volando.</p>' +
+      '<div class="mpx-arena-live" id="mpArenaLive">🔎 Buscando arenas abiertas…</div>';
+    const go = document.createElement('button');
+    go.className = 'btn btn-play mpx-cta';
+    go.textContent = '⚔️ ENTRAR A LA ARENA';
+    go.onclick = () => mpArenaGo(go);
+    card.appendChild(go);
+    body.appendChild(card);
+
+    const how = document.createElement('div');
+    how.className = 'mpx-card';
+    how.innerHTML =
+      '<h4>📋 Cómo funciona</h4><ul class="mpx-how">' +
+      '<li>Con <b>' +
+      set.min +
+      '</b> jugadores empieza la cuenta del lobby (' +
+      set.lobbySec +
+      ' s). Si se llena, sale en 5 s.</li>' +
+      '<li>Todos vuelan con la misma semilla: mismos tubos, mismos enemigos.</li>' +
+      '<li>Quien cae pasa a espectador. Premio mayor cuanto más aguantes y a más rivales superes.</li></ul>';
+    body.appendChild(how);
+
+    mpPubUnwatch();
+    if (window.CLOUD && CLOUD.watchPublicRooms)
+      mpPubStop = CLOUD.watchPublicRooms((list) => {
+        const el = document.getElementById('mpArenaLive');
+        if (!el) return;
+        const arenas = list.filter((r) => r.kind === 'arena');
+        const people = arenas.reduce((n, r) => n + r.count, 0);
+        el.textContent = arenas.length
+          ? '🟢 ' + arenas.length + (arenas.length === 1 ? ' arena abierta' : ' arenas abiertas') + ' · ' + people + ' jugando/esperando'
+          : '🌙 Ahora no hay arenas abiertas: serás el primero y esperamos a los demás.';
+      });
+  }
+
+  function mpRenderPublic(body) {
+    const card = document.createElement('div');
+    card.className = 'mpx-card';
+    card.innerHTML = '<h4>🌐 Salas públicas</h4><p class="mpx-note">Salas abiertas ahora mismo en cualquier dispositivo. Entra a la que quieras.</p>';
+    const box = document.createElement('div');
+    box.className = 'mpx-publist';
+    box.id = 'mpPubList';
+    box.innerHTML = '<div class="mpx-note center">Cargando…</div>';
+    card.appendChild(box);
+    body.appendChild(card);
+    mpPubUnwatch();
+    if (!window.CLOUD || !CLOUD.watchPublicRooms) return;
+    mpPubStop = CLOUD.watchPublicRooms((list) => {
+      const el = document.getElementById('mpPubList');
+      if (!el) return;
+      el.innerHTML = '';
+      if (!list.length) {
+        el.innerHTML = '<div class="mpx-note center">No hay salas públicas abiertas. Crea una (pestaña Crear → Sala pública) o entra a la Arena.</div>';
+        return;
+      }
+      list.forEach((r) => {
+        const row = document.createElement('div');
+        row.className = 'mpx-pubrow';
+        const cfg = r.config || {};
+        const rule = cfg.winBy === 'goal' ? '🏁 Meta ' + (cfg.pipes || '') : cfg.winBy === 'score' ? '🏆 Puntos' : '🛡️ Último en pie';
+        row.innerHTML =
+          '<div class="pub-ico">' +
+          (r.kind === 'arena' ? '⚔️' : '👥') +
+          '</div><div class="pub-txt"><b>' +
+          (r.kind === 'arena' ? 'Arena' : 'Sala de ' + esc(r.hostName || 'Jugador')) +
+          '</b><small>' +
+          rule +
+          ' · ' +
+          esc((window.DAT && DAT.getMap ? DAT.getMap(cfg.map).name : cfg.map) || '') +
+          '</small></div><div class="pub-cnt">' +
+          r.count +
+          '/' +
+          r.max +
+          '</div>';
+        const b = document.createElement('button');
+        b.className = 'btn btn-small btn-play';
+        b.textContent = r.count >= r.max ? 'Llena' : 'Entrar';
+        b.disabled = r.count >= r.max;
+        b.onclick = () => mpJoinPublic(r.id, b);
+        row.appendChild(b);
+        el.appendChild(row);
+      });
+    });
+  }
+
+  function mpMultiPaint(room) {
+    if (!mpRoom || mpRoom.code !== room.code) {
+      mpMultiStop();
+      return;
+    }
+    const r = mpRoom;
+    const players = MP.multiPlayers(r);
+    const n = players.length;
+    const max = r.max || 4;
+    const min = r.min || 2;
+    const left = MP.multiLobbyLeft(r, mpNow());
+    const ringNum = document.getElementById('mpRingNum');
+    const ringLbl = document.getElementById('mpRingLbl');
+    const ring = document.getElementById('mpRing');
+    const count = document.getElementById('mpCount');
+    const me = window.CLOUD && CLOUD.session ? CLOUD.session().uid || '' : '';
+    const isHost = r.host === me;
+    if (r.state === 'playing') {
+      if (ringNum) ringNum.textContent = '¡YA!';
+      if (ringLbl) ringLbl.textContent = 'entrando';
+      if (count) count.textContent = 'Entrando al mapa…';
+      return;
+    }
+    if (left > 0) {
+      const total = (r.lobbyEndsAt && r.lobbyMs ? r.lobbyMs : 25000);
+      if (ringNum) ringNum.textContent = String(Math.max(1, Math.ceil(left / 1000)));
+      if (ringLbl) ringLbl.textContent = 'segundos';
+      if (ring) ring.style.setProperty('--p', String(Math.max(0, Math.min(1, 1 - left / Math.max(5000, total)))));
+      if (count)
+        count.textContent =
+          '🕒 ' + n + '/' + max + ' jugadores · empieza en ' + Math.max(1, Math.ceil(left / 1000)) + ' s' + (n < max ? ' (entran más hasta entonces)' : '');
+    } else {
+      if (ringNum) ringNum.textContent = n + '/' + max;
+      if (ringLbl) ringLbl.textContent = 'jugadores';
+      if (ring) ring.style.setProperty('--p', String(n / max));
+      if (count)
+        count.textContent =
+          n < min
+            ? '⏳ Esperando jugadores… faltan ' + (min - n) + ' para empezar.'
+            : r.kind === 'arena'
+              ? '⏳ Preparando la salida…'
+              : isHost
+                ? 'Ya sois ' + n + '. Empieza cuando quieras o espera a que se llene.'
+                : 'Esperando al anfitrión (empieza solo si se llena).';
+    }
+  }
+
+  function mpMultiRoomView(room) {
+    const body = $('genBody');
+    const me = window.CLOUD && CLOUD.session ? CLOUD.session().uid || '' : '';
+    const isHost = room.host === me;
+    const cfg = MP.normalizeConfig(room.config, mpOpts());
+    const arena = room.kind === 'arena';
+    const max = room.max || 4;
+    const players = MP.multiPlayers(room);
+
+    const top = document.createElement('div');
+    top.className = 'mpx-codecard';
+    top.innerHTML = arena
+      ? '<div class="mpx-codelbl">ARENA PÚBLICA</div><div class="mp-code" id="mpRoomCode" style="font-size:22px;letter-spacing:2px">⚔️ ÚLTIMO EN PIE</div>'
+      : '<div class="mpx-codelbl">CÓDIGO DE LA SALA · ' +
+        max +
+        ' JUGADORES' +
+        (room.listed ? ' · 🌐 PÚBLICA' : '') +
+        '</div><div class="mp-code" id="mpRoomCode">' +
+        esc(room.code) +
+        '</div>';
+    if (!arena) {
+      const acts = document.createElement('div');
+      acts.className = 'mpx-row';
+      const copy = document.createElement('button');
+      copy.className = 'btn btn-small';
+      copy.textContent = '📋 Copiar';
+      copy.onclick = () => {
+        SND.sfx.click();
+        try {
+          navigator.clipboard.writeText(room.code).then(() => toast('Código copiado: ' + room.code, 'good'));
+        } catch (e) {
+          toast('Código de sala: ' + room.code, 'info');
+        }
+      };
+      const share = document.createElement('button');
+      share.className = 'btn btn-small';
+      share.textContent = '📤 Invitar';
+      share.onclick = () => mpSharePrompt(room.code);
+      acts.appendChild(copy);
+      acts.appendChild(share);
+      top.appendChild(acts);
+    }
+    body.appendChild(top);
+
+    const mid = document.createElement('div');
+    mid.className = 'mpx-multi-mid';
+    mid.innerHTML =
+      '<div class="mpx-ring" id="mpRing" style="--p:0"><div class="mpx-ring-in"><b id="mpRingNum">' +
+      players.length +
+      '/' +
+      max +
+      '</b><small id="mpRingLbl">jugadores</small></div></div>';
+    body.appendChild(mid);
+    const status = document.createElement('div');
+    status.className = 'mpx-status-line';
+    status.innerHTML = '<span id="mpCount"></span>';
+    body.appendChild(status);
+
+    const grid = document.createElement('div');
+    grid.className = 'mpx-roster' + (max > 6 ? ' dense' : '');
+    for (let i = 0; i < max; i++) {
+      const p = players[i];
+      const slot = document.createElement('div');
+      slot.className = 'mpx-slot' + (p ? ' here' : ' empty') + (p && p.uid === me ? ' me' : '');
+      if (p) {
+        const initial = esc(String(p.name || '?').trim().charAt(0).toUpperCase() || '?');
+        slot.innerHTML =
+          '<div class="mpx-avatar">' +
+          initial +
+          '</div><div class="mpx-pname">' +
+          esc(p.name || 'Jugador') +
+          (p.uid === me ? ' <em>(tú)</em>' : '') +
+          '</div><div class="mpx-prole">' +
+          (p.uid === room.host && !arena ? '👑 Anfitrión' : '✅ Listo') +
+          '</div>';
+        if (isHost && !arena && p.uid !== me && room.state === 'waiting') {
+          const kick = document.createElement('button');
+          kick.className = 'mpx-kick';
+          kick.type = 'button';
+          kick.title = 'Echar de la sala';
+          kick.textContent = '✖';
+          kick.onclick = () => {
+            SND.sfx.click();
+            CLOUD.kickFromRoom(room.code, p.uid);
+          };
+          slot.appendChild(kick);
+        }
+      } else {
+        slot.innerHTML = '<div class="mpx-avatar">?</div><div class="mpx-pname">Libre</div>';
+      }
+      grid.appendChild(slot);
+    }
+    body.appendChild(grid);
+
+    const rules = document.createElement('div');
+    rules.className = 'mpx-card';
+    rules.innerHTML = '<h4>⚙️ Reglas</h4><div class="mpx-chips">' + mpRuleChips(cfg) + '</div>';
+    body.appendChild(rules);
+
+    if (isHost && !arena && room.state === 'waiting' && players.length >= 2) {
+      const start = document.createElement('button');
+      start.className = 'btn btn-play mpx-cta';
+      start.textContent = '▶ EMPEZAR AHORA (' + players.length + ')';
+      start.onclick = () => {
+        SND.sfx.click();
+        start.disabled = true;
+        CLOUD.startRoom(room.code).then((ok) => {
+          if (!ok) {
+            start.disabled = false;
+            toast('No se pudo empezar la partida', 'warning');
+          }
+        });
+      };
+      body.appendChild(start);
+    }
+    const leave = document.createElement('button');
+    leave.className = 'btn btn-danger';
+    leave.textContent = '✖ Salir de la sala';
+    leave.onclick = () => {
+      SND.sfx.click();
+      mpLeaveRoom();
+      renderMultiplayer();
+    };
+    body.appendChild(leave);
+
+    if (room.state === 'playing') {
+      setTimeout(() => {
+        if (mpRoom && mpRoom.code === room.code) mpLaunch(mpRoom);
+      }, 100);
+      return;
+    }
+    mpMultiStop();
+    mpMultiPaint(room);
+    mpMultiTimer = setInterval(() => mpMultiPaint(room), 250);
+  }
+
   function mpWaitStop() {
     if (mpWaitTimer) {
       clearInterval(mpWaitTimer);
@@ -1705,6 +2111,10 @@ window.UI = (function () {
     body.innerHTML = '';
     if (!room) {
       renderMultiplayer();
+      return;
+    }
+    if (mpIsMulti(room)) {
+      mpMultiRoomView(room);
       return;
     }
     const me = window.CLOUD && CLOUD.session ? CLOUD.session().uid || '' : '';
@@ -2094,6 +2504,7 @@ window.UI = (function () {
 
   /* ---------- Revancha del multijugador ---------- */
   let clearRematch = null; // { code, cfg, rival, rivalUid, incoming }
+  let clearMulti = null; // { kind } tras una sala de 4 / Arena
   let rematchUnsub = null;
   let rematchTimer = null;
   function rematchStop() {
@@ -2109,7 +2520,7 @@ window.UI = (function () {
     }
   }
   function rematchPending() {
-    return !!clearRematch;
+    return !!clearRematch || !!clearMulti;
   }
   function rematchLabel() {
     const next = document.getElementById('btnNextLevel');
@@ -2141,6 +2552,20 @@ window.UI = (function () {
     rematchTimer = setTimeout(rematchStop, 10 * 60 * 1000);
   }
   function rematchGo() {
+    if (clearMulti && !clearRematch) {
+      const kind = clearMulti.kind;
+      clearMulti = null;
+      G.goMenu();
+      setTimeout(() => {
+        mpTab = kind === 'arena' ? 'arena' : 'create';
+        openMultiplayer();
+        if (kind === 'arena') {
+          const go = document.querySelector('.mpx-arena .mpx-cta');
+          mpArenaGo(go);
+        }
+      }, 60);
+      return;
+    }
     const r = clearRematch;
     const btn = document.getElementById('btnNextLevel');
     if (!r || !window.CLOUD || !CLOUD.rematchDuel) return;
@@ -2216,7 +2641,31 @@ window.UI = (function () {
   function buildClear(o) {
     rematchStop();
     clearRematch = o.rematch ? Object.assign({ incoming: false }, o.rematch) : null;
+    clearMulti = o.multi || null;
     if (clearRematch) rematchWatchStart();
+    let boardEl = document.getElementById('clearBoard');
+    if (boardEl) boardEl.remove();
+    if (o.board && o.board.length) {
+      boardEl = document.createElement('div');
+      boardEl.id = 'clearBoard';
+      boardEl.className = 'clear-board';
+      o.board.forEach((r) => {
+        const row = document.createElement('div');
+        row.className = 'cb-row' + (r.me ? ' me' : '') + (r.alive === false ? ' dead' : '');
+        row.innerHTML =
+          '<span class="cb-rank">' +
+          (r.medal || '#' + r.rank) +
+          '</span><span class="cb-name">' +
+          esc(r.name) +
+          (r.me ? ' <em>(tú)</em>' : '') +
+          '</span><span class="cb-det">' +
+          esc(r.detail) +
+          '</span>';
+        boardEl.appendChild(row);
+      });
+      const stars = document.getElementById('clearStars');
+      if (stars && stars.parentNode) stars.parentNode.insertBefore(boardEl, stars.nextSibling);
+    }
     $('clearTitle').textContent = o.title;
     $('clearStars').textContent = o.stars;
     const lvL = document.getElementById('clearLbl');
@@ -5323,6 +5772,15 @@ window.UI = (function () {
      Mezcla tres fuentes: lo que publica el panel (announcements), los eventos
      activos y el aviso global del panel, más las notas de versión locales. */
   const RELEASE_NOTES = [
+    {
+      id: 'rel-3.19.0',
+      type: 'update',
+      icon: '⚔️',
+      title: 'Arena de 15 y salas de 4',
+      body: 'Nuevo en Multijugador: la Arena de hasta 15 jugadores (sin códigos, entra desde cualquier dispositivo y gana el último en pie), salas de 3 o 4 amigos y una lista de salas públicas.',
+      createdAt: Date.UTC(2026, 11, 24, 12),
+      link: 'pvp',
+    },
     {
       id: 'rel-3.18.2',
       type: 'update',

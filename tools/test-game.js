@@ -2817,6 +2817,72 @@ section('32. MULTIJUGADOR: RIVAL EN PANTALLA FLUIDO (v3.17.3)');
   T.pvpGhostReset();
 }
 
+
+/* ---------------- Salas de varios jugadores (4 y Arena de 15) ---------------- */
+section('MULTIJUGADOR: salas de 4 jugadores y Arena de 15');
+{
+  const MP = sandbox.MP;
+  const mk = (uid, o) =>
+    Object.assign({ uid, name: uid, joinedAt: 0, alive: true, finished: false, disconnected: false, pipes: 0, score: 0, dist: 0, deathAt: 0 }, o || {});
+  const room = (players, cfg, extra) => {
+    const obj = {};
+    players.forEach((p) => (obj[p.uid] = p));
+    return Object.assign({ state: 'playing', kind: 'squad', max: 4, min: 2, config: Object.assign({ winBy: 'survival', time: 0 }, cfg || {}), players: obj }, extra || {});
+  };
+  ok(MP.ARENA_MAX === 15 && MP.SQUAD_MAX === 4, 'límites: arena 15, sala privada 4');
+  // orden de entrada → quien manda es el primero
+  const r0 = room([mk('b', { joinedAt: 20 }), mk('a', { joinedAt: 10 }), mk('c', { joinedAt: 10 })]);
+  ok(MP.multiStarter(r0) === 'a', 'manda el que entró primero (desempate por uid)');
+  // supervivencia: sigue en juego mientras haya 2 vivos
+  let r = room([mk('a'), mk('b'), mk('c')]);
+  ok(!MP.multiOver(r).over, 'con 3 vivos la partida sigue');
+  r = room([mk('a', { pipes: 5 }), mk('b', { alive: false, finished: true, deathAt: 9 }), mk('c', { alive: false, finished: true, deathAt: 4 })]);
+  let o = MP.multiOver(r);
+  ok(o.over && o.winner === 'a', 'último vivo gana');
+  ok(o.order.join('') === 'abc', 'orden: vivo, luego quien murió más tarde');
+  r = room([mk('a', { alive: false, finished: true, deathAt: 3 }), mk('b', { alive: false, finished: true, deathAt: 12 })]);
+  o = MP.multiOver(r);
+  ok(o.over && o.winner === 'b', 'si todos caen gana quien aguantó más');
+  r = room([mk('a'), mk('b', { disconnected: true, alive: false, finished: true })]);
+  ok(MP.multiOver(r).over && MP.multiOver(r).winner === 'a', 'un desconectado cuenta como caído');
+  // meta
+  r = room([mk('a', { pipes: 7 }), mk('b', { finishedBy: 'goal', goalAt: 30, finished: true, pipes: 10 }), mk('c', { finishedBy: 'goal', goalAt: 25, finished: true, pipes: 10 })], { winBy: 'goal', pipes: 10 });
+  o = MP.multiOver(r);
+  ok(o.over && o.winner === 'c', 'meta: gana quien la cruzó antes');
+  // puntuación: solo termina cuando todos acabaron
+  r = room([mk('a', { score: 50 }), mk('b', { score: 90, finished: true })], { winBy: 'score', time: 60 });
+  ok(!MP.multiOver(r).over, 'puntuación: espera a que todos terminen');
+  r = room([mk('a', { score: 50, finished: true }), mk('b', { score: 90, finished: true })], { winBy: 'score', time: 60 });
+  o = MP.multiOver(r);
+  ok(o.over && o.winner === 'b', 'puntuación: gana la mejor marca');
+  // Arena de 15 jugadores
+  const crowd = [];
+  for (let i = 0; i < 15; i++) crowd.push(mk('p' + String(i).padStart(2, '0'), { joinedAt: i }));
+  r = room(crowd, {}, { kind: 'arena', max: 15 });
+  ok(MP.multiPlayers(r).length === 15, 'la Arena admite 15 jugadores');
+  crowd.slice(1).forEach((p, i) => Object.assign(p, { alive: false, finished: true, deathAt: i + 1 }));
+  r = room(crowd, {}, { kind: 'arena', max: 15 });
+  o = MP.multiOver(r);
+  ok(o.over && o.winner === 'p00' && o.order[1] === 'p14', 'Arena: gana el último en pie; 2.º quien cayó más tarde');
+  // plan del lobby
+  const now = 1000000;
+  let w = { state: 'waiting', kind: 'arena', max: 15, min: 2, lobbyEndsAt: 0, players: { a: mk('a'), b: mk('b') } };
+  let plan = MP.multiStarterPlan(w, now);
+  ok(plan && plan.patch.lobbyEndsAt === now + 25000, 'Arena: con 2 jugadores arranca la cuenta del lobby (25 s)');
+  w.lobbyEndsAt = now - 1;
+  plan = MP.multiStarterPlan(w, now);
+  ok(plan && plan.start && plan.patch.state === 'playing' && plan.patch.startAt === now + 5000, 'al vencer el lobby empieza la partida con cuenta de 5 s');
+  w.players = { a: mk('a') };
+  w.lobbyEndsAt = now + 9000;
+  plan = MP.multiStarterPlan(w, now);
+  ok(plan && plan.patch.lobbyEndsAt === 0, 'si se va gente bajo el mínimo se cancela la cuenta');
+  const sq = { state: 'waiting', kind: 'squad', max: 4, min: 2, lobbyEndsAt: 0, players: { a: mk('a'), b: mk('b') } };
+  ok(MP.multiStarterPlan(sq, now) === null, 'sala privada: no arranca sola hasta llenarse');
+  sq.players = { a: mk('a'), b: mk('b'), c: mk('c'), d: mk('d') };
+  plan = MP.multiStarterPlan(sq, now);
+  ok(plan && plan.patch.lobbyEndsAt === now + 5000, 'sala privada llena: salida en 5 s');
+}
+
 /* ---------------- Resumen ---------------- */
 console.log('\n────────────────────────────────────────');
 console.log('Pruebas superadas: ' + pass + ' · fallidas: ' + fail);

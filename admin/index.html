@@ -72,6 +72,9 @@
           placeholder="🔎 Buscar herramienta…"
         />
         <nav>
+          <button class="nav-btn" data-section="control">
+            <span>🧭</span> Centro de control
+          </button>
           <button class="nav-btn" data-section="guide">
             <span>📖</span> Guía: qué puedo editar
           </button>
@@ -85,6 +88,13 @@
           <button class="nav-btn" data-section="rankings">
             <span>🏆</span> Rankings
           </button>
+          <div class="nav-group-label">Multijugador</div>
+          <button class="nav-btn" data-section="mproom">
+            <span>🎮</span> Salas en vivo
+          </button>
+          <button class="nav-btn" data-section="mpcfg">
+            <span>⚔️</span> Arena y modos online
+          </button>
           <div class="nav-group-label">Mantenimiento</div>
           <button class="nav-btn" data-section="maint">
             <span>🛠️</span> Mantenimiento y control total
@@ -96,6 +106,9 @@
           <div class="nav-group-label">Contenido</div>
           <button class="nav-btn" data-section="news">
             <span>📣</span> Novedades
+          </button>
+          <button class="nav-btn" data-section="bcast">
+            <span>✉️</span> Mensajes masivos
           </button>
           <button class="nav-btn" data-section="events">
             <span>🎪</span> Eventos
@@ -2259,6 +2272,197 @@
         </section>
 
         <!-- ==================== HERRAMIENTAS ==================== -->
+
+        <section class="view hidden" id="view-control">
+          <div class="card">
+            <div class="card-head">
+              <h3>🧭 Estado del juego en vivo</h3>
+              <span class="muted" id="ccStamp">—</span>
+            </div>
+            <div class="cards" id="ccKpis">
+              <div class="stat"><span>En línea ahora</span><b id="ccOnline">—</b></div>
+              <div class="stat"><span>Salas activas</span><b id="ccRooms">—</b></div>
+              <div class="stat"><span>Arenas abiertas</span><b id="ccArenas">—</b></div>
+              <div class="stat"><span>Jugadores en salas</span><b id="ccInRooms">—</b></div>
+              <div class="stat"><span>Partidas en curso</span><b id="ccPlaying">—</b></div>
+              <div class="stat"><span>Duelos 1v1</span><b id="ccDuels">—</b></div>
+              <div class="stat"><span>Novedades publicadas</span><b id="ccNews">—</b></div>
+              <div class="stat"><span>Eventos activos</span><b id="ccEvents">—</b></div>
+            </div>
+            <div class="row wrap" style="margin-top: 10px">
+              <button class="btn" id="ccRefresh">↻ Actualizar</button>
+              <label class="check"><input id="ccAuto" type="checkbox" /> Actualizar cada 10 s</label>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h3>⚡ Interruptores rápidos</h3>
+              <span class="muted">config/app · el juego los aplica al instante</span>
+            </div>
+            <div class="row wrap" id="ccSwitches">
+              <label class="check"><input type="checkbox" data-cc="maintenance" /> 🔴 Mantenimiento global</label>
+              <label class="check"><input type="checkbox" data-cc="events" /> 🎪 Eventos activos</label>
+              <label class="check"><input type="checkbox" data-cc="f.duels" /> 🆚 Duelos 1v1</label>
+              <label class="check"><input type="checkbox" data-cc="f.squad" /> 👥 Salas de 3-4</label>
+              <label class="check"><input type="checkbox" data-cc="f.arena" /> ⚔️ Arena de 15</label>
+              <label class="check"><input type="checkbox" data-cc="f.leaderboard" /> 🏆 Ranking online</label>
+              <label class="check"><input type="checkbox" data-cc="f.presence" /> 🟢 Presencia</label>
+              <label class="check"><input type="checkbox" data-cc="f.cloudSave" /> ☁️ Guardado en la nube</label>
+            </div>
+            <p class="hint">Cada cambio se guarda en el momento y queda en la auditoría.</p>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>🚀 Accesos rápidos</h3></div>
+            <div class="row wrap" id="ccShortcuts">
+              <button class="btn" data-go="mproom">🎮 Salas en vivo</button>
+              <button class="btn" data-go="mpcfg">⚔️ Arena</button>
+              <button class="btn" data-go="news">📣 Publicar novedad</button>
+              <button class="btn" data-go="bcast">✉️ Mensaje masivo</button>
+              <button class="btn" data-go="seasons">🎫 Pases</button>
+              <button class="btn" data-go="events">🎪 Eventos</button>
+              <button class="btn" data-go="players">👥 Jugadores</button>
+              <button class="btn" data-go="audit">🛡️ Auditoría</button>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h3>🕘 Últimas acciones del equipo</h3>
+            </div>
+            <div class="table-wrap">
+              <table id="ccAudit">
+                <thead><tr><th>Cuándo</th><th>Quién</th><th>Acción</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section class="view hidden" id="view-mproom">
+          <div class="card">
+            <div class="card-head">
+              <h3>🎮 Salas multijugador en vivo</h3>
+              <span class="muted">RTDB rooms/ y duels/ · vista en tiempo casi real</span>
+            </div>
+            <div class="cards">
+              <div class="stat"><span>Salas</span><b id="mrTotal">—</b></div>
+              <div class="stat"><span>Arenas abiertas</span><b id="mrArenas">—</b></div>
+              <div class="stat"><span>Jugadores</span><b id="mrPlayers">—</b></div>
+              <div class="stat"><span>En partida</span><b id="mrPlaying">—</b></div>
+              <div class="stat"><span>Duelos activos</span><b id="mrDuels">—</b></div>
+            </div>
+            <div class="row wrap" style="margin-top: 10px">
+              <button class="btn" id="mrRefresh">↻ Actualizar</button>
+              <label class="check"><input id="mrAuto" type="checkbox" checked /> Auto-actualizar (5 s)</label>
+              <button class="btn" id="mrSweep">🧹 Limpiar vacías y antiguas</button>
+              <button class="btn danger" id="mrCloseAll">🛑 Cerrar todas las salas</button>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>Salas de 3-4 y Arena</h3><span class="muted" id="mrCount"></span></div>
+            <div class="table-wrap">
+              <table id="mrTable">
+                <thead>
+                  <tr><th>Código</th><th>Tipo</th><th>Anfitrión</th><th>Jugadores</th><th>Estado</th><th>Edad</th><th></th></tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>Duelos 1v1</h3><span class="muted" id="mrDuelCount"></span></div>
+            <div class="table-wrap">
+              <table id="mrDuelTable">
+                <thead>
+                  <tr><th>Código</th><th>Anfitrión</th><th>Invitado</th><th>Estado</th><th>Edad</th><th></th></tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section class="view hidden" id="view-mpcfg">
+          <div class="card">
+            <div class="card-head">
+              <h3>🎚️ Modos online</h3>
+              <span class="muted">config/app · se aplica al instante en el juego</span>
+            </div>
+            <div class="row wrap">
+              <label class="check"><input id="mpFtDuels" type="checkbox" /> 🆚 Duelos 1v1</label>
+              <label class="check"><input id="mpFtSquad" type="checkbox" /> 👥 Salas de 3-4 jugadores</label>
+              <label class="check"><input id="mpFtArena" type="checkbox" /> ⚔️ Arena de 15 (último en pie)</label>
+            </div>
+            <label>Multiplicador de premios online (0.1 – 5)
+              <input id="mpRewardMul" type="number" min="0.1" max="5" step="0.1" value="1" />
+            </label>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h3>⚔️ Arena · último en pie</h3>
+              <span class="muted">Cada jugador entra sin código desde cualquier dispositivo</span>
+            </div>
+            <div class="form-grid">
+              <label>Jugadores máximos (4 – 15)<input id="mpArMax" type="number" min="4" max="15" value="15" /></label>
+              <label>Mínimo para empezar (2 – 8)<input id="mpArMin" type="number" min="2" max="8" value="2" /></label>
+              <label>Cuenta del lobby (8 – 120 s)<input id="mpArLobby" type="number" min="8" max="120" value="25" /></label>
+              <label>Mapa<select id="mpArMap"></select></label>
+              <label>Dificultad
+                <select id="mpArDiff">
+                  <option value="easy">Fácil</option>
+                  <option value="normal">Normal</option>
+                  <option value="hard">Difícil</option>
+                  <option value="insane">Locura</option>
+                </select>
+              </label>
+              <label class="check"><input id="mpArEnemies" type="checkbox" checked /> 👾 Enemigos</label>
+              <label class="check"><input id="mpArTools" type="checkbox" checked /> 🛠 Herramientas</label>
+              <label class="check"><input id="mpArPowers" type="checkbox" checked /> ⚡ Power-ups</label>
+            </div>
+            <div class="row wrap">
+              <button class="btn primary" id="mpSave">💾 Guardar configuración</button>
+              <button class="btn" id="mpAnnounce">📣 Anunciar la Arena a todos</button>
+              <button class="btn" id="mpReset">↺ Valores por defecto</button>
+            </div>
+            <p class="hint" id="mpStatus">—</p>
+          </div>
+        </section>
+
+        <section class="view hidden" id="view-bcast">
+          <div class="card">
+            <div class="card-head">
+              <h3>✉️ Mensajes masivos</h3>
+              <span class="muted">Llegan a la campana 🔔 del jugador</span>
+            </div>
+            <div class="form-grid">
+              <label>Audiencia
+                <select id="bcAud">
+                  <option value="all">Todos los jugadores</option>
+                  <option value="recent">Activos en los últimos 7 días</option>
+                  <option value="lvl10">Nivel 10 o más</option>
+                  <option value="lvl25">Nivel 25 o más</option>
+                  <option value="new">Nuevos (nivel menor de 5)</option>
+                </select>
+              </label>
+              <label>Tipo
+                <select id="bcType">
+                  <option value="info">ℹ️ Información</option>
+                  <option value="event">🎪 Evento</option>
+                  <option value="admin">🛡️ Aviso del equipo</option>
+                </select>
+              </label>
+              <label>Máximo de destinatarios (1 – 2000)<input id="bcMax" type="number" min="1" max="2000" value="500" /></label>
+            </div>
+            <label>Título<input id="bcTitle" maxlength="64" placeholder="¡Nueva Arena de 15 jugadores!" /></label>
+            <label>Mensaje<textarea id="bcBody" maxlength="160" rows="3" placeholder="Entra en Multijugador → Arena y compite sin códigos."></textarea></label>
+            <div class="row wrap">
+              <button class="btn" id="bcCount">👥 Calcular destinatarios</button>
+              <button class="btn primary" id="bcSend">📨 Enviar</button>
+            </div>
+            <progress id="bcProg" value="0" max="1" class="hidden" style="width: 100%"></progress>
+            <p class="hint" id="bcStatus">Elige audiencia y pulsa «Calcular destinatarios» antes de enviar.</p>
+          </div>
+        </section>
+
         <section class="view hidden" id="view-tools">
           <div class="card">
             <div class="card-head">
@@ -2286,6 +2490,15 @@
               </button>
               <button class="btn" id="toolsCleanDuels">
                 Limpiar duelos antiguos
+              </button>
+              <button class="btn" id="toolsCleanRooms">
+                Limpiar salas de 3-4 y Arena
+              </button>
+              <button class="btn" id="toolsExportAudit">
+                Exportar auditoría (CSV)
+              </button>
+              <button class="btn" id="toolsExportNews">
+                Exportar novedades (JSON)
               </button>
               <button class="btn danger" id="toolsPurgeBans">
                 Quitar baneos inactivos

@@ -2217,6 +2217,536 @@ window.CLOUD = (function () {
     }
   }
 
+
+  /* ------------------------------------------------------------------ */
+  /* Salas de varios jugadores: sala de 4 y Arena de 15 (último en pie)  */
+  /* ------------------------------------------------------------------ */
+  // RTDB rooms/{CODE}: players/{uid} con el mismo "lado" que un duelo, más
+  // joinedAt. Cada jugador escribe SOLO su lado; el que entró primero (y sigue
+  // conectado) hace de "motor": abre/cierra el lobby y da por terminada la sala.
+
+  let roomUnsub = null;
+  let roomTimer = null;
+  let roomDisc = null;
+  let roomDiscKey = '';
+  let roomLast = null;
+  let roomBusy = false;
+
+  function roomRefOf(id) {
+    return M.rtdbMod.ref(rtdb, 'rooms/' + id);
+  }
+
+  function arenaSettings() {
+    const a = (appConfigCache && appConfigCache.arena) || {};
+    return {
+      max: clampInt(a.max || 15, 4, 15),
+      min: clampInt(a.min || 2, 2, 8),
+      lobbySec: clampInt(a.lobbySec || 25, 8, 120),
+      map: String(a.map || 'day').slice(0, 32),
+      diff: String(a.diff || 'normal').slice(0, 16),
+      enemies: a.enemies !== false,
+      tools: a.tools !== false,
+      powers: a.powers !== false,
+    };
+  }
+
+  function squadAllowed(max) {
+    const f = featureEnabled;
+    return max > 4 ? f('arena') : f('squad');
+  }
+
+  function roomSide(uid, name, now) {
+    const side = duelSide(uid, name);
+    side.joinedAt = now;
+    return side;
+  }
+
+  function roomList(snapVal) {
+    const out = [];
+    const now = serverNow();
+    Object.keys(snapVal || {}).forEach(function (id) {
+      const r = snapVal[id];
+      if (!r || typeof r !== 'object') return;
+      const players = r.players && typeof r.players === 'object' ? r.players : {};
+      const count = Object.keys(players).length;
+      out.push({
+        id: id,
+        code: String(r.code || id),
+        kind: r.kind === 'arena' ? 'arena' : 'squad',
+        hostName: String(r.hostName || ''),
+        state: String(r.state || 'waiting'),
+        count: count,
+        max: clampInt(r.max || 4, 2, 15),
+        min: clampInt(r.min || 2, 2, 15),
+        closed: r.closed === true,
+        listed: r.listed === true,
+        createdAt: Number(r.createdAt) || 0,
+        lobbyEndsAt: Number(r.lobbyEndsAt) || 0,
+        startAt: Number(r.startAt) || 0,
+        config: r.config || {},
+        ageMs: Math.max(0, now - (Number(r.createdAt) || now)),
+      });
+    });
+    return out;
+  }
+
+  function roomJoinable(r) {
+    return (
+      r &&
+      r.state === 'waiting' &&
+      !r.closed &&
+      r.count > 0 &&
+      r.count < r.max &&
+      r.ageMs < 30 * 60000 &&
+      !(r.lobbyEndsAt && r.lobbyEndsAt - serverNow() < 1500)
+    );
+  }
+
+  async function sweepStaleRooms(list) {
+    // Salas vacías o abandonadas: se borran (las reglas lo permiten a cualquiera).
+    let n = 0;
+    for (let i = 0; i < list.length && n < 3; i++) {
+      const r = list[i];
+      if (r.count === 0 || r.ageMs > 3600000) {
+        n++;
+        try {
+          await M.rtdbMod.remove(roomRefOf(r.id));
+        } catch (e) {}
+      }
+    }
+  }
+
+  async function createRoom(opts) {
+    await init();
+    if (!state.ready || !rtdb) throw new Error('Firebase no está conectado');
+    const o = opts || {};
+    const kind = o.kind === 'arena' ? 'arena' : 'squad';
+    const as = arenaSettings();
+    const max = kind === 'arena' ? as.max : clampInt(o.max || 4, 3, 4);
+    if (!squadAllowed(max)) throw new Error('Este modo está desactivado temporalmente');
+    const base =
+      kind === 'arena'
+        ? {
+            mode: 'free',
+            winBy: 'survival',
+            pipes: 0,
+            time: 0,
+            map: as.map,
+            diff: as.diff,
+            enemies: as.enemies,
+            tools: as.tools,
+            powers: as.powers,
+            seedMode: 'manual',
+            seed: 1 + Math.floor(Math.random() * 2147483000),
+          }
+        : o.config || {};
+    if (kind === 'arena' && !ownsLocalMap(base.map)) base.map = 'day';
+    const cfg = duelConfig(base);
+    if (!ownsLocalMap(cfg.map)) throw new Error('Ese mapa no está desbloqueado en tu cuenta');
+    await syncEntitlements();
+    const name = localProfile().name || 'Jugador';
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const code = window.MP && MP.randomCode ? MP.randomCode() : 'ABC234';
+      const now = serverNow();
+      const players = {};
+      players[state.uid] = roomSide(state.uid, name, now);
+      const room = {
+        code: code,
+        kind: kind,
+        host: state.uid,
+        hostName: String(name).slice(0, 16),
+        state: 'waiting',
+        max: max,
+        min: kind === 'arena' ? as.min : 2,
+        listed: kind === 'arena' || o.listed === true,
+        createdAt: now,
+        updatedAt: now,
+        startAt: 0,
+        lobbyEndsAt: 0,
+        lobbyMs: (kind === 'arena' ? as.lobbySec : 12) * 1000,
+        winner: '',
+        seed: cfg.seed,
+        config: cfg,
+        players: players,
+      };
+      const result = await M.rtdbMod.runTransaction(roomRefOf(code), function (cur) {
+        if (cur) return;
+        return room;
+      });
+      if (result && result.committed && result.snapshot && result.snapshot.exists()) {
+        return result.snapshot.val();
+      }
+    }
+    throw new Error('No se pudo crear la sala; inténtalo otra vez');
+  }
+
+  async function getRoom(code) {
+    await init();
+    if (!state.ready || !rtdb) return null;
+    const key = cleanDuelCode(code);
+    if (key.length !== 6) return null;
+    const snap = await M.rtdbMod.get(roomRefOf(key));
+    return snap.exists() ? snap.val() : null;
+  }
+
+  async function joinRoom(code) {
+    await init();
+    if (!state.ready || !rtdb) throw new Error('Firebase no está conectado');
+    const key = cleanDuelCode(code);
+    const cur = await getRoom(key);
+    if (!cur) throw new Error('No existe esa sala');
+    if (!squadAllowed(Number(cur.max) || 4)) throw new Error('Este modo está desactivado temporalmente');
+    if (cur.players && cur.players[state.uid]) return cur; // ya estabas dentro
+    if (cur.closed) throw new Error('La sala fue cerrada');
+    if (cur.state !== 'waiting') throw new Error('La partida ya empezó');
+    const count = Object.keys(cur.players || {}).length;
+    if (count >= (Number(cur.max) || 4)) throw new Error('La sala está llena');
+    await syncEntitlements();
+    const name = localProfile().name || 'Jugador';
+    try {
+      await M.rtdbMod.set(
+        M.rtdbMod.ref(rtdb, 'rooms/' + key + '/players/' + state.uid),
+        roomSide(state.uid, name, serverNow()),
+      );
+    } catch (err) {
+      const again = await getRoom(key);
+      if (again && again.players && again.players[state.uid]) return again;
+      if (!again) throw new Error('No existe esa sala');
+      if (again.state !== 'waiting') throw new Error('La partida ya empezó');
+      throw new Error('La sala está llena');
+    }
+    return await getRoom(key);
+  }
+
+  // Arena: entra en una sala pública con hueco o crea una nueva. Sin código.
+  async function quickArena() {
+    await init();
+    if (!state.ready || !rtdb) throw new Error('Firebase no está conectado');
+    if (!featureEnabled('arena')) throw new Error('La Arena está desactivada temporalmente');
+    for (let round = 0; round < 2; round++) {
+      let list = [];
+      try {
+        const snap = await M.rtdbMod.get(
+          M.rtdbMod.query(
+            M.rtdbMod.ref(rtdb, 'rooms'),
+            M.rtdbMod.orderByChild('listed'),
+            M.rtdbMod.equalTo(true),
+            M.rtdbMod.limitToLast(60),
+          ),
+        );
+        list = roomList(snap.exists() ? snap.val() : {});
+      } catch (err) {
+        warn('quickArena list:', err);
+      }
+      sweepStaleRooms(list);
+      const open = list
+        .filter(function (r) {
+          return r.kind === 'arena' && roomJoinable(r);
+        })
+        .sort(function (a, b) {
+          return b.count - a.count || a.createdAt - b.createdAt;
+        });
+      for (let i = 0; i < open.length; i++) {
+        try {
+          return await joinRoom(open[i].id);
+        } catch (e) {
+          /* llena o empezada: se prueba la siguiente */
+        }
+      }
+      if (round === 0) await new Promise((res) => setTimeout(res, 150 + Math.random() * 600));
+    }
+    return await createRoom({ kind: 'arena' });
+  }
+
+  function watchPublicRooms(cb) {
+    if (typeof cb !== 'function') return function () {};
+    let unsub = null;
+    let stopped = false;
+    init().then(function () {
+      if (stopped) return;
+      if (!state.ready || !rtdb) {
+        cb([]);
+        return;
+      }
+      unsub = M.rtdbMod.onValue(
+        M.rtdbMod.query(
+          M.rtdbMod.ref(rtdb, 'rooms'),
+          M.rtdbMod.orderByChild('listed'),
+          M.rtdbMod.equalTo(true),
+          M.rtdbMod.limitToLast(60),
+        ),
+        function (snap) {
+          const all = roomList(snap.exists() ? snap.val() : {});
+          sweepStaleRooms(all);
+          cb(
+            all
+              .filter(function (r) {
+                return r.state === 'waiting' && !r.closed && r.count > 0 && r.ageMs < 30 * 60000;
+              })
+              .sort(function (a, b) {
+                return b.count - a.count;
+              }),
+          );
+        },
+        function (err) {
+          warn('watchPublicRooms:', err);
+          cb([]);
+        },
+      );
+    });
+    return function () {
+      stopped = true;
+      if (unsub) {
+        try {
+          unsub();
+        } catch (e) {}
+        unsub = null;
+      }
+    };
+  }
+
+  function stopWatchRoom() {
+    if (roomUnsub) {
+      try {
+        roomUnsub();
+      } catch (e) {}
+      roomUnsub = null;
+    }
+    if (roomTimer) {
+      clearInterval(roomTimer);
+      roomTimer = null;
+    }
+    roomLast = null;
+  }
+
+  async function disarmRoomDisconnect() {
+    if (roomDisc) {
+      try {
+        await roomDisc.cancel();
+      } catch (e) {}
+      roomDisc = null;
+      roomDiscKey = '';
+    }
+  }
+
+  async function armRoomDisconnect(id, phase) {
+    if (!state.ready || !rtdb || !id) return false;
+    const k = id + ':' + phase;
+    if (roomDisc && roomDiscKey === k) return true;
+    try {
+      await disarmRoomDisconnect();
+      const ref = M.rtdbMod.ref(rtdb, 'rooms/' + id + '/players/' + state.uid);
+      const od = M.rtdbMod.onDisconnect(ref);
+      if (phase === 'waiting') await od.remove();
+      else if (phase === 'playing')
+        await od.update({
+          disconnected: true,
+          alive: false,
+          finished: true,
+          deathCause: 'desconexión',
+          finishedBy: 'disconnect',
+        });
+      else return false;
+      roomDisc = od;
+      roomDiscKey = k;
+      return true;
+    } catch (err) {
+      warn('armRoomDisconnect:', err);
+      return false;
+    }
+  }
+
+  // Motor de la sala: solo lo ejecuta el jugador "al mando". Cada escritura es
+  // idempotente, así que si dos clientes coinciden durante un cambio de mando
+  // el resultado es el mismo.
+  async function driveRoom(id, room) {
+    if (roomBusy || !room || !window.MP) return;
+    if (room.closed) return;
+    if (!room.players || !room.players[state.uid]) return;
+    const now = serverNow();
+    try {
+      if (room.state === 'waiting') {
+        if (MP.multiStarter(room) !== state.uid) return;
+        const plan = MP.multiStarterPlan(room, now);
+        if (!plan) return;
+        roomBusy = true;
+        const patch = Object.assign({ updatedAt: now }, plan.patch);
+        if (plan.start) patch.listed = false;
+        await M.rtdbMod.update(roomRefOf(id), patch);
+      } else if (room.state === 'playing') {
+        const startAt = Number(room.startAt) || 0;
+        if (startAt && now < startAt) return;
+        const over = MP.multiOver(room);
+        // Seguridad: una partida que dura más de 25 min se da por terminada.
+        const stale = startAt && now - startAt > 25 * 60000;
+        if (!over.over && !stale) return;
+        if (MP.multiStarter(room) !== state.uid && !stale) {
+          // Si el que manda tarda más de 4 s en cerrar, cualquiera puede.
+          if (!over.over || now - (Number(room.updatedAt) || 0) < 4000) return;
+        }
+        roomBusy = true;
+        const order = (over.order || []).join(',').slice(0, 690);
+        await M.rtdbMod.update(roomRefOf(id), {
+          state: 'finished',
+          winner: String(over.winner || (over.order || [])[0] || '').slice(0, 40),
+          order: order,
+          finishedAt: now,
+          updatedAt: now,
+        });
+      }
+    } catch (err) {
+      warn('driveRoom:', err);
+    } finally {
+      roomBusy = false;
+    }
+  }
+
+  function watchRoom(id, cb) {
+    if (typeof cb !== 'function') return function () {};
+    const key = String(id || '')
+      .toUpperCase()
+      .slice(0, 12);
+    init().then(function () {
+      if (!state.ready || !rtdb) {
+        cb(null);
+        return;
+      }
+      stopWatchRoom();
+      roomUnsub = M.rtdbMod.onValue(
+        roomRefOf(key),
+        function (snap) {
+          const room = snap.exists() ? snap.val() : null;
+          roomLast = room;
+          if (room && room.players && room.players[state.uid]) {
+            if (room.state === 'waiting') armRoomDisconnect(key, 'waiting');
+            else if (room.state === 'playing') armRoomDisconnect(key, 'playing');
+            else disarmRoomDisconnect();
+          }
+          cb(room);
+          driveRoom(key, room);
+        },
+        function (err) {
+          warn('watchRoom:', err);
+          cb(null);
+        },
+      );
+      // Latido: el lobby y el fin de partida avanzan aunque nadie escriba.
+      roomTimer = setInterval(function () {
+        if (roomLast) driveRoom(key, roomLast);
+      }, 1000);
+    });
+    return stopWatchRoom;
+  }
+
+  async function updateRoomProgress(id, progress) {
+    if (!state.ready || !rtdb || !id) return false;
+    const room = roomLast;
+    const prev = room && room.players && room.players[state.uid] ? room.players[state.uid] : null;
+    if (!prev) return false;
+    const p = window.MP && MP.sanitizeProgress ? MP.sanitizeProgress(progress) : progress;
+    if (prev.finished && !p.finished) return false;
+    const merged = mergeDuelSide(prev, p);
+    const patch = {};
+    [
+      'score',
+      'pipes',
+      'kills',
+      'dist',
+      'alt',
+      'time',
+      'alive',
+      'finished',
+      'disconnected',
+      'deathAt',
+      'deathCause',
+      'goalAt',
+      'finishedBy',
+    ].forEach(function (k) {
+      if (merged[k] !== undefined && merged[k] !== prev[k]) patch[k] = merged[k];
+    });
+    if (!Object.keys(patch).length) return true;
+    try {
+      await M.rtdbMod.update(M.rtdbMod.ref(rtdb, 'rooms/' + id + '/players/' + state.uid), patch);
+      return true;
+    } catch (err) {
+      warn('updateRoomProgress:', err);
+      return false;
+    }
+  }
+
+  async function leaveRoom(id) {
+    if (!state.ready || !rtdb || !id) return false;
+    const key = String(id).toUpperCase().slice(0, 12);
+    try {
+      const snap = await M.rtdbMod.get(roomRefOf(key));
+      await disarmRoomDisconnect();
+      stopWatchRoom();
+      if (!snap.exists()) return true;
+      const cur = snap.val();
+      if (!cur.players || !cur.players[state.uid]) return false;
+      const meRef = M.rtdbMod.ref(rtdb, 'rooms/' + key + '/players/' + state.uid);
+      if (cur.state === 'waiting') {
+        await M.rtdbMod.remove(meRef);
+        if (Object.keys(cur.players).length <= 1) {
+          try {
+            await M.rtdbMod.remove(roomRefOf(key));
+          } catch (e) {}
+        }
+      } else if (cur.state === 'playing') {
+        const me = cur.players[state.uid];
+        if (me.alive !== false || !me.finished) {
+          await M.rtdbMod.update(meRef, {
+            alive: false,
+            finished: true,
+            disconnected: true,
+            deathCause: 'desconexión',
+            finishedBy: 'disconnect',
+            deathAt: Math.max(Number(me.time) || 0, Number(me.deathAt) || 0),
+          });
+        }
+      }
+      return true;
+    } catch (err) {
+      warn('leaveRoom:', err);
+      return false;
+    }
+  }
+
+  // El anfitrión de una sala de 4 la arranca cuando quiere (mínimo 2 dentro).
+  async function startRoom(id) {
+    if (!state.ready || !rtdb || !id) return false;
+    try {
+      const cur = await getRoom(id);
+      if (!cur || cur.state !== 'waiting' || cur.closed) return false;
+      if (!cur.players || !cur.players[state.uid]) return false;
+      if (Object.keys(cur.players).length < 2) return false;
+      const now = serverNow();
+      await M.rtdbMod.update(roomRefOf(String(id).toUpperCase()), {
+        state: 'playing',
+        startAt: now + 5000,
+        lobbyEndsAt: 0,
+        listed: false,
+        updatedAt: now,
+      });
+      return true;
+    } catch (err) {
+      warn('startRoom:', err);
+      return false;
+    }
+  }
+
+  // Quien creó la sala puede echar a un jugador mientras está en espera.
+  async function kickFromRoom(id, uid) {
+    if (!state.ready || !rtdb || !id || !uid) return false;
+    try {
+      await M.rtdbMod.remove(M.rtdbMod.ref(rtdb, 'rooms/' + id + '/players/' + uid));
+      return true;
+    } catch (err) {
+      warn('kickFromRoom:', err);
+      return false;
+    }
+  }
+
   // Si el dispositivo pierde la conexión a mitad de carrera, RTDB marca la
   // caída para que el rival no se quede esperando y no se pueda "escapar" ganando.
   async function armDuelDisconnect(code) {
@@ -2468,6 +2998,7 @@ window.CLOUD = (function () {
       xpMul: Math.max(0.1, Math.min(10, Number(c.xpMul) || 1)),
       rewardMul: Math.max(0.1, Math.min(10, Number(c.rewardMul) || 1)),
       shopBase: Math.max(1, Math.min(100000, Number(c.shopBase) || 100)),
+      mpRewardMul: Math.max(0.1, Math.min(5, Number(c.mpRewardMul) || 1)),
       // Probabilidad (en %) de que la Caja Sorpresa dé una variante dorada
       // en vez de un objeto normal; por defecto el 5% histórico del juego.
       // Number.isFinite evita que un 0 válido (desactivar lo dorado del
@@ -2493,7 +3024,22 @@ window.CLOUD = (function () {
         cloudSave: f.cloudSave !== false,
         catalog: f.catalog !== false,
         duels: f.duels !== false,
+        squad: f.squad !== false,
+        arena: f.arena !== false,
       },
+      arena: (function (a) {
+        a = a && typeof a === 'object' ? a : {};
+        return {
+          max: Math.max(4, Math.min(15, Math.floor(Number(a.max)) || 15)),
+          min: Math.max(2, Math.min(8, Math.floor(Number(a.min)) || 2)),
+          lobbySec: Math.max(8, Math.min(120, Math.floor(Number(a.lobbySec)) || 25)),
+          map: String(a.map || 'day').slice(0, 32),
+          diff: String(a.diff || 'normal').slice(0, 16),
+          enemies: a.enemies !== false,
+          tools: a.tools !== false,
+          powers: a.powers !== false,
+        };
+      })(c.arena),
       updatedAt: Math.max(0, Number(c.updatedAt) || 0),
     };
   }
@@ -3696,6 +4242,18 @@ window.CLOUD = (function () {
     stopWatchDuel: stopWatchDuel,
     serverNow: serverNow,
     leaveDuel: leaveDuel,
+    createRoom: createRoom,
+    getRoom: getRoom,
+    joinRoom: joinRoom,
+    quickArena: quickArena,
+    watchRoom: watchRoom,
+    stopWatchRoom: stopWatchRoom,
+    watchPublicRooms: watchPublicRooms,
+    updateRoomProgress: updateRoomProgress,
+    leaveRoom: leaveRoom,
+    kickFromRoom: kickFromRoom,
+    startRoom: startRoom,
+    arenaSettings: arenaSettings,
     armDuelDisconnect: armDuelDisconnect,
     disarmDuelDisconnect: disarmDuelDisconnect,
     submitKillRecord: submitKillRecord,

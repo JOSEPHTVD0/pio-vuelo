@@ -436,6 +436,125 @@ window.MP = (function () {
     return isReady(room) ? 'ready' : 'waiting';
   }
 
+
+  /* ---------- Salas de varios jugadores (3-4 en sala privada, 15 en la Arena) ----------
+   * Modelo: rooms/{code}.players = { uid: lado }, cada lado con los mismos campos
+   * que emptySide() más joinedAt. Todo lo de aquí es puro (sin red ni DOM). */
+  const SQUAD_MAX = 4;
+  const ARENA_MAX = 15;
+
+  function multiPlayers(room) {
+    const o = room && room.players && typeof room.players === 'object' ? room.players : {};
+    return Object.keys(o)
+      .map(function (k) {
+        const p = o[k] && typeof o[k] === 'object' ? o[k] : null;
+        return p ? Object.assign({}, p, { uid: String(p.uid || k) }) : null;
+      })
+      .filter(Boolean)
+      .sort(function (a, b) {
+        return num(a.joinedAt, 0) - num(b.joinedAt, 0) || (a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0);
+      });
+  }
+
+  // Quien "manda" en la sala (arranque, latido, fin): el que entró primero y sigue dentro.
+  function multiStarter(room) {
+    const list = multiPlayers(room);
+    if (!list.length) return '';
+    // Pasa el mando al siguiente si el primero ya se desconectó.
+    for (let i = 0; i < list.length; i++) if (!list[i].disconnected) return list[i].uid;
+    return list[0].uid;
+  }
+
+  function multiAlive(p) {
+    return p.alive !== false && !p.disconnected && !p.finished;
+  }
+  function multiEnded(p) {
+    return p.alive === false || p.disconnected === true || p.finished === true;
+  }
+
+  // Ordena de mejor a peor según la regla de victoria de la sala.
+  function multiRank(players, cfg) {
+    const winBy = (cfg && cfg.winBy) || 'survival';
+    const list = (players || []).slice();
+    const byUid = function (a, b) {
+      return a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0;
+    };
+    list.sort(function (a, b) {
+      if (winBy === 'goal') {
+        const ag = a.finishedBy === 'goal';
+        const bg = b.finishedBy === 'goal';
+        if (ag !== bg) return ag ? -1 : 1;
+        if (ag && bg && num(a.goalAt, 0) !== num(b.goalAt, 0)) return num(a.goalAt, 0) - num(b.goalAt, 0);
+      }
+      if (winBy === 'score') {
+        if (num(a.score, 0) !== num(b.score, 0)) return num(b.score, 0) - num(a.score, 0);
+      } else {
+        // supervivencia (y desempate de meta): los que siguen vivos van primero.
+        const aa = a.alive !== false && !a.disconnected;
+        const ba = b.alive !== false && !b.disconnected;
+        if (aa !== ba) return aa ? -1 : 1;
+        if (!aa && !ba && num(a.deathAt, 0) !== num(b.deathAt, 0))
+          return num(b.deathAt, 0) - num(a.deathAt, 0);
+      }
+      if (num(a.pipes, 0) !== num(b.pipes, 0)) return num(b.pipes, 0) - num(a.pipes, 0);
+      if (num(a.score, 0) !== num(b.score, 0)) return num(b.score, 0) - num(a.score, 0);
+      if (num(a.dist, 0) !== num(b.dist, 0)) return num(b.dist, 0) - num(a.dist, 0);
+      return byUid(a, b);
+    });
+    return list;
+  }
+
+  // ¿Ha terminado la partida? Devuelve { over, winner, order[] }.
+  function multiOver(room) {
+    const players = multiPlayers(room);
+    const cfg = (room && room.config) || {};
+    const winBy = cfg.winBy || 'survival';
+    const order = multiRank(players, cfg).map(function (p) {
+      return p.uid;
+    });
+    if (!players.length) return { over: false, winner: '', order: order };
+    if (players.length === 1) return { over: true, winner: players[0].uid, order: order };
+    const alive = players.filter(multiAlive);
+    const allEnded = players.every(multiEnded);
+    let over = allEnded;
+    if (!over && winBy === 'goal') {
+      over = players.some(function (p) {
+        return p.finishedBy === 'goal';
+      });
+    }
+    // Último en pie: sin límite de tiempo, en cuanto queda uno solo vivo ya hay ganador.
+    if (!over && winBy === 'survival' && !num(cfg.time, 0) && alive.length <= 1) over = true;
+    return { over: over, winner: over ? order[0] : '', order: order };
+  }
+
+  // Milisegundos que faltan para que cierre el lobby (0 si no hay cuenta atrás).
+  function multiLobbyLeft(room, now) {
+    const at = num(room && room.lobbyEndsAt, 0);
+    if (at <= 0) return 0;
+    return Math.max(0, at - (now || Date.now()));
+  }
+
+  // Decide qué debe hacer quien manda en una sala en espera (función pura:
+  // la nube la ejecuta). Devuelve { patch } con los campos a escribir, o null.
+  function multiStarterPlan(room, now) {
+    if (!room || room.state !== 'waiting') return null;
+    const players = multiPlayers(room);
+    const n = players.length;
+    const max = int(room.max, ARENA_MAX, 2, ARENA_MAX);
+    const min = int(room.min, 2, 2, max);
+    const auto = room.kind === 'arena' || n >= max; // sala privada: solo arranca sola si se llena
+    const lobbyAt = num(room.lobbyEndsAt, 0);
+    const lobbyMs = int(room.lobbyMs, room.kind === 'arena' ? 25000 : 10000, 3000, 120000);
+    const fullMs = 5000;
+    if (!auto || n < min) {
+      return lobbyAt > 0 ? { patch: { lobbyEndsAt: 0 } } : null;
+    }
+    if (lobbyAt <= 0) return { patch: { lobbyEndsAt: now + (n >= max ? fullMs : lobbyMs) } };
+    if (n >= max && lobbyAt - now > fullMs) return { patch: { lobbyEndsAt: now + fullMs } };
+    if (now >= lobbyAt) return { patch: { state: 'playing', startAt: now + 5000 }, start: true };
+    return null;
+  }
+
   return {
     CODE_LEN,
     ALPHABET,
@@ -468,5 +587,15 @@ window.MP = (function () {
     isReady,
     roomPhase,
     autoStartLeft,
+    SQUAD_MAX,
+    ARENA_MAX,
+    multiPlayers,
+    multiStarter,
+    multiAlive,
+    multiEnded,
+    multiRank,
+    multiOver,
+    multiLobbyLeft,
+    multiStarterPlan,
   };
 })();
