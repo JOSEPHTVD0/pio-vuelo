@@ -2316,6 +2316,186 @@ window.CLOUD = (function () {
     }
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Amigos: código personal, solicitudes, presencia e invitaciones      */
+  /* ------------------------------------------------------------------ */
+  const FR_ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  function frNeed() {
+    if (!state.ready || !rtdb || !M || !state.uid) throw new Error('Conecta con tu cuenta para usar amigos');
+    return { r: M.rtdbMod, uid: state.uid };
+  }
+  function frName() {
+    try {
+      return String(presenceData().name || 'Jugador').slice(0, 16);
+    } catch (e) {
+      return 'Jugador';
+    }
+  }
+  async function friendsMyCode() {
+    await init();
+    const { r, uid } = frNeed();
+    const mine = r.ref(rtdb, 'friendMine/' + uid);
+    const snap = await r.get(mine);
+    if (snap.exists() && typeof snap.val() === 'string') return snap.val();
+    for (let i = 0; i < 8; i++) {
+      let code = '';
+      for (let k = 0; k < 6; k++) code += FR_ALPHA[Math.floor(Math.random() * FR_ALPHA.length)];
+      try {
+        await r.set(r.ref(rtdb, 'friendCodes/' + code), uid);
+        await r.set(mine, code);
+        return code;
+      } catch (e) {
+        /* código ocupado: se intenta con otro */
+      }
+    }
+    throw new Error('No se pudo crear tu código de amigo');
+  }
+  async function friendsRequest(rawCode) {
+    await init();
+    const { r, uid } = frNeed();
+    const code = String(rawCode || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length !== 6) throw new Error('El código tiene 6 caracteres');
+    const t = await r.get(r.ref(rtdb, 'friendCodes/' + code));
+    if (!t.exists()) throw new Error('No existe ese código');
+    const target = String(t.val());
+    if (target === uid) throw new Error('Ese es tu propio código');
+    if ((await r.get(r.ref(rtdb, 'friends/' + uid + '/' + target))).exists())
+      throw new Error('Ya son amigos');
+    // si esa persona ya me envió una solicitud, se acepta directamente
+    if ((await r.get(r.ref(rtdb, 'friendReq/' + uid + '/' + target))).exists()) {
+      await friendsAccept(target);
+      return { accepted: true };
+    }
+    await r.set(r.ref(rtdb, 'friendReq/' + target + '/' + uid), { name: frName(), at: Date.now() });
+    return { accepted: false };
+  }
+  async function friendsAccept(from) {
+    await init();
+    const { r, uid } = frNeed();
+    const req = await r.get(r.ref(rtdb, 'friendReq/' + uid + '/' + from));
+    if (!req.exists()) throw new Error('La solicitud ya no existe');
+    const q = req.val() || {};
+    await r.set(r.ref(rtdb, 'friends/' + uid + '/' + from), { name: String(q.name || 'Jugador').slice(0, 16), at: Date.now() });
+    await r.set(r.ref(rtdb, 'friends/' + from + '/' + uid), { name: frName(), at: Date.now() });
+    await r.remove(r.ref(rtdb, 'friendReq/' + uid + '/' + from));
+  }
+  async function friendsDecline(from) {
+    await init();
+    const { r, uid } = frNeed();
+    await r.remove(r.ref(rtdb, 'friendReq/' + uid + '/' + from));
+  }
+  async function friendsRemove(fid) {
+    await init();
+    const { r, uid } = frNeed();
+    await r.remove(r.ref(rtdb, 'friends/' + uid + '/' + fid));
+  }
+  async function friendsInvite(fid, roomCode, kind) {
+    await init();
+    const { r, uid } = frNeed();
+    await r.set(r.ref(rtdb, 'invites/' + fid + '/' + uid), {
+      code: String(roomCode || '').toUpperCase().slice(0, 8),
+      kind: kind === 'arena' ? 'arena' : kind === 'squad' ? 'squad' : 'duel',
+      name: frName(),
+      at: Date.now(),
+    });
+  }
+  async function friendsDismissInvite(from) {
+    try {
+      const { r, uid } = frNeed();
+      await r.remove(r.ref(rtdb, 'invites/' + uid + '/' + from));
+    } catch (e) {
+      /* nada */
+    }
+  }
+  // Escucha amigos, solicitudes, invitaciones y la presencia de cada amigo.
+  function friendsWatch(cb) {
+    let stopped = false;
+    const unsubs = [];
+    const presUn = {};
+    const st = { friends: {}, requests: [], invites: [], pres: {} };
+    let r = null;
+    let uid = null;
+    const emit = () => {
+      if (stopped) return;
+      const now = Date.now();
+      cb({
+        friends: Object.keys(st.friends)
+          .map((id) => {
+            const p = st.pres[id] || {};
+            const on = p.online === true && now - (Number(p.lastSeen) || 0) < 180000;
+            return {
+              uid: id,
+              name: String(p.name || st.friends[id].name || 'Jugador'),
+              level: Number(p.level) || 1,
+              online: on,
+              lastSeen: Number(p.lastSeen) || 0,
+            };
+          })
+          .sort((a, b) => (b.online ? 1 : 0) - (a.online ? 1 : 0) || a.name.localeCompare(b.name)),
+        requests: st.requests,
+        invites: st.invites.filter((i) => now - i.at < 300000),
+      });
+    };
+    init()
+      .then(() => {
+        if (stopped) return;
+        ({ r, uid } = frNeed());
+        unsubs.push(
+          r.onValue(r.ref(rtdb, 'friends/' + uid), (snap) => {
+            st.friends = snap.val() || {};
+            Object.keys(st.friends).forEach((id) => {
+              if (presUn[id]) return;
+              presUn[id] = r.onValue(r.ref(rtdb, 'presence/' + id), (ps) => {
+                st.pres[id] = ps.val() || {};
+                emit();
+              });
+            });
+            Object.keys(presUn).forEach((id) => {
+              if (!st.friends[id]) {
+                presUn[id]();
+                delete presUn[id];
+              }
+            });
+            emit();
+          }),
+        );
+        unsubs.push(
+          r.onValue(r.ref(rtdb, 'friendReq/' + uid), (snap) => {
+            const v = snap.val() || {};
+            st.requests = Object.keys(v).map((id) => ({ uid: id, name: String(v[id].name || 'Jugador'), at: Number(v[id].at) || 0 }));
+            emit();
+          }),
+        );
+        unsubs.push(
+          r.onValue(r.ref(rtdb, 'invites/' + uid), (snap) => {
+            const v = snap.val() || {};
+            st.invites = Object.keys(v).map((id) => ({
+              from: id,
+              name: String(v[id].name || 'Jugador'),
+              code: String(v[id].code || ''),
+              kind: String(v[id].kind || 'duel'),
+              at: Number(v[id].at) || 0,
+            }));
+            emit();
+          }),
+        );
+      })
+      .catch((e) => warn('friendsWatch:', e));
+    return function () {
+      stopped = true;
+      unsubs.forEach((u) => {
+        try {
+          u();
+        } catch (e) {}
+      });
+      Object.keys(presUn).forEach((id) => {
+        try {
+          presUn[id]();
+        } catch (e) {}
+      });
+    };
+  }
+
   async function createRoom(opts) {
     await init();
     if (!state.ready || !rtdb) throw new Error('Firebase no está conectado');
@@ -4337,6 +4517,14 @@ window.CLOUD = (function () {
     joinRoom: joinRoom,
     quickArena: quickArena,
     watchRoom: watchRoom,
+    friendsMyCode: friendsMyCode,
+    friendsRequest: friendsRequest,
+    friendsAccept: friendsAccept,
+    friendsDecline: friendsDecline,
+    friendsRemove: friendsRemove,
+    friendsInvite: friendsInvite,
+    friendsDismissInvite: friendsDismissInvite,
+    friendsWatch: friendsWatch,
     stopWatchRoom: stopWatchRoom,
     watchPublicRooms: watchPublicRooms,
     updateRoomProgress: updateRoomProgress,

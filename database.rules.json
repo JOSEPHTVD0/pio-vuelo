@@ -521,6 +521,47 @@
           ".validate": false
         }
       }
+    },
+    "friendCodes": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && !data.exists() && newData.val() === auth.uid",
+        ".validate": "newData.isString() && $code.matches(/^[A-Z0-9]{6}$/)"
+      }
+    },
+    "friendMine": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.isString() && newData.val().length === 6"
+      }
+    },
+    "friends": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "$fid": {
+          ".write": "auth != null && (auth.uid === $uid || (auth.uid === $fid && root.child('friendReq').child($fid).child($uid).exists()))",
+          ".validate": "newData.val() === null || (newData.hasChildren(['name','at']) && newData.child('name').isString() && newData.child('name').val().length <= 16 && newData.child('at').isNumber())"
+        }
+      }
+    },
+    "friendReq": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "$from": {
+          ".write": "auth != null && (auth.uid === $from || auth.uid === $uid)",
+          ".validate": "newData.val() === null || (newData.hasChildren(['name','at']) && newData.child('name').isString() && newData.child('name').val().length <= 16 && newData.child('at').isNumber())"
+        }
+      }
+    },
+    "invites": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "$from": {
+          ".write": "auth != null && (auth.uid === $uid || (auth.uid === $from && root.child('friends').child($uid).child($from).exists()))",
+          ".validate": "newData.val() === null || (newData.hasChildren(['code','kind','name','at']) && newData.child('code').isString() && newData.child('code').val().length <= 8 && (newData.child('kind').val() === 'duel' || newData.child('kind').val() === 'squad' || newData.child('kind').val() === 'arena') && newData.child('name').isString() && newData.child('name').val().length <= 16 && newData.child('at').isNumber())"
+        }
+      }
     }
   }
 }

@@ -663,6 +663,7 @@ window.UI = (function () {
     $('screen-home').classList.remove('hidden');
     refreshHome();
     startHomeAnim();
+    setTimeout(startFriendsWatch, 2500);
     $('screen-generic').classList.add('hidden');
   }
 
@@ -1859,6 +1860,248 @@ window.UI = (function () {
     toast(text, 'info');
   }
 
+
+  /* ---------- AMIGOS 👥 (v3.23) ---------- */
+  let friendsData = { friends: [], requests: [], invites: [] };
+  let friendsPanelUn = null;
+  let friendWatchOn = false;
+  const friendInviteSeen = {};
+
+  function friendsRoomInfo() {
+    if (!mpRoom || mpRoom.state === 'playing' || mpRoom.state === 'finished') return null;
+    return { code: mpRoom.code, kind: mpIsMulti(mpRoom) ? mpRoom.kind || 'squad' : 'duel' };
+  }
+  function updateFriendsBadge() {
+    const b = $('badgeFriends');
+    if (!b) return;
+    const n = (friendsData.requests || []).length + (friendsData.invites || []).length;
+    b.textContent = String(n);
+    b.classList.toggle('hidden', n === 0);
+  }
+  function mpJoinFromInvite(code) {
+    const go = (CLOUD.getRoom
+      ? CLOUD.getRoom(code).then((r) => (r ? CLOUD.joinRoom(code) : CLOUD.joinDuel(code)))
+      : CLOUD.joinDuel(code));
+    go.then((room) => {
+      SND.sfx.level();
+      mpRememberCode(room.code);
+      mpRoom = room;
+      mpWatch();
+      openGeneric('pvp');
+    }).catch((err) => toast('⚠️ ' + ((err && err.message) || 'La sala ya no está disponible'), 'warning'));
+  }
+  function onFriendsData(d) {
+    friendsData = d;
+    updateFriendsBadge();
+    if (currentGeneric === 'friends') {
+      paintFriendsList();
+      decoratePanel('friends');
+    }
+    // invitaciones nuevas: se muestran una sola vez y no durante una partida
+    d.invites.forEach((inv) => {
+      const key = inv.from + ':' + inv.code + ':' + inv.at;
+      if (friendInviteSeen[key]) return;
+      if (G.getState() === 'play') return;
+      friendInviteSeen[key] = true;
+      SND.sfx.level();
+      const what = inv.kind === 'arena' ? 'a la Arena' : inv.kind === 'squad' ? 'a su sala' : 'a una carrera 1v1';
+      confirm('👥 ' + inv.name + ' te invita', 'Quiere que te unas ' + what + '. ¿Entras ahora?', [
+        { label: 'Ahora no', cb: () => CLOUD.friendsDismissInvite(inv.from) },
+        {
+          label: '¡Unirme!',
+          style: 'btn-play',
+          cb: () => {
+            CLOUD.friendsDismissInvite(inv.from);
+            mpJoinFromInvite(inv.code);
+          },
+        },
+      ]);
+    });
+  }
+  function startFriendsWatch() {
+    if (friendWatchOn || !window.CLOUD || !CLOUD.friendsWatch) return;
+    friendWatchOn = true;
+    CLOUD.friendsWatch(onFriendsData);
+  }
+  function friendsSnapshot() {
+    return Promise.resolve(friendsData);
+  }
+  function friendsInvitePicker() {
+    const info = friendsRoomInfo();
+    if (!info) {
+      toast('Crea una sala primero para poder invitar', 'info');
+      return;
+    }
+    const online = (friendsData.friends || []).filter((f) => f.online).slice(0, 5);
+    if (!online.length) {
+      toast('Ningún amigo está conectado ahora. Usa 📤 Invitar para compartir el código.', 'info');
+      return;
+    }
+    confirm('👥 Invitar amigos', 'Elige a quién invitar a la sala ' + info.code + '.', online
+      .map((f) => ({
+        label: '🟢 ' + f.name,
+        cb: () =>
+          CLOUD.friendsInvite(f.uid, info.code, info.kind)
+            .then(() => toast('Invitación enviada a ' + f.name, 'good'))
+            .catch((e) => toast('⚠️ ' + ((e && e.message) || 'No se pudo invitar'), 'warning')),
+      }))
+      .concat([{ label: 'Cerrar', cb: () => {} }]));
+  }
+  function friendsStopPanel() {
+    friendsPanelUn = null;
+  }
+  function paintFriendsList() {
+    const box = document.getElementById('friendsList');
+    if (!box) return;
+    const d = friendsData;
+    box.innerHTML = '';
+    const room = friendsRoomInfo();
+    if (d.requests.length) {
+      const h = document.createElement('div');
+      h.className = 'shop-sec';
+      h.textContent = '📨 Solicitudes · ' + d.requests.length;
+      box.appendChild(h);
+      d.requests.forEach((q) => {
+        const row = document.createElement('div');
+        row.className = 'fr-row';
+        row.innerHTML = '<span class="fr-av">🙂</span><div class="fr-main"><b>' + esc(q.name) + '</b><small>quiere ser tu amigo</small></div>';
+        const ok = document.createElement('button');
+        ok.className = 'btn btn-small btn-play';
+        ok.textContent = 'Aceptar';
+        ok.onclick = () => {
+          ok.disabled = true;
+          CLOUD.friendsAccept(q.uid).then(() => toast('¡Ahora son amigos!', 'good')).catch((e) => toast('⚠️ ' + e.message, 'warning'));
+        };
+        const no = document.createElement('button');
+        no.className = 'btn btn-small btn-ghost';
+        no.textContent = 'Rechazar';
+        no.onclick = () => CLOUD.friendsDecline(q.uid);
+        row.append(ok, no);
+        box.appendChild(row);
+      });
+    }
+    const h2 = document.createElement('div');
+    h2.className = 'shop-sec';
+    const on = d.friends.filter((f) => f.online).length;
+    h2.textContent = '👥 Amigos · ' + on + ' conectados de ' + d.friends.length;
+    box.appendChild(h2);
+    if (!d.friends.length) {
+      const e = document.createElement('div');
+      e.className = 'panel-note';
+      e.textContent = 'Aún no tienes amigos. Comparte tu código o escribe el de un amigo arriba.';
+      box.appendChild(e);
+    }
+    d.friends.forEach((f) => {
+      const row = document.createElement('div');
+      row.className = 'fr-row' + (f.online ? ' on' : '');
+      row.innerHTML =
+        '<span class="fr-av">' + (f.online ? '🟢' : '⚪') + '</span><div class="fr-main"><b>' + esc(f.name) + '</b><small>Nv. ' + f.level +
+        (f.online ? ' · conectado' : f.lastSeen ? ' · visto ' + fmtAgo(f.lastSeen) : '') + '</small></div>';
+      if (f.online && room) {
+        const inv = document.createElement('button');
+        inv.className = 'btn btn-small btn-play';
+        inv.textContent = 'Invitar';
+        inv.onclick = () => {
+          inv.disabled = true;
+          CLOUD.friendsInvite(f.uid, room.code, room.kind)
+            .then(() => toast('Invitación enviada a ' + f.name, 'good'))
+            .catch((e) => toast('⚠️ ' + ((e && e.message) || 'No se pudo invitar'), 'warning'))
+            .then(() => (inv.disabled = false));
+        };
+        row.appendChild(inv);
+      }
+      const del = document.createElement('button');
+      del.className = 'btn btn-small btn-ghost';
+      del.textContent = '✕';
+      del.title = 'Quitar amigo';
+      del.onclick = () =>
+        confirmAction('Quitar amigo', '¿Quitar a ' + f.name + ' de tu lista?', () => CLOUD.friendsRemove(f.uid));
+      row.appendChild(del);
+      box.appendChild(row);
+    });
+  }
+  function fmtAgo(ms) {
+    const m = Math.max(1, Math.round((Date.now() - ms) / 60000));
+    if (m < 60) return 'hace ' + m + ' min';
+    if (m < 1440) return 'hace ' + Math.round(m / 60) + ' h';
+    return 'hace ' + Math.round(m / 1440) + ' d';
+  }
+  function renderFriends() {
+    const body = $('genBody');
+    body.innerHTML = '';
+    if (!window.CLOUD || !CLOUD.friendsWatch || !mpServerReady()) {
+      const n = document.createElement('div');
+      n.className = 'panel-note';
+      n.textContent = '🌐 Necesitas conexión y tu cuenta para usar la lista de amigos.';
+      body.appendChild(n);
+      return;
+    }
+    startFriendsWatch();
+    const me = document.createElement('div');
+    me.className = 'fr-me';
+    me.innerHTML = '<div class="fr-melbl">TU CÓDIGO DE AMIGO</div><div class="fr-code" id="frMyCode">······</div>';
+    const acts = document.createElement('div');
+    acts.className = 'mpx-row';
+    const cp = document.createElement('button');
+    cp.className = 'btn btn-small';
+    cp.textContent = '📋 Copiar';
+    const sh = document.createElement('button');
+    sh.className = 'btn btn-small';
+    sh.textContent = '📤 Compartir';
+    acts.append(cp, sh);
+    me.appendChild(acts);
+    body.appendChild(me);
+    CLOUD.friendsMyCode()
+      .then((code) => {
+        const el = document.getElementById('frMyCode');
+        if (el) el.textContent = code;
+        const txt = '🐤 Agrégame en Pío Vuelo: Amigos → escribe mi código ' + code;
+        cp.onclick = () => {
+          SND.sfx.click();
+          try {
+            navigator.clipboard.writeText(code).then(() => toast('Código copiado: ' + code, 'good'));
+          } catch (e) {
+            toast('Tu código: ' + code, 'info');
+          }
+        };
+        sh.onclick = () => {
+          SND.sfx.click();
+          try {
+            if (navigator.share) return navigator.share({ title: 'Pío Vuelo', text: txt }).catch(() => {});
+            navigator.clipboard.writeText(txt).then(() => toast('Invitación copiada', 'good'));
+          } catch (e) {
+            toast(txt, 'info');
+          }
+        };
+      })
+      .catch((e) => toast('⚠️ ' + ((e && e.message) || 'No se pudo cargar tu código'), 'warning'));
+    const add = document.createElement('div');
+    add.className = 'fr-add';
+    add.innerHTML = '<input id="frAddCode" maxlength="6" placeholder="Código de tu amigo" autocomplete="off" autocapitalize="characters" /><button class="btn btn-play" id="frAddBtn">Agregar</button>';
+    body.appendChild(add);
+    const btn = add.querySelector('#frAddBtn');
+    const inp = add.querySelector('#frAddCode');
+    const doAdd = () => {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      CLOUD.friendsRequest(inp.value)
+        .then((r) => {
+          inp.value = '';
+          toast(r && r.accepted ? '¡Ahora son amigos!' : 'Solicitud enviada ✔', 'good');
+        })
+        .catch((e) => toast('⚠️ ' + ((e && e.message) || 'No se pudo enviar'), 'warning'))
+        .then(() => (btn.disabled = false));
+    };
+    btn.onclick = doAdd;
+    inp.onkeydown = (e) => {
+      if (e.key === 'Enter') doAdd();
+    };
+    const list = document.createElement('div');
+    list.id = 'friendsList';
+    body.appendChild(list);
+    paintFriendsList();
+  }
+
   function renderMultiplayer() {
     mpWaitStop();
     mpMultiStop();
@@ -2427,8 +2670,16 @@ window.UI = (function () {
       share.className = 'btn btn-small';
       share.textContent = '📤 Invitar';
       share.onclick = () => mpSharePrompt(room.code);
+      const frb = document.createElement('button');
+      frb.className = 'btn btn-small';
+      frb.textContent = '👥 Amigos';
+      frb.onclick = () => {
+        SND.sfx.click();
+        friendsInvitePicker();
+      };
       acts.appendChild(copy);
       acts.appendChild(share);
+      acts.appendChild(frb);
       top.appendChild(acts);
     }
     body.appendChild(top);
@@ -2620,8 +2871,16 @@ window.UI = (function () {
     share.className = 'btn btn-small';
     share.textContent = '📤 Invitar';
     share.onclick = () => mpSharePrompt(room.code);
+    const frb = document.createElement('button');
+    frb.className = 'btn btn-small';
+    frb.textContent = '👥 Amigos';
+    frb.onclick = () => {
+      SND.sfx.click();
+      friendsInvitePicker();
+    };
     acts.appendChild(copy);
     acts.appendChild(share);
+    acts.appendChild(frb);
     top.appendChild(acts);
     body.appendChild(top);
 
@@ -3339,6 +3598,7 @@ window.UI = (function () {
       events: 'EVENTOS',
       news: 'NOVEDADES',
       pvp: 'MULTIJUGADOR',
+      friends: 'AMIGOS',
     };
     $('genTitle').textContent = titles[kind] || '';
     $('genCoins').textContent = SAVE.get().coins;
@@ -3382,6 +3642,9 @@ window.UI = (function () {
       case 'pvp':
         renderMultiplayer();
         break;
+      case 'friends':
+        renderFriends();
+        break;
       default:
         break;
     }
@@ -3404,6 +3667,7 @@ window.UI = (function () {
     help: { ico: '❓', t: 'Ayuda', search: '.help-sec' },
     events: { ico: '🎉', t: 'Eventos' },
     news: { ico: '🔔', t: 'Novedades', search: '.news-card' },
+    friends: { ico: '👥', t: 'Amigos' },
   };
   let panelObs = null;
   function panelSummary(kind) {
@@ -3449,6 +3713,9 @@ window.UI = (function () {
         sub = 'Guía rápida: controles, modos y trucos.';
       } else if (kind === 'events') {
         sub = 'Eventos con premios por tiempo limitado.';
+      } else if (kind === 'friends') {
+        sub = 'Agrega amigos con su código e invítalos directo a tus salas.';
+        chips.push(['🟢', friendsData.friends.filter((f) => f.online).length + ' conectados'], ['👥', friendsData.friends.length + ' amigos']);
       } else if (kind === 'news') {
         sub = 'Lo último del juego: actualizaciones, avisos y eventos.';
       }
@@ -6378,6 +6645,15 @@ window.UI = (function () {
      Mezcla tres fuentes: lo que publica el panel (announcements), los eventos
      activos y el aviso global del panel, más las notas de versión locales. */
   const RELEASE_NOTES = [
+    {
+      id: 'rel-3.23.0',
+      type: 'update',
+      icon: '👥',
+      title: 'Lista de amigos e invitaciones',
+      body: 'Nuevo panel Amigos: comparte tu código, agrega amigos, mira quién está conectado e invítalo directo a tu sala o a la Arena con un toque. Les llega un aviso para unirse al instante.',
+      createdAt: Date.UTC(2026, 11, 24, 23, 30),
+      link: 'friends',
+    },
     {
       id: 'rel-3.22.0',
       type: 'update',

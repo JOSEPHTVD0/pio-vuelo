@@ -4972,3 +4972,23 @@ html.pv-lite .gen-hero, html.pv-lite #screen-generic .item { box-shadow: none; t
 }
 #screen-generic .prog-card > .btn { width: 100%; margin-top: 8px; min-height: 44px; }
 .gh-note { font-size: 12.5px; font-weight: 800; color: #1b1b2f; background: linear-gradient(90deg, var(--acc), var(--acc2)); border-radius: 12px; padding: 7px 12px; }
+
+/* Amigos */
+.fr-me { text-align: center; padding: 14px; border-radius: 22px; margin-bottom: 12px;
+  background: linear-gradient(150deg, rgba(120, 100, 255, .35), rgba(60, 40, 140, .35)); border: 1px solid rgba(255,255,255,.22); }
+.fr-melbl { font-size: 11px; letter-spacing: 2px; font-weight: 900; color: #d8ccff; }
+.fr-code { font-size: 38px; font-weight: 900; letter-spacing: 8px; color: #fff; margin: 4px 0 8px; font-variant-numeric: tabular-nums; }
+.fr-add { display: flex; gap: 8px; margin-bottom: 12px; }
+.fr-add input { flex: 1; min-width: 0; height: 48px; border-radius: 16px; border: 1px solid rgba(255,255,255,.25);
+  background: rgba(6,12,34,.6); color: #fff; font-size: 18px; font-weight: 900; letter-spacing: 4px; text-align: center; text-transform: uppercase; outline: 0; }
+.fr-add input:focus { border-color: var(--acc); }
+.fr-add .btn { width: auto; padding: 0 18px; }
+.fr-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 8px; border-radius: 18px;
+  background: linear-gradient(160deg, rgba(26,40,86,.78), rgba(14,22,54,.82)); border: 1px solid rgba(255,255,255,.14); }
+.fr-row.on { border-color: rgba(110, 231, 160, .55); }
+.fr-av { font-size: 22px; }
+.fr-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.fr-main b { color: #fff; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fr-main small { color: #bcd0ff; font-size: 12px; }
+.fr-row .btn-small { width: auto; flex: 0 0 auto; }
+.fr-add input::placeholder { letter-spacing: 0; font-size: 14px; font-weight: 700; text-transform: none; }
