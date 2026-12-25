@@ -148,6 +148,10 @@ window.G = (function () {
   let rival = null; // IA del Duelo de Aves
   let wind = { on: false, t0: 0, dur: 0, dir: 0 };
   let windZoneLast = 0;
+  let slowT = 0; // cámara lenta al morir / derrotar al jefe
+  let slowDur = 0.6;
+  let camZ = 1; // zoom de cámara (golpe de zoom)
+  let bossFlash = 0; // destello rojo al aparecer el jefe
   let drafts = []; // corrientes de aire verticales (v3.30)
   let draftZoneLast = 0;
   let windArrows = false; // flechas grandes de viento (modo Viento)
@@ -621,6 +625,9 @@ window.G = (function () {
   function mkBoss(x, D) {
     const g = { hp: 3, left: x, dead: false };
     bossGroup = g;
+    bossFlash = 1;
+    if (SAVE.get().set.shake !== false) FX.shake(12);
+    FX.text(W / 2, H * 0.28, '👹 ¡JEFE!', 26, '#ff5252');
     const minGap = bird.r * 2 + 40;
     const gap = Math.max(minGap, D.gap * 0.7 * skinStats.gap);
     const gapHalf = gap / 2;
@@ -1115,7 +1122,10 @@ window.G = (function () {
       return;
     } // no sigue tras apagar pantalla
     const rawDt = Math.max(0, Math.min((ms - lastTime) / 1000, 1)); // tiempo real (sin el límite de física)
-    const dt = Math.min(rawDt, 0.033);
+    if (slowT > 0) slowT = Math.max(0, slowT - rawDt);
+    camZ += (1 - camZ) * Math.min(1, rawDt * 4.5);
+    if (bossFlash > 0) bossFlash = Math.max(0, bossFlash - rawDt * 1.4);
+    const dt = Math.min(rawDt, 0.033) * (slowT > 0 ? 0.3 + 0.7 * (1 - slowT / slowDur) : 1);
     // Límite de FPS opcional: se salta el frame de lógica sin tocar lastTime,
     // así el tiempo acumulado se aplica en el siguiente frame (no se pierde).
     const fpsCap =
@@ -1379,6 +1389,7 @@ window.G = (function () {
           if (p.minClr !== undefined && p.minClr >= 0 && p.minClr < 7 && !tut && mode !== 'pvp' && mode !== 'zen') {
             // ¡Roce! pasar rozando da una moneda de bonus y una racha de roces
             nearMissStreak++;
+            camZ = Math.max(camZ, 1.03);
             const nb = Math.min(5, nearMissStreak);
             SAVE.addCoins(nb);
             SAVE.themeAddCoins(nb);
@@ -1434,8 +1445,21 @@ window.G = (function () {
             score += 8;
             FX.text(bird.x, bird.y - bird.r - 70, '💥 ¡Boss! -1 vida', 16, '#ff7043');
             FX.burst(bird.x, bird.y, '#ff7043', 16, 260);
+            if (SAVE.get().set.shake !== false) FX.shake(10);
+            camZ = Math.max(camZ, 1.04);
+            if (bossGroup.hp === 1) {
+              FX.text(W / 2, H * 0.3, '😡 ¡El jefe se enfurece!', 20, '#ff5252');
+              bossFlash = 0.8;
+            }
             if (bossGroup.hp <= 0) {
               bossGroup.dead = true;
+              if (SAVE.get().set.shake !== false) {
+                FX.shake(16);
+                slowT = slowDur = 0.6;
+              }
+              camZ = Math.max(camZ, 1.07);
+              FX.feathers(bird.x + 40, bird.y, '#ff7043', 18);
+              if (FX.ring) FX.ring(bird.x + 40, bird.y, '#ffca28', 140);
               SAVE.addCoins(20);
               SAVE.get().stats.bossDefeated = (SAVE.get().stats.bossDefeated || 0) + 1;
               SAVE.save();
@@ -1593,7 +1617,7 @@ window.G = (function () {
         if (b.dead || !fx.color || Math.random() >= trailChance) return;
         const col = fx.rainbow ? 'hsl(' + ((t * 260) % 360) + ',95%,62%)' : fx.color;
         const tn = gq === 'high' ? 3 : gq === 'medium' ? 2 : 1;
-        FX.trail(b.x - b.r * 0.7, b.y + b.r * 0.2, col, tn, fx.stars);
+        FX.trail(b.x - b.r * 0.7, b.y + b.r * 0.2, col, tn, fx.stars, trailKind(fx));
       });
     }
 
@@ -1640,6 +1664,7 @@ window.G = (function () {
     lvl = newLevel;
     SND.sfx.level();
     FX.confetti(bird.x, bird.y - 20);
+    camZ = Math.max(camZ, 1.04);
     FX.text(bird.x, bird.y - 46, '¡NIVEL ' + lvl + '!', 22, '#ffe066');
     UI.toast('⚡ ¡Nivel ' + lvl + '! El vuelo se pone intenso', 'info');
     updateHUD();
@@ -1808,6 +1833,15 @@ window.G = (function () {
   }
 
   // Muerte del ave (con la resurrección del Fénix).
+  // Cada efecto tiene su propio tipo de estela (según su id): cinta, hojas, burbujas, polvo o brasas
+  function trailKind(fx) {
+    const id = String(fx.id || fx.name || '');
+    if (fx.rainbow || fx.stars) return 'streamer';
+    let h = 0;
+    for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+    return ['streamer', 'leaf', 'bubble', 'dust', 'ember'][h % 5];
+  }
+
   function killBird(b, bi, cause) {
     if (b.dead) return;
     if (tut) {
@@ -1828,6 +1862,8 @@ window.G = (function () {
       SAVE.save();
       SND.sfx.block();
       FX.burst(b.x, b.y, '#4dd0e1', 30, 360, { big: true, grav: 300 });
+      FX.halo(b.x, b.y, '#80deea');
+      camZ = Math.max(camZ, 1.03);
       FX.text(b.x, b.y - b.r - 40, '🎈 ¡Flotador! +1 choque', 18, '#4dd0e1');
       UI.toast('🎈 ¡El Flotador aguantó el choque!', 'good');
       updateHUD();
@@ -1843,6 +1879,8 @@ window.G = (function () {
       SAVE.save();
       SND.sfx.power();
       FX.burst(b.x, b.y, '#ff8a65', 30, 380, { big: true, grav: 300 });
+      FX.halo(b.x, b.y, '#ffcc80');
+      camZ = Math.max(camZ, 1.05);
       FX.text(b.x, b.y - b.r - 40, '🦅 ¡FÉNIX! +1 vida', 18, '#ff8a65');
       UI.toast('🦅 ¡El Fénix volvió a la vida!', 'good');
       updateHUD();
@@ -1860,6 +1898,13 @@ window.G = (function () {
     FX.burst(bird.x, bird.y, '#fff', 14, 200);
     FX.puff(bird.x, bird.y, '#fff', 10);
     if (FX.ring) FX.ring(bird.x, bird.y, '#fff', 90);
+    try {
+      FX.feathers(bird.x, bird.y, DAT.getSkin(SAVE.get().skin).body || '#ffd54f', 14);
+    } catch (e) {}
+    if (SAVE.get().set.shake !== false) {
+      slowT = slowDur = 0.7;
+      camZ = Math.max(camZ, 1.09);
+    }
     if (SAVE.get().set.vib && navigator.vibrate) {
       try {
         navigator.vibrate([60, 40, 80]);
@@ -3737,6 +3782,11 @@ window.G = (function () {
     const sh = FX.getShake();
     ctx.save();
     ctx.translate(sh.x, sh.y);
+    if (camZ > 1.002) {
+      ctx.translate(W / 2, H * 0.55);
+      ctx.scale(camZ, camZ);
+      ctx.translate(-W / 2, -H * 0.55);
+    }
     BG.draw(ctx);
 
     const S = SAVE.get();
@@ -3751,6 +3801,7 @@ window.G = (function () {
       ENTS.setSnow(wi.snow);
       ENTS.setPipeAge(state === 'play' || state === 'over' ? (mode === 'zen' ? 0 : Math.min(1, score / 140)) : 0);
       BG.setBird(bird && !bird.dead && state === 'play' ? bird.x : null, bird ? bird.y : 0);
+      BG.setDay((state === 'play' || state === 'over') && mode !== 'zen' && mode !== 'pvp' ? (score / 180) % 1 : 0);
     } catch (e) {}
     pipes.forEach((p) => ENTS.drawPipe(ctx, p, BG.getMap(), groundH, W, H, t));
     if (rt.mirilla && state === 'play') drawMirilla(ctx);
@@ -3802,6 +3853,13 @@ window.G = (function () {
     if (state === 'play' && readyTap && !(mode === 'pvp' && pvp && !pvp.released)) drawReady();
     BG.drawFront(ctx);
     FX.draw(ctx, false);
+    if (bossFlash > 0.01) {
+      const gv = ctx.createRadialGradient(W / 2, H / 2, H * 0.25, W / 2, H / 2, H * 0.75);
+      gv.addColorStop(0, 'rgba(255,40,20,0)');
+      gv.addColorStop(1, 'rgba(255,40,20,' + (0.5 * bossFlash).toFixed(2) + ')');
+      ctx.fillStyle = gv;
+      ctx.fillRect(0, 0, W, H);
+    }
     ctx.restore();
   }
 

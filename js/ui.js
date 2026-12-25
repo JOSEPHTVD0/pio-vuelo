@@ -7580,6 +7580,15 @@ window.UI = (function () {
      activos y el aviso global del panel, más las notas de versión locales. */
   const RELEASE_NOTES = [
     {
+      id: 'rel-3.31.0',
+      type: 'update',
+      icon: '🌙',
+      title: 'Versión 3.31: día y noche, estelas y más vida',
+      body: 'Ciclo de día y noche mientras vuelas (atardecer, luna, luciérnagas), estelas distintas por efecto (hojas, burbujas, polvo, brasas), muerte con plumas y cámara lenta, halo al revivir, golpes de zoom y jefes más dramáticos.',
+      createdAt: Date.UTC(2026, 11, 25),
+      link: '',
+    },
+    {
       id: 'rel-3.30.0',
       type: 'update',
       icon: '🌦️',
@@ -8168,7 +8177,7 @@ window.UI = (function () {
       '📖 Álbum, clima y corrientes',
       '<ul>' +
         '<li>El cielo cambia mientras vuelas: lluvia, tormenta con rayos, niebla y nieve en mapas fríos. Con nieve, los tubos se cubren de blanco.</li>' +
-        '<li>Los tubos envejecen con tu puntuación: aparecen musgo, grietas y enredaderas.</li>' +
+        '<li>Los tubos envejecen con tu puntuación: aparecen musgo, grietas y enredaderas. Cada ~180 de puntuación pasa un día entero: atardecer, noche con luna y luciérnagas, y amanecer.</li>' +
         '<li>Las <b>corrientes de aire</b> son columnas con flechas: las azules te empujan hacia arriba y las naranjas hacia abajo. No salen en Zen ni en multijugador.</li>' +
         '<li>Mariposas, libélulas, luciérnagas y peces huyen si te acercas. Cada hallazgo, mapa y ave que pruebas se anota en el <b>Álbum</b> (Perfil → Álbum); completar colecciones da monedas y piezas.</li>' +
         '<li>Toca al ave en el menú: se acicala, mira alrededor y salta. El sonido ambiente cambia con el mapa y el clima, y la música acelera con el nivel.</li>' +

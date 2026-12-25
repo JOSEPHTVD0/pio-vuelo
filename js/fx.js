@@ -63,12 +63,41 @@ window.FX = (function () {
     burst(x, y, color, n, 90, { grav: 120, big: true });
   }
 
-  // Estela: partículas alargadas que quedan "pegadas" detrás del pájaro
-  function trail(x, y, color, n, stars) {
+  // Estela: partículas alargadas que quedan "pegadas" detrás del pájaro.
+  // kind: streamer (cinta) | leaf (hojas) | bubble (burbujas) | dust (polvo) | ember (brasas)
+  function trail(x, y, color, n, stars, kind) {
     const q = (window.SAVE && SAVE.get().set.gfx) || 'high';
     n = fxN(Math.max(2, Math.round(n * (q === 'high' ? 1 : q === 'medium' ? 0.6 : 0.35))));
     if (parts.length >= budget) return;
     n = Math.min(n, budget - parts.length);
+    if (kind && kind !== 'streamer') {
+      const spec = {
+        leaf: { shape: 'leaf', vy: 18, grav: 70, size: 4.2, life: 0.9 },
+        bubble: { shape: 'bubble', vy: -34, grav: -46, size: 3.6, life: 0.8 },
+        dust: { shape: 'dust', vy: -6, grav: 10, size: 3.4, life: 0.7 },
+        ember: { shape: 'dust', vy: -40, grav: -80, size: 2.4, life: 0.55 },
+      }[kind];
+      if (spec) {
+        for (let i = 0; i < n; i++) {
+          parts.push({
+            x: x - (4 + Math.random() * 16),
+            y: y + (Math.random() - 0.5) * 14,
+            vx: -(30 + Math.random() * 50),
+            vy: spec.vy + (Math.random() - 0.5) * 26,
+            life: spec.life * (0.7 + Math.random() * 0.5),
+            max: spec.life * 1.2,
+            size: spec.size * (0.7 + Math.random() * 0.7),
+            color,
+            grav: spec.grav,
+            shape: spec.shape,
+            rot: Math.random() * 6.28,
+            spin: (Math.random() - 0.5) * 6,
+          });
+        }
+        if (stars) spark(x - Math.random() * 20, y + (Math.random() - 0.5) * 18, color);
+        return;
+      }
+    }
     for (let i = 0; i < n; i++) {
       parts.push({
         x: x - (4 + Math.random() * 22),
@@ -86,6 +115,55 @@ window.FX = (function () {
     if (stars) {
       for (let i = 0; i < 2; i++)
         spark(x - Math.random() * 26, y + (Math.random() - 0.5) * 20, color);
+    }
+  }
+
+
+  // Plumas que caen girando (muerte del ave, derrota del jefe)
+  function feathers(x, y, color, n) {
+    if (RED) return;
+    n = Math.min(n || 10, Math.max(0, budget - parts.length));
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const v = 60 + Math.random() * 180;
+      parts.push({
+        x: x,
+        y: y,
+        vx: Math.cos(a) * v,
+        vy: Math.sin(a) * v - 90,
+        life: 1.3 + Math.random() * 0.9,
+        max: 2.2,
+        size: 5 + Math.random() * 4,
+        color: i % 3 === 0 ? '#ffffff' : color,
+        grav: 70,
+        shape: 'feather',
+        rot: Math.random() * 6.28,
+        spin: (Math.random() - 0.5) * 7,
+        drag: 1.6,
+      });
+    }
+  }
+
+  // Halo dorado que sube al revivir (Fénix, Flotador)
+  function halo(x, y, color) {
+    color = color || '#ffe082';
+    if (ring) ring(x, y, color, 70);
+    const n = Math.min(14, Math.max(0, budget - parts.length));
+    for (let i = 0; i < n; i++) {
+      const a = (i / 14) * Math.PI * 2;
+      parts.push({
+        x: x + Math.cos(a) * 26,
+        y: y + Math.sin(a) * 26,
+        vx: Math.cos(a) * 18,
+        vy: -50 - Math.random() * 60,
+        life: 0.9 + Math.random() * 0.5,
+        max: 1.4,
+        size: 2.2 + Math.random() * 2,
+        color: color,
+        grav: -30,
+        shape: 'star',
+        rot: Math.random() * 3,
+      });
     }
   }
 
@@ -187,6 +265,8 @@ window.FX = (function () {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       if (p.vr) p.rot += p.vr * dt;
+      if (p.spin) p.rot += p.spin * dt;
+      if (p.drag) p.vx *= Math.max(0, 1 - p.drag * dt);
     }
     for (let i = texts.length - 1; i >= 0; i--) {
       const t = texts[i];
@@ -232,6 +312,51 @@ window.FX = (function () {
         ctx.moveTo(p.x - dx, p.y - dy);
         ctx.lineTo(p.x + dx, p.y + dy);
         ctx.stroke();
+      } else if (p.shape === 'feather') {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot || 0);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.size * 1.7, p.size * 0.55, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(-p.size * 1.7, 0);
+        ctx.lineTo(p.size * 1.7, 0);
+        ctx.stroke();
+        ctx.restore();
+      } else if (p.shape === 'leaf') {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot || 0);
+        ctx.beginPath();
+        ctx.moveTo(-p.size * 1.4, 0);
+        ctx.quadraticCurveTo(0, -p.size * 1.1, p.size * 1.4, 0);
+        ctx.quadraticCurveTo(0, p.size * 1.1, -p.size * 1.4, 0);
+        ctx.fill();
+        ctx.restore();
+      } else if (p.shape === 'bubble') {
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = alpha * 0.7;
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc(p.x - p.size * 0.35, p.y - p.size * 0.35, p.size * 0.28, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.shape === 'dust') {
+        ctx.globalAlpha = alpha * 0.6;
+        const r = p.size * (1.4 - (p.life / p.max) * 0.5);
+        const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 1.6);
+        g.addColorStop(0, p.color);
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r * 1.6, 0, Math.PI * 2);
+        ctx.fill();
       } else if (p.shape === 'star') {
         ctx.save();
         ctx.translate(p.x, p.y);
@@ -339,6 +464,8 @@ window.FX = (function () {
     burst,
     puff,
     trail,
+    feathers,
+    halo,
     flapPuff,
     spark,
     confetti,

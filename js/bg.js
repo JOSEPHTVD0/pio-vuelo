@@ -234,6 +234,7 @@ window.BG = (function () {
     ambT = 0;
     flash = 0;
     resetLife();
+    dayK = dayTarget = 0;
     spawnAmb(ambStyle(map.id));
   }
 
@@ -438,6 +439,7 @@ window.BG = (function () {
       flash = Math.max(0, flash - dt * 2.4);
     }
     updateWeather(dt, sp);
+    updateDay(dt);
     updateFauna(dt, sp);
   }
 
@@ -500,6 +502,7 @@ window.BG = (function () {
     }
     ctx.globalAlpha = 1;
     drawOvercast(ctx);
+    drawDayNight(ctx);
 
     // Bandada lejana
     if (flock) {
@@ -526,6 +529,7 @@ window.BG = (function () {
     // Estructuras características del escenario (siluetas con parallax)
     drawStructures(ctx);
     drawTreeline(ctx);
+    drawDayShade(ctx);
     drawFauna(ctx);
     drawMist(ctx);
     drawFog(ctx);
@@ -973,6 +977,125 @@ window.BG = (function () {
     }
     return 'clear';
   }
+
+  /* ---- Ciclo día/noche durante la partida (v3.31) ---- */
+  let dayTarget = 0; // 0..1 fase del ciclo (0 = mediodía)
+  let dayK = 0;
+  let dayStars = null;
+  function setDay(v) {
+    dayTarget = v || 0;
+  }
+  function dayInfo() {
+    // night: 0..1 cuánta noche hay; tint: color/alpha del filtro
+    const p = ((dayK % 1) + 1) % 1;
+    let night = 0;
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    let a = 0;
+    if (p < 0.5) {
+      a = 0;
+    } else if (p < 0.62) {
+      const k = (p - 0.5) / 0.12;
+      r = 255;
+      g = 140;
+      b = 60;
+      a = 0.2 * k;
+      night = 0.15 * k;
+    } else if (p < 0.7) {
+      const k = (p - 0.62) / 0.08;
+      r = 255 - 205 * k;
+      g = 140 - 90 * k;
+      b = 60 + 100 * k;
+      a = 0.2 + 0.16 * k;
+      night = 0.15 + 0.85 * k;
+    } else if (p < 0.88) {
+      r = 50;
+      g = 50;
+      b = 160;
+      a = 0.36;
+      night = 1;
+    } else {
+      const k = (p - 0.88) / 0.12;
+      r = 50 + 205 * k;
+      g = 50 + 70 * k;
+      b = 160 - 20 * k;
+      a = 0.36 * (1 - k) + 0.12 * k * (1 - k);
+      night = 1 - k;
+    }
+    return { night: night, r: r | 0, g: g | 0, b: b | 0, a: a };
+  }
+  function nightK() {
+    return !map || map.stars || map.bubbles ? 0 : dayInfo().night;
+  }
+  function updateDay(dt) {
+    // suaviza saltos de puntuación: avanza hacia el objetivo por el camino corto hacia delante
+    let d = dayTarget - dayK;
+    if (d < -0.5) d += 1;
+    if (Math.abs(d) < 0.0005) return;
+    dayK += d * Math.min(1, dt * 1.2);
+  }
+  // Oscurece el paisaje (colinas, árboles) de noche
+  function drawDayShade(ctx) {
+    if (!map || map.stars || map.bubbles || lowFx()) return;
+    const di = dayInfo();
+    if (di.night <= 0.05) return;
+    ctx.fillStyle = 'rgba(18,24,70,' + (0.34 * di.night).toFixed(3) + ')';
+    ctx.fillRect(0, 0, W, H - groundH());
+  }
+  function drawDayNight(ctx) {
+    if (!map || map.stars || map.bubbles || lowFx()) return;
+    const di = dayInfo();
+    if (di.a <= 0.005 && di.night <= 0.01) return;
+    ctx.save();
+    ctx.fillStyle = 'rgba(' + di.r + ',' + di.g + ',' + di.b + ',' + di.a.toFixed(3) + ')';
+    ctx.fillRect(0, 0, W, H - groundH());
+    if (di.night > 0.05) {
+      // cielo nocturno que tapa el sol y las nubes claras
+      const sg = ctx.createLinearGradient(0, 0, 0, H - groundH());
+      sg.addColorStop(0, 'rgba(10,14,48,' + (0.82 * di.night).toFixed(3) + ')');
+      sg.addColorStop(1, 'rgba(34,40,100,' + (0.6 * di.night).toFixed(3) + ')');
+      ctx.fillStyle = sg;
+      ctx.fillRect(0, 0, W, H - groundH());
+    }
+    if (di.night > 0.3) {
+      if (!dayStars || dayStars.w !== W) {
+        dayStars = { w: W, list: [] };
+        for (let i = 0; i < 46; i++) dayStars.list.push([Math.random() * W, Math.random() * H * 0.55, 0.6 + Math.random() * 1.4, Math.random() * 6.28]);
+      }
+      ctx.fillStyle = '#fff';
+      for (let i = 0; i < dayStars.list.length; i++) {
+        const st = dayStars.list[i];
+        ctx.globalAlpha = (di.night - 0.3) * (0.4 + 0.6 * Math.abs(Math.sin(bgT * 1.4 + st[3])));
+        ctx.beginPath();
+        ctx.arc(st[0], st[1], st[2], 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // luna llena con halo
+      const mx = W * 0.8;
+      const my = H * 0.14;
+      const mg = ctx.createRadialGradient(mx, my, 6, mx, my, 54);
+      mg.addColorStop(0, 'rgba(255,248,225,' + (0.5 * (di.night - 0.3)).toFixed(3) + ')');
+      mg.addColorStop(1, 'rgba(255,248,225,0)');
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = mg;
+      ctx.fillRect(mx - 60, my - 60, 120, 120);
+      ctx.globalAlpha = (di.night - 0.3) * 1.2;
+      ctx.fillStyle = '#fff8e1';
+      ctx.beginPath();
+      ctx.arc(mx, my, 19, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = (di.night - 0.3) * 0.5;
+      ctx.fillStyle = '#d7cfa8';
+      [[-6, -4, 4], [5, 3, 3], [-2, 8, 2.4]].forEach((c) => {
+        ctx.beginPath();
+        ctx.arc(mx + c[0], my + c[1], c[2], 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+    ctx.restore();
+  }
+
   function resetLife() {
     wKind = 'clear';
     wNext = null;
@@ -1304,6 +1427,7 @@ window.BG = (function () {
   function faunaKinds() {
     if (!map || ownPrecip()) return [];
     if (map.bubbles) return ['fish'];
+    if (nightK() > 0.5 && !map.stars) return ['firefly', 'firefly', 'butterfly'].slice(0, 2);
     if (map.id === 'water' || map.id === 'esmeralda') return ['dragonfly'];
     if (map.stars) return map.id === 'space' ? [] : ['firefly'];
     return ['butterfly', 'butterfly', 'dragonfly'];
@@ -1478,5 +1602,5 @@ window.BG = (function () {
     return map;
   }
 
-  return { init, resize, update, draw, drawFront, getMap, reset, weatherInfo, setBird, setOnFind, forceWeather };
+  return { init, resize, update, draw, drawFront, getMap, reset, weatherInfo, setDay, setBird, setOnFind, forceWeather };
 })();
