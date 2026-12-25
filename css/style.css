@@ -5055,3 +5055,12 @@ html.pv-lite .gen-hero, html.pv-lite #screen-generic .item { box-shadow: none; t
 .sp-text{width:100%;box-sizing:border-box;margin:8px 0;padding:10px;border-radius:12px;border:1px solid rgba(255,255,255,.25);background:rgba(8,18,40,.7);color:#fff;font:inherit;resize:vertical}
 .sp-msg{padding:8px 0;border-top:1px solid rgba(255,255,255,.1);font-size:13px}
 .sp-reply{margin-top:4px;opacity:.85;font-size:12.5px}
+
+/* ---- v3.26: ayuda desplegable ---- */
+details.help-sec>summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between}
+details.help-sec>summary::-webkit-details-marker{display:none}
+details.help-sec>summary::after{content:'▾';color:#ffe066;transition:transform .2s}
+details.help-sec[open]>summary::after{transform:rotate(180deg)}
+details.help-sec>summary h3{margin:0}
+details.help-sec .help-in{margin-top:8px}
+details.help-sec .help-in .btn{margin-top:8px}

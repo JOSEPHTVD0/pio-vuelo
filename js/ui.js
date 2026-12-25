@@ -7283,6 +7283,15 @@ window.UI = (function () {
      activos y el aviso global del panel, más las notas de versión locales. */
   const RELEASE_NOTES = [
     {
+      id: 'rel-3.26.1',
+      type: 'update',
+      icon: '❓',
+      title: 'Ayuda renovada',
+      body: 'La ayuda ahora explica todo el juego en secciones desplegables: modos, multijugador y retos, amigos, clanes, racha, pasivas, ofertas, temporadas, cuenta e idioma, con accesos directos a cada panel.',
+      createdAt: Date.UTC(2026, 11, 25, 5),
+      link: 'help',
+    },
+    {
       id: 'rel-3.26.0',
       type: 'update',
       icon: '🛡️',
@@ -7746,10 +7755,22 @@ window.UI = (function () {
   function renderHelp() {
     const body = $('genBody');
     body.innerHTML = '';
-    const sec = (title, html) => {
-      const d = document.createElement('div');
+    const ver = window.PIO_VERSION || '';
+    const sec = (title, html, go, goLabel, open) => {
+      const d = document.createElement('details');
       d.className = 'help-sec';
-      d.innerHTML = '<h3>' + title + '</h3>' + html;
+      if (open) d.open = true;
+      d.innerHTML = '<summary><h3>' + title + '</h3></summary><div class="help-in">' + html + '</div>';
+      if (go) {
+        const bt = document.createElement('button');
+        bt.className = 'btn btn-small';
+        bt.textContent = goLabel || 'Abrir';
+        bt.onclick = () => {
+          SND.sfx.click();
+          openGeneric(go);
+        };
+        d.querySelector('.help-in').appendChild(bt);
+      }
       body.appendChild(d);
     };
     sec(
@@ -7759,17 +7780,86 @@ window.UI = (function () {
         '<li>Pasa entre los tubos: cada uno suma puntos y distancia.</li>' +
         '<li>Recoge monedas 🪙 y poderes; esquiva enemigos y obstáculos.</li>' +
         '<li>Al chocar termina el vuelo y se guardan monedas, XP, piezas y récord.</li>' +
+        '<li>¿Primera vez? Repite el <b>tutorial jugable</b> desde Ajustes cuando quieras.</li>' +
+        '</ul>',
+      null,
+      null,
+      true,
+    );
+    sec(
+      '🎮 Modos de juego',
+      '<ul>' +
+        '<li><b>Libre</b>: el clásico, sin límite de tiempo.</li>' +
+        '<li><b>Rompe récords</b>: ve a por tu mejor marca y a eliminaciones récord.</li>' +
+        '<li><b>Duelo</b>: compite contra la marca de otro jugador.</li>' +
+        '<li><b>Desafío diario</b>: una partida especial al día con premio.</li>' +
+        '<li><b>Zen</b>: sin monedas ni presión, solo tu mejor distancia.</li>' +
+        '<li><b>Jefe</b> y <b>Viento</b>: variantes con enemigos grandes y corrientes de aire.</li>' +
+        '<li><b>Multijugador</b>: duelo 1v1, salas de hasta 4 amigos y la Arena de 15 jugadores. Mismo mapa y mismas reglas para todos.</li>' +
+        '</ul>',
+      'pvp',
+      '🆚 Ir al multijugador',
+    );
+    sec(
+      '🆚 Multijugador y retos',
+      '<ul>' +
+        '<li>Crea una sala, comparte el <b>código</b> o entra a una pública. Hay cuenta atrás y revancha al terminar.</li>' +
+        '<li>Desde la lista de amigos pulsa <b>⚔️ Retar</b> a un amigo conectado: se abre un duelo y se guarda vuestro marcador 🆚.</li>' +
+        '<li>En las partidas online las pasivas de las aves no se aplican: es justo para todos.</li>' +
+        '<li>Si alguien hace trampas o insulta, usa 🚩 para reportarlo; el equipo lo revisa.</li>' +
         '</ul>',
     );
     sec(
-      '🎮 Modos',
+      '👥 Amigos',
       '<ul>' +
-        '<li><b>Libre</b>: el clásico sin límite de tiempo.</li>' +
-        '<li><b>Duelo</b>: compite contra la marca de otro jugador.</li>' +
-        '<li><b>Desafío diario</b>: una partida especial al día.</li>' +
-        '<li><b>Zen</b>: sin monedas, solo tu mejor distancia.</li>' +
-        '<li><b>Jefe</b> y <b>Viento</b>: variantes con enemigos y corrientes.</li>' +
+        '<li>Comparte tu <b>código de amigo</b> (📋 Copiar / 📤 Compartir) o escribe el de otro jugador.</li>' +
+        '<li>Verás quién está conectado, podrás invitarlo a tu sala y retarlo a un duelo.</li>' +
+        '<li>Necesitas conexión y tu cuenta vinculada.</li>' +
         '</ul>',
+      'friends',
+      '👥 Abrir amigos',
+    );
+    sec(
+      '🛡️ Clanes',
+      '<ul>' +
+        '<li>Crea un clan o únete con su código (desde Amigos → <b>Mi clan</b>). Hasta 20 jugadores.</li>' +
+        '<li>Cada semana todos suman las monedas que ganan jugando. La barra muestra la meta común.</li>' +
+        '<li>Meta: 1200 🪙 por miembro (mínimo 2400). Al cumplirla cada uno cobra <b>150 🪙 y 1 pieza</b>, una vez por semana.</li>' +
+        '<li>La semana empieza el lunes. Puedes salir del clan cuando quieras.</li>' +
+        '</ul>',
+      'clan',
+      '🛡️ Abrir clan',
+    );
+    sec(
+      '🔥 Racha diaria',
+      '<ul>' +
+        '<li>Entra cada día y reclama el premio: crece durante 7 días y el día 7 trae escudo y piezas.</li>' +
+        '<li>Cada semana completa suma +10% a los premios (hasta +50%).</li>' +
+        '<li>Si fallas un día, se te perdona una vez cada 7 días. Si faltas más, la racha vuelve a empezar.</li>' +
+        '</ul>',
+    );
+    sec(
+      '🐦 Aves y pasivas',
+      '<ul>' +
+        '<li>Cada ave tiene una <b>pasiva</b>: más monedas, más XP, poderes más largos o más alcance. La ves en su tarjeta de la tienda.</li>' +
+        '<li>Las aves doradas mejoran su pasiva (×1.5) y las de temporada tienen la mejor.</li>' +
+        '<li>⭐ <b>Ave del mes</b>: cada mes rota un ave comprable; su pasiva vale el doble y cuesta 20% menos.</li>' +
+        '<li>Las pasivas no actúan en el tutorial ni en las partidas online.</li>' +
+        '</ul>',
+      'shop',
+      '🛒 Ir a la tienda',
+    );
+    sec(
+      '🛒 Tienda y ofertas',
+      '<ul>' +
+        '<li>Aves, sombreros, estelas, herramientas y cajas sorpresa. Cada semana se habilitan ítems nuevos.</li>' +
+        '<li>🔥 <b>Ofertas de hoy</b>: 3 artículos con 25% menos que cambian a medianoche.</li>' +
+        '<li>⚡ <b>Relámpago</b>: un artículo al 40% menos durante 1 hora al día (la hora aparece en su tarjeta).</li>' +
+        '<li>Los ítems del Pase Prémium y de temporada no se venden: se consiguen jugando.</li>' +
+        '<li>Puedes activar la <b>confirmación de compras</b> en Ajustes.</li>' +
+        '</ul>',
+      'shop',
+      '🛒 Abrir tienda',
     );
     sec(
       '🛠 Herramientas y durabilidad',
@@ -7779,9 +7869,11 @@ window.UI = (function () {
         '<li>Si llega a 0 queda <b>rota</b>: no se gasta ni se pierde, pero no funciona hasta repararla.</li>' +
         '<li><b>Mejorar</b> sube la durabilidad máxima y reduce el desgaste; los niveles altos piden piezas 🔩.</li>' +
         '</ul>',
+      'inventory',
+      '📦 Abrir inventario',
     );
     sec(
-      '🔩 Piezas y economía',
+      '🔩 Piezas, monedas y economía',
       '<ul>' +
         '<li>Ganas 1 pieza por vuelo, +1 al llegar a 20 puntos y +1 si bates tu récord.</li>' +
         '<li>Los precios de la tienda ya incluyen el reequilibrio de la Temporada 2026.</li>' +
@@ -7789,16 +7881,74 @@ window.UI = (function () {
         '</ul>',
     );
     sec(
-      '⚙️ Ajustes',
+      '🏡 Nido',
+      '<ul>' +
+        '<li>Tu nido se decora con fondos y objetos que compras o ganas en eventos.</li>' +
+        '<li>Los fondos de temporada solo se pueden comprar mientras dura su evento.</li>' +
+        '</ul>',
+      'home',
+      '🏡 Ir al nido',
+    );
+    sec(
+      '🎭 Eventos y temporadas',
+      '<ul>' +
+        '<li>🎄 <b>Navidad</b> (1 dic – 6 ene), 🎃 <b>Halloween</b> (15 oct – 2 nov) y 💘 <b>San Valentín</b> (1 – 16 feb) cambian la interfaz y traen aves, sombreros, estelas y decoración propios.</li>' +
+        '<li>Junta monedas durante la temporada para reclamar los niveles de premio.</li>' +
+        '<li>El equipo también lanza eventos con premio por tiempo limitado: míralos en <b>Eventos</b>.</li>' +
+        '</ul>',
+      'events',
+      '🎪 Ver eventos',
+    );
+    sec(
+      '🎯 Misiones, pase y logros',
+      '<ul>' +
+        '<li><b>Misiones</b>: objetivos diarios y semanales que dan monedas, XP y piezas.</li>' +
+        '<li><b>Pase de vuelo</b>: sube de nivel jugando y reclama recompensas; el Prémium añade ítems exclusivos.</li>' +
+        '<li><b>Logros</b> y <b>Récords</b>: tu mejor marca y el ranking de la comunidad.</li>' +
+        '</ul>',
+      'missions',
+      '🎯 Ver misiones',
+    );
+    sec(
+      '📰 Novedades y avisos',
+      '<ul>' +
+        '<li>En <b>Novedades</b> verás las actualizaciones y los avisos del equipo.</li>' +
+        '<li>Si hay mantenimiento, la sección afectada muestra un aviso y vuelve sola al terminar.</li>' +
+        '</ul>',
+      'news',
+      '📰 Abrir novedades',
+    );
+    sec(
+      '👤 Cuenta y guardado',
+      '<ul>' +
+        '<li>Tu progreso se guarda en este dispositivo al instante.</li>' +
+        '<li>Vincula tu <b>cuenta</b> para guardarlo en la nube, jugar online, usar amigos, clanes y récords, y recuperarlo en otro dispositivo.</li>' +
+        '<li>Si borras los datos del sitio o usas modo incógnito sin cuenta vinculada, el progreso local se pierde.</li>' +
+        '</ul>',
+      'profile',
+      '👤 Abrir perfil',
+    );
+    sec(
+      '⚙️ Ajustes e idioma',
       '<ul>' +
         '<li>Volumen general, efectos y música; sensibilidad, límite de FPS y pantalla completa.</li>' +
         '<li>Notificaciones, animaciones de interfaz y confirmación de compras.</li>' +
-        '<li>Todo se guarda al instante en este dispositivo.</li>' +
+        '<li><b>Idioma</b>: Español, English o Português (menús y textos principales).</li>' +
         '</ul>',
+      'settings',
+      '⚙️ Abrir ajustes',
     );
     sec(
-      '💾 Guardado',
-      '<p>El progreso se guarda en <b>localStorage</b> de este navegador. Si borras los datos del sitio o usas modo incógnito, se pierde. No hay cuentas ni servidores.</p>',
+      '💬 Soporte y reportes',
+      '<ul>' +
+        '<li>¿Tienes una idea o un problema? En Ajustes → <b>Escribir al equipo</b> envía tu mensaje y verás la respuesta ahí mismo.</li>' +
+        '<li>Para reportar a un jugador usa el botón 🚩 en las salas o en la lista de amigos.</li>' +
+        '<li>Si algo falla, indica en tu mensaje qué estabas haciendo' +
+        (ver ? ' y la versión (' + ver + ')' : '') +
+        '.</li>' +
+        '</ul>',
+      'support',
+      '💬 Escribir al equipo',
     );
 
     const actions = document.createElement('div');
@@ -7812,10 +7962,10 @@ window.UI = (function () {
     };
     const b2 = document.createElement('button');
     b2.className = 'btn';
-    b2.textContent = '⚙️ Ajustes';
+    b2.textContent = '🎓 Repetir tutorial';
     b2.onclick = () => {
       SND.sfx.click();
-      openGeneric('settings');
+      if (window.UI && UI.startTutorialPlay) UI.startTutorialPlay();
     };
     actions.appendChild(b1);
     actions.appendChild(b2);
