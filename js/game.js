@@ -24,6 +24,8 @@ window.G = (function () {
   let enemies = [];
   let score = 0;
   let pipesDone = 0;
+  let nearMissStreak = 0;
+  let runNearMiss = 0;
   let coinCount = 0;
   let runSeconds = 0;
   let spawnDist = 0;
@@ -352,6 +354,8 @@ window.G = (function () {
     powers = [];
     score = 0;
     pipesDone = 0;
+    nearMissStreak = 0;
+    runNearMiss = 0;
     coinCount = 0;
     pvpKills = 0;
     pvpSelfDeath = false;
@@ -1317,9 +1321,28 @@ window.G = (function () {
             H - groundH - p.gapHalf - 4,
           );
         }
+        // Roce: mide cuánto espacio libre dejó el ave al cruzar el tubo
+        if (!p.passed && bird && !bird.dead && bird.x + bird.r > p.x && bird.x - bird.r < p.x + p.w) {
+          const clr = Math.min(bird.y - bird.r - (p.gap - p.gapHalf), p.gap + p.gapHalf - (bird.y + bird.r));
+          if (p.minClr === undefined || clr < p.minClr) p.minClr = clr;
+        }
         if (!p.passed && p.x + p.w < bird.x - bird.r) {
           p.passed = true;
           pipesDone++;
+          if (p.minClr !== undefined && p.minClr >= 0 && p.minClr < 7 && !tut && mode !== 'pvp' && mode !== 'zen') {
+            // ¡Roce! pasar rozando da una moneda de bonus y una racha de roces
+            nearMissStreak++;
+            const nb = Math.min(5, nearMissStreak);
+            SAVE.addCoins(nb);
+            SAVE.themeAddCoins(nb);
+            SAVE.clanAddCoins(nb);
+            runNearMiss++;
+            FX.text(bird.x + 24, bird.y - bird.r - 30, nearMissStreak > 1 ? '😮 ¡Roce x' + nearMissStreak + '! +' + nb : '😮 ¡Roce! +1', 15, '#ffb74d');
+            FX.ring && FX.ring(bird.x, bird.y, '#ffb74d', 34);
+            if (SND.sfx.power) SND.sfx.power();
+          } else if (p.minClr !== undefined) {
+            nearMissStreak = 0;
+          }
           const mapNow = BG.getMap();
           if (mapNow && (mapNow.pipeGlow || mapNow.accent)) {
             FX.spark(p.x + p.w * 0.5, p.gap - 10, mapNow.pipeGlow || mapNow.accent);

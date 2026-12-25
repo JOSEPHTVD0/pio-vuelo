@@ -2984,6 +2984,65 @@ section('v3.26: OFERTAS, AVE DEL MES, CLAN');
   ok(SAVE.claimClanReward(100, 100) === null, 'el premio se cobra una vez por semana');
 }
 
+section('FUZZ: operaciones aleatorias sobre SAVE (invariantes)');
+{
+  let seed = 12345;
+  const rnd = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296);
+  const pick = (a) => a[Math.floor(rnd() * a.length)];
+  SAVE.reset && SAVE.reset();
+  const types = ['skin', 'hat', 'fx', 'map'];
+  const ids = [].concat(DAT.SKINS, DAT.HATS, DAT.EFFECTS, DAT.MAPS || []).map((x) => x.id);
+  const toolIds = (DAT.TOOLS || []).map((x) => x.id);
+  const ints = [0, 1, 5, 50, 500, 5000, -1, 1e9, NaN, undefined];
+  const ops = [
+    () => SAVE.addCoins(pick(ints)),
+    () => SAVE.spendCoins(pick(ints)),
+    () => SAVE.addXp(pick(ints)),
+    () => SAVE.addParts(pick(ints)),
+    () => SAVE.spendParts(pick(ints)),
+    () => SAVE.buy(pick(types), pick(ids)),
+    () => SAVE.equip(pick(types), pick(ids)),
+    () => SAVE.buyTool && toolIds.length && SAVE.buyTool(pick(toolIds), pick([1, 2, 5])),
+    () => toolIds.length && SAVE.upToolLevel(pick(toolIds)),
+    () => toolIds.length && SAVE.wearTool(pick(toolIds)),
+    () => toolIds.length && SAVE.repairTool(pick(toolIds)),
+    () => SAVE.openBox && SAVE.openBox(pick(['common', 'rare', 'epic', 'gold'])),
+    () => SAVE.claimDaily(),
+    () => SAVE.endRun({ score: Math.floor(rnd() * 80), coins: Math.floor(rnd() * 60), pipes: Math.floor(rnd() * 80), distance: Math.floor(rnd() * 3000), kills: 0 }),
+    () => SAVE.claimPassTier && SAVE.claimPassTier(Math.floor(rnd() * 60)),
+    () => SAVE.addShield && SAVE.addShield(pick([1, 2, -1])),
+    () => SAVE.useShield && SAVE.useShield(),
+    () => SAVE.importData(SAVE.exportData()),
+  ];
+  const errs = new Map();
+  const bad = [];
+  for (let i = 0; i < 4000; i++) {
+    const k = Math.floor(rnd() * ops.length);
+    try {
+      ops[k]();
+    } catch (e) {
+      const m = k + ': ' + String(e && e.message).slice(0, 80);
+      errs.set(m, (errs.get(m) || 0) + 1);
+    }
+    const d = SAVE.get();
+    const bads = [];
+    if (!Number.isFinite(d.coins) || d.coins < 0) bads.push('coins=' + d.coins);
+    if (!Number.isFinite(d.xp || 0) || (d.xp || 0) < 0) bads.push('xp=' + d.xp);
+    if (!Number.isFinite(d.parts || 0) || (d.parts || 0) < 0) bads.push('parts=' + d.parts);
+    ['skinsOwned', 'hatsOwned', 'fxOwned', 'mapsOwned'].forEach((l) => {
+      const arr = (d[l] || []).map((x) => x.id);
+      if (new Set(arr).size !== arr.length) bads.push('dup en ' + l);
+    });
+    if (bads.length) {
+      bad.push('op ' + k + ' #' + i + ': ' + bads.join(', '));
+      break;
+    }
+  }
+  ok(bad.length === 0, 'invariantes tras 4000 operaciones aleatorias' + (bad.length ? ' — ' + bad[0] : ''));
+  const real = [...errs.keys()].filter((m) => /Cannot read|undefined|is not a function|not defined/i.test(m));
+  ok(real.length === 0, 'sin excepciones de tipo en operaciones: ' + real.slice(0, 5).join(' | '));
+}
+
 /* ---------------- Resumen ---------------- */
 console.log('\n────────────────────────────────────────');
 console.log('Pruebas superadas: ' + pass + ' · fallidas: ' + fail);

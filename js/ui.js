@@ -576,6 +576,128 @@ window.UI = (function () {
     c.restore();
   }
 
+
+  /* ---------- v3.29: ambiente del nido (luz, rayos, luciérnagas, hierba) ---------- */
+  function nestDayPhase() {
+    const h = new Date().getHours() + new Date().getMinutes() / 60;
+    if (h >= 20.5 || h < 5.5) return 'night';
+    if (h >= 18 && h < 20.5) return 'dusk';
+    if (h >= 5.5 && h < 7.5) return 'dawn';
+    return 'day';
+  }
+  function nestAmbientBack(c, bg, ms, ni, nx, ny) {
+    const dark = lumHex(bg.bg1) < 110;
+    const ph = nestDayPhase();
+    // tinte según la hora real: noche azul, atardecer naranja, amanecer rosa
+    if (!dark && ph !== 'day') {
+      c.fillStyle = ph === 'night' ? 'rgba(12,22,70,0.42)' : ph === 'dusk' ? 'rgba(255,120,40,0.16)' : 'rgba(255,150,170,0.14)';
+      c.fillRect(0, 0, NW, NH);
+      if (ph === 'night') {
+        for (let i = 0; i < 22; i++) {
+          c.globalAlpha = 0.3 + 0.7 * Math.abs(Math.sin(ms / 650 + i * 1.7));
+          c.fillStyle = '#fff';
+          c.fillRect((i * 83.1) % NW, (i * 47.3) % 100, i % 5 === 0 ? 2 : 1.2, i % 5 === 0 ? 2 : 1.2);
+        }
+        c.globalAlpha = 1;
+        const mg = c.createRadialGradient(NW - 50, 38, 2, NW - 50, 38, 38);
+        mg.addColorStop(0, 'rgba(255,255,230,0.95)');
+        mg.addColorStop(0.35, 'rgba(255,255,220,0.5)');
+        mg.addColorStop(1, 'rgba(255,255,220,0)');
+        c.fillStyle = mg;
+        c.fillRect(NW - 100, 0, 100, 90);
+      }
+    }
+    // rayos de luz (de día / amanecer)
+    if (!dark && (ph === 'day' || ph === 'dawn')) {
+      for (let i = 0; i < 3; i++) {
+        const sway = Math.sin(ms / 2600 + i * 1.9) * 10;
+        const a = 0.07 + 0.04 * Math.sin(ms / 1700 + i);
+        const x0 = NW * (0.55 + i * 0.16) + sway;
+        const g = c.createLinearGradient(x0, 0, x0 - 70, NH - 40);
+        g.addColorStop(0, 'rgba(255,248,210,' + (a * 2).toFixed(3) + ')');
+        g.addColorStop(1, 'rgba(255,248,210,0)');
+        c.fillStyle = g;
+        c.beginPath();
+        c.moveTo(x0 - 12, 0);
+        c.lineTo(x0 + 22, 0);
+        c.lineTo(x0 - 48, NH - 40);
+        c.lineTo(x0 - 112, NH - 40);
+        c.closePath();
+        c.fill();
+      }
+    }
+    // resplandor cálido bajo el nido + sombra de contacto
+    const gl = c.createRadialGradient(nx, ny + 14, 4, nx, ny + 14, 70 + 6 * Math.sin(ms / 900));
+    gl.addColorStop(0, ph === 'night' || dark ? 'rgba(255,190,90,0.38)' : 'rgba(255,230,150,0.28)');
+    gl.addColorStop(1, 'rgba(255,200,100,0)');
+    c.fillStyle = gl;
+    c.fillRect(nx - 90, ny - 70, 180, 150);
+    c.fillStyle = 'rgba(0,0,0,0.22)';
+    c.beginPath();
+    c.ellipse(nx, ny + 20, nestBase(ni.level) * 1.05, 6, 0, 0, Math.PI * 2);
+    c.fill();
+    // luciérnagas (noche/oscuro) o motas de polen (día)
+    const glow = dark || ph === 'night' || ph === 'dusk';
+    const n = glow ? 16 : 10;
+    for (let i = 0; i < n; i++) {
+      const bx = (i * 61.7 + Math.sin(ms / 1900 + i * 2.3) * 24 + ms / (glow ? 90 : 60)) % (NW + 20) - 10;
+      const by = 70 + ((i * 37.3) % 120) + Math.sin(ms / 1300 + i * 1.7) * 14;
+      const tw = 0.35 + 0.65 * Math.abs(Math.sin(ms / (glow ? 480 : 900) + i * 1.3));
+      if (glow) {
+        const fg = c.createRadialGradient(bx, by, 0, bx, by, 7);
+        fg.addColorStop(0, 'rgba(255,255,150,' + (0.9 * tw).toFixed(2) + ')');
+        fg.addColorStop(1, 'rgba(255,255,100,0)');
+        c.fillStyle = fg;
+        c.fillRect(bx - 7, by - 7, 14, 14);
+      } else {
+        c.fillStyle = 'rgba(255,255,255,' + (0.55 * tw).toFixed(2) + ')';
+        c.beginPath();
+        c.arc(bx, by, 1.5, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+    // mariposa de día
+    if (ph === 'day' && !dark) {
+      const bx = NW * 0.5 + Math.cos(ms / 2300) * 120;
+      const by = 90 + Math.sin(ms / 1500) * 22 + Math.sin(ms / 3100) * 10;
+      const w = Math.abs(Math.sin(ms / 70)) * 5 + 1;
+      c.fillStyle = '#ff8ad8';
+      c.beginPath();
+      c.ellipse(bx - 2, by, w, 4, -0.5, 0, Math.PI * 2);
+      c.ellipse(bx + 2, by, w, 4, 0.5, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = '#4a2a60';
+      c.fillRect(bx - 0.6, by - 3, 1.2, 6);
+    }
+  }
+  function nestAmbientFront(c, bg, ms) {
+    // hierba en primer plano que se mece
+    const dark = lumHex(bg.bg1) < 110;
+    c.fillStyle = dark ? 'rgba(20,60,50,0.9)' : 'rgba(46,125,50,0.85)';
+    const baseY = NH - 6;
+    for (let x = -4; x < NW + 6; x += 7) {
+      const h = 14 + ((x * 13) % 11);
+      const sw = Math.sin(ms / 700 + x * 0.21) * 3;
+      c.beginPath();
+      c.moveTo(x, baseY + 8);
+      c.quadraticCurveTo(x + sw * 0.5, baseY - h * 0.5, x + sw, baseY - h);
+      c.quadraticCurveTo(x + 3 + sw * 0.4, baseY - h * 0.4, x + 5, baseY + 8);
+      c.closePath();
+      c.fill();
+    }
+    c.fillStyle = 'rgba(255,255,255,0.18)';
+    for (let x = 3; x < NW; x += 29) {
+      const sw = Math.sin(ms / 700 + x * 0.21) * 3;
+      c.fillRect(x + sw * 0.8, baseY - 14 - ((x * 13) % 11) * 0.5, 1.2, 8);
+    }
+    // viñeta suave
+    const vg = c.createRadialGradient(NW / 2, NH / 2, NH * 0.45, NW / 2, NH / 2, NW * 0.65);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(1, 'rgba(0,10,30,0.28)');
+    c.fillStyle = vg;
+    c.fillRect(0, 0, NW, NH);
+  }
+
   function drawNestScene(c, S, ms) {
     const s = SAVE.get();
     const dc = s.nest.decor;
@@ -604,6 +726,7 @@ window.UI = (function () {
     const nx = NW / 2;
     const ny = NH - 48 - 30;
     const base = nestBase(ni.level);
+    nestAmbientBack(c, bg, ms, ni, nx, ny);
 
     // huevos incubando junto al nido (tiempo real)
     c.save();
@@ -651,6 +774,7 @@ window.UI = (function () {
       golden: !!skin.golden,
       ghost: false,
     });
+    nestAmbientFront(c, bg, ms);
   }
 
   function showLoading() {
@@ -7283,6 +7407,15 @@ window.UI = (function () {
      activos y el aviso global del panel, más las notas de versión locales. */
   const RELEASE_NOTES = [
     {
+      id: 'rel-3.29.0',
+      type: 'update',
+      icon: '🪺',
+      title: 'Nido renovado y nueva mecánica: Roce',
+      body: 'El nido ahora cambia con la hora real (amanecer, día, atardecer y noche con luna, estrellas y luciérnagas), con rayos de luz, mariposa, hierba que se mece, resplandor bajo el nido y un marco dorado. Nueva mecánica 😮 Roce: cruza los tubos rozando el borde para ganar monedas extra en racha. Además, revisión general de errores.',
+      createdAt: Date.UTC(2026, 11, 25, 8),
+      link: 'home',
+    },
+    {
       id: 'rel-3.28.0',
       type: 'update',
       icon: '🎨',
@@ -7797,6 +7930,7 @@ window.UI = (function () {
         '<li>Toca la pantalla o pulsa <kbd>Espacio</kbd> / <kbd>↑</kbd> para aletear.</li>' +
         '<li>Pasa entre los tubos: cada uno suma puntos y distancia.</li>' +
         '<li>Recoge monedas 🪙 y poderes; esquiva enemigos y obstáculos.</li>' +
+        '<li>😮 <b>Roce</b>: si cruzas un tubo rozando el borde (casi sin espacio) ganas monedas extra, y cada roce seguido paga más (hasta +5).</li>' +
         '<li>Al chocar termina el vuelo y se guardan monedas, XP, piezas y récord.</li>' +
         '<li>¿Primera vez? Repite el <b>tutorial jugable</b> desde Ajustes cuando quieras.</li>' +
         '</ul>',
@@ -9122,7 +9256,7 @@ window.UI = (function () {
     cv.width = 720;
     cv.height = 480;
     cv.style.cssText =
-      'width:100%;max-width:540px;height:auto;margin:0 auto;display:block;border-radius:20px;border:3px solid rgba(255,255,255,.8);box-shadow:0 10px 26px rgba(8,20,60,.4);';
+      'width:100%;max-width:540px;height:auto;margin:0 auto;display:block;border-radius:22px;border:3px solid rgba(255,255,255,.85);box-shadow:0 12px 30px rgba(8,20,60,.45),0 0 0 4px rgba(255,214,102,.25),0 0 28px rgba(255,214,102,.25);';
     const c = cv.getContext('2d');
     drawNestScene(c, 2, performance.now());
     tb.appendChild(cv);
