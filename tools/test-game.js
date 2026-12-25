@@ -2950,6 +2950,40 @@ section('RACHA DIARIA, MARCADOR CON AMIGOS (v3.25)');
   ok(SAVE.getH2H('nadie') === null, 'sin marcador con desconocidos');
 }
 
+section('v3.26: OFERTAS, AVE DEL MES, CLAN');
+{
+  const t0 = new Date(2027, 2, 10, 9, 0, 0).getTime();
+  const dd = DAT.dailyDeals(t0), dd2 = DAT.dailyDeals(t0 + 3600000), dd3 = DAT.dailyDeals(t0 + 86400000);
+  ok(dd.deals.length === 3, 'hay 3 ofertas del día');
+  ok(JSON.stringify(dd.deals) === JSON.stringify(dd2.deals), 'las ofertas son iguales todo el día');
+  ok(JSON.stringify(dd.deals) !== JSON.stringify(dd3.deals), 'cambian al día siguiente');
+  ok(dd.deals.every((d) => d.price < d.base && d.pct === 25), 'todas rebajan 25%');
+  ok(dd.flash && dd.flash.pct === 40 && dd.flash.to - dd.flash.from === 3600000, 'relámpago de 1 hora al 40%');
+  ok(!dd.flash.active, 'a las 9:00 el relámpago aún no está activo');
+  const during = DAT.dailyDeals(dd.flash.from + 60000);
+  ok(during.flash.active, 'activo dentro de su hora');
+  const after = DAT.dailyDeals(dd.flash.to + 1000);
+  ok(!after.flash.active, 'termina después de 1 hora');
+  const d0 = dd.deals[0];
+  const it = (d0.type === 'skin' ? DAT.SKINS : d0.type === 'hat' ? DAT.HATS : DAT.EFFECTS).find((x) => x.id === d0.id);
+  ok(DAT.dealPrice(d0.type, it, t0) <= Math.round(it.price * 0.75), 'dealPrice aplica la oferta');
+  ok(DAT.dealPrice('skin', DAT.getSkin('classic'), t0) === DAT.getSkin('classic').price, 'sin oferta, precio normal');
+  const b1 = DAT.birdOfMonth(t0), b2 = DAT.birdOfMonth(new Date(2027, 3, 10).getTime());
+  ok(b1 && b1.id && !b1.theme, 'hay ave del mes comprable');
+  ok(b1.id !== (b2 && b2.id), 'el ave del mes rota cada mes');
+  const w = SAVE.weekKeyOf(new Date(2026, 11, 28).getTime());
+  ok(/^\d{4}-W\d{2}$/.test(w), 'semana ISO válida: ' + w);
+  SAVE.reset && SAVE.reset();
+  const c0 = SAVE.clanInfo();
+  SAVE.clanAddCoins(100);
+  ok(SAVE.clanInfo().coins === c0.coins + 100, 'las monedas de la semana suman al clan');
+  const co = SAVE.get().coins;
+  ok(SAVE.claimClanReward(10, 100) === null, 'sin meta no hay premio');
+  const r = SAVE.claimClanReward(100, 100);
+  ok(r && SAVE.get().coins === co + 150, 'meta cumplida: +150 monedas');
+  ok(SAVE.claimClanReward(100, 100) === null, 'el premio se cobra una vez por semana');
+}
+
 /* ---------------- Resumen ---------------- */
 console.log('\n────────────────────────────────────────');
 console.log('Pruebas superadas: ' + pass + ' · fallidas: ' + fail);

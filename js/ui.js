@@ -2361,6 +2361,14 @@ window.UI = (function () {
     sh.className = 'btn btn-small';
     sh.textContent = '📤 Compartir';
     acts.append(cp, sh);
+    const cl = document.createElement('button');
+    cl.className = 'btn btn-small';
+    cl.textContent = '🛡️ Mi clan';
+    cl.onclick = () => {
+      SND.sfx.click();
+      openGeneric('clan');
+    };
+    acts.appendChild(cl);
     me.appendChild(acts);
     body.appendChild(me);
     CLOUD.friendsMyCode()
@@ -2412,6 +2420,267 @@ window.UI = (function () {
     list.id = 'friendsList';
     body.appendChild(list);
     paintFriendsList();
+  }
+
+
+  /* ---------- v3.26: ofertas del día, ave del mes ---------- */
+  function buildDealsBar(refresh) {
+    const wrap = document.createElement('div');
+    wrap.className = 'deals-bar';
+    const s = SAVE.get();
+    const dd = DAT.dailyDeals();
+    const ownedOf = (type) => (type === 'hat' ? s.hatsOwned : type === 'fx' ? s.fxOwned : s.skinsOwned);
+    const itemOf = (type, id) => (type === 'hat' ? DAT.getHat(id) : type === 'fx' ? DAT.getFx(id) : DAT.getSkin(id));
+    const catOf = (type) => (type === 'hat' ? 'hats' : type === 'fx' ? 'fx' : 'skins');
+    const mk = (d, flash) => {
+      const it = itemOf(d.type, d.id);
+      const own = SAVE.owns(ownedOf(d.type), d.id);
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'deal' + (flash ? ' flash' : '') + (own ? ' own' : '');
+      const live = flash ? d.active : true;
+      b.innerHTML =
+        '<span class="d-tag">' + (flash ? '⚡ -' + d.pct + '%' : '-' + d.pct + '%') + '</span>' +
+        '<span class="d-name"></span>' +
+        '<span class="d-price">' + (own ? '✔ Ya lo tienes' : live ? '<s>' + d.base + '</s> ' + d.price + ' 🪙' : '🕐 ' + d.hour + ':00') + '</span>';
+      b.querySelector('.d-name').textContent = (d.type === 'hat' ? '🎩 ' : d.type === 'fx' ? '💫 ' : '🐤 ') + d.name;
+      b.onclick = () => {
+        SND.sfx.click();
+        if (own) return toast('Ya tienes ' + d.name, 'info');
+        if (!live) return toast('⚡ La oferta relámpago empieza a las ' + d.hour + ':00 y dura 1 hora', 'info');
+        buyItem(catOf(d.type), Object.assign({}, it, { price: d.base }), ownedOf(d.type));
+        if (refresh) setTimeout(refresh, 60);
+      };
+      return b;
+    };
+    const head = document.createElement('div');
+    head.className = 'deals-head';
+    head.textContent = '🔥 Ofertas de hoy · cambian a medianoche';
+    wrap.appendChild(head);
+    const row = document.createElement('div');
+    row.className = 'deals-row';
+    dd.deals.forEach((d) => row.appendChild(mk(d, false)));
+    if (dd.flash) row.appendChild(mk(dd.flash, true));
+    wrap.appendChild(row);
+    const bom = DAT.birdOfMonth();
+    if (bom) {
+      const pk = DAT.skinPerk(bom.id);
+      const m = document.createElement('div');
+      m.className = 'bom';
+      m.textContent = '⭐ Ave del mes: ' + bom.name + (pk ? ' · pasiva doble (' + pk.text + ')' : '') + ' · -20% en la tienda';
+      wrap.appendChild(m);
+    }
+    return wrap;
+  }
+
+  /* ---------- v3.26: clanes ---------- */
+  let clanUn = null;
+  let clanSnap = undefined;
+  function clanGoal(n) {
+    return Math.max(2400, 1200 * n);
+  }
+  function renderClan() {
+    const body = $('genBody');
+    body.innerHTML = '';
+    if (!window.CLOUD || !CLOUD.clanWatch || !mpServerReady()) {
+      const n = document.createElement('div');
+      n.className = 'panel-note';
+      n.textContent = '🌐 Necesitas conexión y tu cuenta para usar los clanes.';
+      body.appendChild(n);
+      return;
+    }
+    const box = document.createElement('div');
+    box.id = 'clanBox';
+    box.innerHTML = '<div class="panel-note">Cargando tu clan…</div>';
+    body.appendChild(box);
+    if (clanUn) clanUn();
+    clanUn = CLOUD.clanWatch((snap) => {
+      if (currentGeneric !== 'clan') {
+        if (clanUn) clanUn();
+        clanUn = null;
+        return;
+      }
+      clanSnap = snap;
+      paintClan();
+    });
+    try {
+      const ci = SAVE.clanInfo();
+      CLOUD.clanSync(ci.wk, ci.coins, true);
+    } catch (e) {}
+  }
+  function paintClan() {
+    const box = document.getElementById('clanBox');
+    if (!box) return;
+    box.innerHTML = '';
+    const ci = SAVE.clanInfo();
+    const err = (e) => toast('⚠️ ' + ((e && e.message) || 'No se pudo completar'), 'warning');
+    if (!clanSnap) {
+      const c = document.createElement('div');
+      c.className = 'mpx-card';
+      c.innerHTML =
+        '<h4>🛡️ Crea tu clan</h4><p class="mpx-note">Hasta 20 jugadores suman monedas cada semana. Si llegan a la meta, todos cobran premio.</p>' +
+        '<div class="fr-add"><input id="clanName" maxlength="16" placeholder="Nombre del clan" autocomplete="off" /><button class="btn btn-play" id="clanCreate">Crear</button></div>';
+      const j = document.createElement('div');
+      j.className = 'mpx-card';
+      j.innerHTML =
+        '<h4>🔑 Unirme con un código</h4><div class="fr-add"><input id="clanCode" maxlength="6" placeholder="Código del clan" autocomplete="off" autocapitalize="characters" /><button class="btn btn-play" id="clanJoin">Unirme</button></div>';
+      box.append(c, j);
+      c.querySelector('#clanCreate').onclick = () =>
+        CLOUD.clanCreate(c.querySelector('#clanName').value, ci.wk, ci.coins)
+          .then(() => {
+            toast('🛡️ ¡Clan creado!', 'good');
+            SND.sfx.buy();
+          })
+          .catch(err);
+      j.querySelector('#clanJoin').onclick = () =>
+        CLOUD.clanJoin(j.querySelector('#clanCode').value, ci.wk, ci.coins)
+          .then(() => toast('🛡️ ¡Te uniste al clan!', 'good'))
+          .catch(err);
+      return;
+    }
+    const cs = clanSnap;
+    const week = cs.members.filter((m) => m.wk === ci.wk);
+    const total = week.reduce((a, m) => a + (Number(m.coins) || 0), 0);
+    const goal = clanGoal(cs.members.length);
+    const pct = Math.min(100, Math.round((total / goal) * 100));
+    const hero = document.createElement('div');
+    hero.className = 'mpx-card clan-hero';
+    hero.innerHTML =
+      '<h4></h4><div class="clan-code">Código: <b></b> · ' + cs.members.length + '/20 jugadores</div>' +
+      '<div class="clan-bar"><i style="width:' + pct + '%"></i></div>' +
+      '<div class="clan-goal">Meta de la semana: <b>' + total + '</b> / ' + goal + ' 🪙 (' + pct + '%)</div>';
+    hero.querySelector('h4').textContent = '🛡️ ' + cs.info.name;
+    hero.querySelector('.clan-code b').textContent = cs.id;
+    const acts = document.createElement('div');
+    acts.className = 'mpx-row';
+    const done = total >= goal;
+    const claim = document.createElement('button');
+    claim.className = 'btn btn-small ' + (done && !ci.claimed ? 'btn-play' : '');
+    claim.textContent = ci.claimed ? '✔ Premio cobrado' : done ? '🎁 Cobrar premio (+150 🪙 +1 🔩)' : '🔒 Faltan ' + (goal - total) + ' 🪙';
+    claim.disabled = !done || ci.claimed;
+    claim.onclick = () => {
+      const r = SAVE.claimClanReward(total, goal);
+      if (r) {
+        SND.sfx.buy();
+        FX.confetti(400, 150);
+        toast('🎁 ¡Premio del clan! +150 🪙 +1 🔩', 'good');
+        $('genCoins').textContent = SAVE.get().coins;
+        paintClan();
+      }
+    };
+    const cp = document.createElement('button');
+    cp.className = 'btn btn-small';
+    cp.textContent = '📤 Invitar';
+    cp.onclick = () => {
+      const txt = '🛡️ Únete a mi clan en Pío Vuelo: Amigos → Clan → código ' + cs.id;
+      try {
+        if (navigator.share) navigator.share({ text: txt });
+        else navigator.clipboard.writeText(txt).then(() => toast('Invitación copiada', 'good'));
+      } catch (e) {
+        toast(txt, 'info');
+      }
+    };
+    const lv = document.createElement('button');
+    lv.className = 'btn btn-small';
+    lv.textContent = '🚪 Salir';
+    lv.onclick = () =>
+      confirmAction('Salir del clan', '¿Seguro que quieres salir de ' + cs.info.name + '?', () =>
+        CLOUD.clanLeave().then(() => toast('Saliste del clan', 'info')).catch(err),
+      );
+    acts.append(claim, cp, lv);
+    hero.appendChild(acts);
+    box.appendChild(hero);
+    const lst = document.createElement('div');
+    lst.className = 'mpx-card';
+    lst.innerHTML = '<h4>👥 Aporte de esta semana</h4>';
+    cs.members
+      .slice()
+      .sort((a, b) => (b.wk === ci.wk ? b.coins : 0) - (a.wk === ci.wk ? a.coins : 0))
+      .forEach((m, i) => {
+        const r = document.createElement('div');
+        r.className = 'clan-row' + (m.uid === cs.info.owner ? ' owner' : '');
+        const nm = document.createElement('span');
+        nm.textContent = (i + 1) + '. ' + m.name + (m.uid === cs.info.owner ? ' 👑' : '');
+        const cn = document.createElement('b');
+        cn.textContent = (m.wk === ci.wk ? m.coins : 0) + ' 🪙';
+        r.append(nm, cn);
+        lst.appendChild(r);
+      });
+    box.appendChild(lst);
+  }
+
+  /* ---------- v3.26: soporte ---------- */
+  function renderSupport() {
+    const body = $('genBody');
+    body.innerHTML = '';
+    if (!window.CLOUD || !CLOUD.supportSend || !mpServerReady()) {
+      const n = document.createElement('div');
+      n.className = 'panel-note';
+      n.textContent = '🌐 Necesitas conexión y tu cuenta para escribir al equipo.';
+      body.appendChild(n);
+      return;
+    }
+    const card = document.createElement('div');
+    card.className = 'mpx-card';
+    card.innerHTML =
+      '<h4>💬 Cuéntanos</h4><p class="mpx-note">Envía una sugerencia o un problema. El equipo te responderá aquí mismo.</p>' +
+      '<div class="mpx-row" id="spKind"></div>' +
+      '<textarea id="spText" maxlength="300" rows="4" placeholder="Escribe tu mensaje (máx. 300 letras)" class="sp-text"></textarea>' +
+      '<button class="btn btn-play" id="spSend">Enviar</button>';
+    body.appendChild(card);
+    let kind = 'sugerencia';
+    const kinds = card.querySelector('#spKind');
+    [['sugerencia', '💡 Sugerencia'], ['problema', '🐞 Problema'], ['otro', '❓ Otro']].forEach((k) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mpx-tab' + (kind === k[0] ? ' on' : '');
+      b.textContent = k[1];
+      b.onclick = () => {
+        kind = k[0];
+        kinds.querySelectorAll('.mpx-tab').forEach((x) => x.classList.toggle('on', x === b));
+      };
+      kinds.appendChild(b);
+    });
+    const mine = document.createElement('div');
+    mine.id = 'spMine';
+    body.appendChild(mine);
+    const load = () =>
+      CLOUD.supportMine()
+        .then((list) => {
+          mine.innerHTML = '';
+          if (!list.length) return;
+          const c = document.createElement('div');
+          c.className = 'mpx-card';
+          c.innerHTML = '<h4>📨 Tus mensajes</h4>';
+          list.forEach((t) => {
+            const r = document.createElement('div');
+            r.className = 'sp-msg';
+            const q = document.createElement('div');
+            q.textContent = (t.kind === 'problema' ? '🐞 ' : t.kind === 'sugerencia' ? '💡 ' : '❓ ') + t.text;
+            r.appendChild(q);
+            const a = document.createElement('div');
+            a.className = 'sp-reply';
+            a.textContent = t.reply ? '💬 Equipo: ' + t.reply : '⏳ Pendiente de respuesta';
+            r.appendChild(a);
+            c.appendChild(r);
+          });
+          mine.appendChild(c);
+        })
+        .catch(() => {});
+    card.querySelector('#spSend').onclick = (ev) => {
+      const btn = ev.currentTarget;
+      if (btn.disabled) return;
+      btn.disabled = true;
+      CLOUD.supportSend(kind, card.querySelector('#spText').value)
+        .then(() => {
+          card.querySelector('#spText').value = '';
+          toast('📨 ¡Mensaje enviado! Gracias.', 'good');
+          return load();
+        })
+        .catch((e) => toast('⚠️ ' + ((e && e.message) || 'No se pudo enviar'), 'warning'))
+        .then(() => (btn.disabled = false));
+    };
+    load();
   }
 
   function renderMultiplayer() {
@@ -3904,6 +4173,12 @@ window.UI = (function () {
       const oldCloud = $('genBody').querySelector('.lb-cloud');
       if (oldCloud && oldCloud.__stopCloud) oldCloud.__stopCloud();
     }
+    if (kind !== 'clan' && clanUn) {
+      try {
+        clanUn();
+      } catch (e) {}
+      clanUn = null;
+    }
     currentGeneric = kind;
     $('screen-generic').classList.remove('hidden');
     $('screen-generic').classList.toggle('is-shop', kind === 'shop');
@@ -3930,6 +4205,8 @@ window.UI = (function () {
       news: 'NOVEDADES',
       pvp: 'MULTIJUGADOR',
       friends: 'AMIGOS',
+      clan: 'CLAN',
+      support: 'SOPORTE',
     };
     $('genTitle').textContent = titles[kind] || '';
     $('genCoins').textContent = SAVE.get().coins;
@@ -3976,6 +4253,12 @@ window.UI = (function () {
       case 'friends':
         renderFriends();
         break;
+      case 'clan':
+        renderClan();
+        break;
+      case 'support':
+        renderSupport();
+        break;
       default:
         break;
     }
@@ -3999,6 +4282,8 @@ window.UI = (function () {
     events: { ico: '🎉', t: 'Eventos' },
     news: { ico: '🔔', t: 'Novedades', search: '.news-card' },
     friends: { ico: '👥', t: 'Amigos' },
+    clan: { ico: '🛡️', t: 'Clan' },
+    support: { ico: '💬', t: 'Soporte' },
   };
   let panelObs = null;
   function panelSummary(kind) {
@@ -4245,6 +4530,10 @@ window.UI = (function () {
       nextWeekPreview() ||
       '📅 Hoy es la Semana ' + DAT.curWeek() + ' · cada semana se habilitan 2 ítems nuevos.';
     body.appendChild(info);
+    body.appendChild(buildDealsBar(() => {
+      activeCat = activeCat || 'skins';
+      drawShopItems(activeCat);
+    }));
 
     const panel = document.createElement('div');
     panel.className = 'shop-prev';
@@ -4468,6 +4757,8 @@ window.UI = (function () {
     // la anterior, para que la tienda se sienta viva en vez de estática.
     let animIdx = 0;
 
+    const vt0 = cat === 'hats' ? 'hat' : cat === 'fx' ? 'fx' : 'skin';
+    const bom = cat === 'skins' ? DAT.birdOfMonth() : null;
     function addItem(item) {
       const isEquipped = equals === item.id;
       const locked = lockedByWeek[item.week];
@@ -4480,7 +4771,7 @@ window.UI = (function () {
         (locked ? ' locked-week' : '') +
         (DAT.isExclusive(item) ? ' exclusive-item' : '') +
         (DAT.isNewThisWeek && DAT.isNewThisWeek(item) ? ' new-item' : '') +
-        (!SAVE.owns(ownedList, item.id) && s.coins < item.price ? ' cant-afford' : '');
+        (!SAVE.owns(ownedList, item.id) && s.coins < DAT.dealPrice(vt0, item) ? ' cant-afford' : '');
       div.style.animationDelay = Math.min(animIdx++, 14) * 0.035 + 's';
       const art = document.createElement('div');
       art.className = 'i-art';
@@ -4519,6 +4810,7 @@ window.UI = (function () {
           ? ' ⭐' + SAVE.skinStage(item.id)
           : '');
       div.appendChild(nm);
+      if (bom && bom.id === item.id) nm.textContent += ' ⭐';
       const rar = document.createElement('div');
       rar.className = 'i-rarity' + (DAT.isExclusive(item) ? ' excl' : '');
       rar.textContent = DAT.rarityOf(item) + (item.theme ? ' · 🎭 Temporada' : DAT.isExclusive(item) ? ' · 🎫 Prémium' : '');
@@ -4543,8 +4835,12 @@ window.UI = (function () {
           toast('Se habilitará en la Semana ' + item.week, 'info');
         };
       } else if (!SAVE.owns(ownedList, item.id)) {
-        pr.innerHTML = '<div class="coin-ico"></div> ' + item.price + ' · Comprar';
-        if (s.coins < item.price) pr.style.color = '#ff8a80';
+        const dp = DAT.dealPrice(vt0, item);
+        pr.innerHTML =
+          '<div class="coin-ico"></div> ' +
+          (dp < item.price ? '<s class="old-price">' + item.price + '</s> ' + dp : dp) +
+          ' · Comprar';
+        if (s.coins < dp) pr.style.color = '#ff8a80';
         div.appendChild(pr);
         div.onclick = () => buyItem(cat, item, ownedList);
       } else if (isEquipped) {
@@ -5040,7 +5336,8 @@ window.UI = (function () {
   function buyItem(cat, item, ownedList, confirmed) {
     const s = SAVE.get();
     const vt = cat === 'hats' ? 'hat' : cat === 'fx' ? 'fx' : 'skin';
-    if (s.coins < item.price) {
+    const dprice = DAT.dealPrice(vt, item);
+    if (s.coins < dprice) {
       SND.sfx.deny();
       toast('No tienes suficientes monedas 💤', '');
       return;
@@ -5048,7 +5345,7 @@ window.UI = (function () {
     if (!confirmed && s.set.confirmBuy) {
       confirmAction(
         'Comprar ' + item.name,
-        'Precio: ' + item.price + ' 🪙 · Saldo: ' + s.coins + ' 🪙\nSe equipará automáticamente.',
+        'Precio: ' + dprice + ' 🪙' + (dprice < item.price ? ' (antes ' + item.price + ')' : '') + ' · Saldo: ' + s.coins + ' 🪙\nSe equipará automáticamente.',
         () => buyItem(cat, item, ownedList, true),
       );
       return;
@@ -6986,6 +7283,15 @@ window.UI = (function () {
      activos y el aviso global del panel, más las notas de versión locales. */
   const RELEASE_NOTES = [
     {
+      id: 'rel-3.26.0',
+      type: 'update',
+      icon: '🛡️',
+      title: 'Clanes, ofertas del día y ave del mes',
+      body: 'Crea o únete a un clan de hasta 20 jugadores: sumáis monedas cada semana y, si llegáis a la meta, todos cobran premio (Amigos → Mi clan). La tienda estrena 3 ofertas del día con 25% menos y una oferta relámpago de 1 hora al 40%. Cada mes hay un Ave del mes con la pasiva al doble y 20% de descuento. Y en Ajustes puedes escribir al equipo con sugerencias o problemas y recibir respuesta.',
+      createdAt: Date.UTC(2026, 11, 25, 4),
+      link: 'shop',
+    },
+    {
       id: 'rel-3.25.0',
       type: 'update',
       icon: '🔥',
@@ -7806,6 +8112,18 @@ window.UI = (function () {
     });
     langRow.appendChild(langWrap);
     gGame.appendChild(langRow);
+    const supRow = document.createElement('div');
+    supRow.className = 'set-row';
+    supRow.innerHTML = '<span>💬 Soporte y sugerencias</span>';
+    const supBtn = document.createElement('button');
+    supBtn.className = 'btn btn-small';
+    supBtn.textContent = 'Escribir al equipo';
+    supBtn.onclick = () => {
+      SND.sfx.click();
+      openGeneric('support');
+    };
+    supRow.appendChild(supBtn);
+    gGame.appendChild(supRow);
     const langNote = document.createElement('div');
     langNote.className = 'set-note';
     langNote.textContent =

@@ -505,6 +505,7 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
       calendar: 'Calendario de eventos',
       alerts: 'Alertas automáticas',
       reports: 'Reportes de jugadores',
+      support: 'Centro de soporte',
       templates: 'Plantillas de mensajes y eventos',
       sales: 'Ranking de ventas',
       uicfg: 'Interfaz y secciones',
@@ -586,6 +587,7 @@ function loadSection() {
   if (currentSection === 'audit') paintPerms();
   if (currentSection === 'alerts') loadAlerts();
   if (currentSection === 'reports') loadReports();
+  if (currentSection === 'support') loadSupport();
   if (currentSection === 'templates') loadTemplates();
   if (currentSection === 'sales') loadSales();
   if (currentSection === 'players') loadPlayers($('playerSearch').value.trim());
@@ -4809,6 +4811,7 @@ const ROOM_STATE = { waiting: '⏳ En espera', playing: '🎮 Jugando', finished
 
 /* ---------- Centro de control ---------- */
 async function loadControl() {
+  loadDailySummary();
   try {
     const [rooms, duels, pres, news, evs, cfg, logs] = await Promise.all([
       get(ref(rtdb, 'rooms')).catch(() => ({ val: () => null })),
@@ -5152,7 +5155,15 @@ async function computeAlerts() {
     .forEach((u) =>
       out.push({ sev: 'high', ico: '🕵️', t: 'Jugador sospechoso: ' + per[u].name, d: per[u].n + ' reportes abiertos (' + Object.keys(per[u].reasons).join(', ') + ').', go: 'reports' }),
     );
-  return { alerts: out, errs, openReports: open.length };
+  let openSupport = 0;
+  try {
+    const sv = (await get(ref(rtdb, 'support'))).val() || {};
+    Object.keys(sv).forEach((u) => Object.keys(sv[u] || {}).forEach((t) => sv[u][t] && sv[u][t].status === 'open' && openSupport++));
+  } catch (e) {
+    /* sin permiso o sin datos */
+  }
+  if (openSupport >= 5) out.push({ sev: 'mid', ico: '💬', t: 'Mensajes de soporte sin responder', d: openSupport + ' mensajes esperan respuesta.', go: 'support' });
+  return { alerts: out, errs, openReports: open.length, openSupport };
 }
 function setBadge(id, n) {
   const b = $(id);
@@ -5165,6 +5176,7 @@ async function refreshAlertBadges() {
     const r = await computeAlerts();
     setBadge('alertsBadge', r.alerts.length);
     setBadge('reportsBadge', r.openReports);
+    setBadge('supportBadge', r.openSupport || 0);
     return r;
   } catch (e) {
     return null;
@@ -5280,6 +5292,151 @@ async function resolveReport(r, status) {
 }
 $('rpRefresh').onclick = loadReports;
 $('rpAll').onchange = loadReports;
+
+/* ====================== Centro de soporte (v1.8) ====================== */
+const SP_KIND = { sugerencia: '💡 Sugerencia', problema: '🐞 Problema', otro: '❓ Otro' };
+async function loadSupport() {
+  const box = $('spList');
+  box.textContent = 'Cargando…';
+  try {
+    const v = (await get(ref(rtdb, 'support'))).val() || {};
+    let list = [];
+    Object.keys(v).forEach((u) => Object.keys(v[u] || {}).forEach((t) => list.push({ uid: u, tid: t, ...v[u][t] })));
+    const openN = list.filter((x) => x.status === 'open').length;
+    setBadge('supportBadge', openN);
+    if (!$('spAll').checked) list = list.filter((x) => x.status === 'open');
+    list.sort((a, b) => num(b.at) - num(a.at));
+    if (!list.length) {
+      box.textContent = $('spAll').checked ? 'No hay mensajes.' : '✅ No hay mensajes sin responder.';
+      return;
+    }
+    box.innerHTML = '';
+    list.forEach((m) => {
+      const row = document.createElement('div');
+      row.style.cssText = 'padding:10px 0;border-top:1px solid rgba(255,255,255,.1)';
+      const st = m.status === 'open' ? '🟠 Sin responder' : m.status === 'answered' ? '🟢 Respondido' : '⚪ Cerrado';
+      const head = document.createElement('div');
+      head.innerHTML = '<b>' + esc(m.fromName || '?') + '</b> · ' + (SP_KIND[m.kind] || m.kind) + ' <small>· ' + st + ' · hace ' + ago(m.at) + (m.v ? ' · v' + esc(m.v) : '') + '</small>';
+      const txt = document.createElement('div');
+      txt.style.cssText = 'margin:4px 0;white-space:pre-wrap';
+      txt.textContent = m.text;
+      row.append(head, txt);
+      if (m.reply) {
+        const rp = document.createElement('div');
+        rp.className = 'muted';
+        rp.textContent = '↪ Tu respuesta: ' + m.reply;
+        row.appendChild(rp);
+      }
+      const ta = document.createElement('textarea');
+      ta.maxLength = 300;
+      ta.rows = 2;
+      ta.placeholder = 'Escribe la respuesta (máx. 300 letras)';
+      ta.style.cssText = 'width:100%;margin:6px 0';
+      if (m.status === 'open') row.appendChild(ta);
+      const act = document.createElement('div');
+      act.className = 'row wrap';
+      const mk = (label, cls, fn) => {
+        const b = document.createElement('button');
+        b.className = 'btn ' + cls;
+        b.textContent = label;
+        b.onclick = fn;
+        act.appendChild(b);
+      };
+      if (m.status === 'open')
+        mk('📨 Responder', 'primary', () => answerSupport(m, ta.value.trim(), 'answered'));
+      if (m.status === 'open') mk('✖ Cerrar sin responder', '', () => answerSupport(m, '', 'closed'));
+      mk('👤 Ver jugador', '', () => {
+        document.querySelector('.nav-btn[data-section="players"]').click();
+        $('playerSearch').value = m.uid;
+        loadPlayers(m.uid);
+      });
+      if (m.status !== 'open')
+        mk('🗑️ Borrar', 'danger', async () => {
+          await remove(ref(rtdb, 'support/' + m.uid + '/' + m.tid));
+          loadSupport();
+        });
+      row.appendChild(act);
+      box.appendChild(row);
+    });
+  } catch (e) {
+    box.textContent = 'No se pudo cargar: ' + e.message;
+  }
+}
+async function answerSupport(m, reply, status) {
+  if (status === 'answered' && reply.length < 2) return toast('Escribe una respuesta', true);
+  try {
+    const upd = { status };
+    if (status === 'answered') upd.reply = reply.slice(0, 300);
+    await update(ref(rtdb, 'support/' + m.uid + '/' + m.tid), upd);
+    await audit('soporte', 'support', m.tid, (status === 'answered' ? 'Respondió' : 'Cerró') + ' un mensaje de ' + (m.fromName || m.uid), reply.slice(0, 80));
+    toast(status === 'answered' ? 'Respuesta enviada' : 'Mensaje cerrado');
+    loadSupport();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+$('spRefresh').onclick = loadSupport;
+$('spAll').onchange = loadSupport;
+
+/* ====================== Resumen del día (v1.8) ====================== */
+async function loadDailySummary() {
+  const kp = $('dsKpis');
+  if (!kp) return;
+  try {
+    const now = Date.now();
+    const DAY = 86400000;
+    const [pl, errSnap, repSnap, supSnap, audSnap] = await Promise.all([
+      getDocs(collection(db, 'players')).catch(() => ({ size: 0, forEach() {} })),
+      get(ref(rtdb, 'clientErrors')).catch(() => null),
+      get(ref(rtdb, 'reports')).catch(() => null),
+      get(ref(rtdb, 'support')).catch(() => null),
+      getDocs(query(collection(db, 'adminAudit'), orderBy('at', 'desc'), limit(150))).catch(() => ({ docs: [] })),
+    ]);
+    let act24 = 0, nuevos = 0;
+    pl.forEach((d) => {
+      const p = d.data() || {};
+      const age = now - toMillis(p.updatedAt);
+      if (age >= 0 && age <= DAY) act24++;
+      const c = p.createdAt ? toMillis(p.createdAt) : 0;
+      if (c && now - c <= DAY) nuevos++;
+    });
+    const errs = Object.values((errSnap && errSnap.val()) || {}).filter((e) => now - num(e.at) < DAY).length;
+    const reps = Object.values((repSnap && repSnap.val()) || {}).filter((r) => r.status === 'open').length;
+    let sup = 0;
+    const sv = (supSnap && supSnap.val()) || {};
+    Object.keys(sv).forEach((u) => Object.keys(sv[u] || {}).forEach((t) => sv[u][t] && sv[u][t].status === 'open' && sup++));
+    const acts = audSnap.docs.filter((d) => now - toMillis(d.data().at) < DAY).length;
+    const cur = { act24, nuevos, errs, reps, sup, acts, total: pl.size };
+    let prev = null;
+    try {
+      const old = JSON.parse(localStorage.getItem('pvDaily') || 'null');
+      const today = new Date().toDateString();
+      if (old && old.day !== today) prev = old.v;
+      else if (old && old.prev) prev = old.prev;
+      localStorage.setItem('pvDaily', JSON.stringify({ day: today, v: cur, prev }));
+    } catch (e) {
+      /* sin almacenamiento */
+    }
+    const delta = (k) => {
+      if (!prev || prev[k] == null) return '';
+      const d = cur[k] - prev[k];
+      return d ? ' <small style="color:' + (d > 0 ? '#69f0ae' : '#ff8a80') + '">' + (d > 0 ? '▲' : '▼') + Math.abs(d) + '</small>' : '';
+    };
+    const kpi = [
+      ['Jugadores activos (24 h)', 'act24'], ['Jugadores nuevos (24 h)', 'nuevos'], ['Errores del juego (24 h)', 'errs'],
+      ['Reportes abiertos', 'reps'], ['Mensajes de soporte', 'sup'], ['Acciones del equipo (24 h)', 'acts'],
+    ];
+    kp.innerHTML = kpi.map((k) => '<div class="stat"><span>' + k[0] + '</span><b>' + cur[k[1]] + delta(k[1]) + '</b></div>').join('');
+    const notes = [];
+    if (cur.sup) notes.push('💬 ' + cur.sup + ' mensaje(s) esperan respuesta.');
+    if (cur.reps) notes.push('🚩 ' + cur.reps + ' reporte(s) por revisar.');
+    if (cur.errs >= 10) notes.push('🐞 Muchos errores hoy: revisa Alertas.');
+    $('dsNotes').textContent = notes.length ? notes.join(' ') : '✅ Todo en orden. Nada pendiente.';
+    $('dsStamp').textContent = 'Actualizado ' + new Date().toLocaleTimeString('es');
+  } catch (e) {
+    $('dsNotes').textContent = 'No se pudo calcular el resumen: ' + e.message;
+  }
+}
 
 /* ====================== Plantillas ====================== */
 const TPL_MSGS = [
@@ -5479,7 +5636,7 @@ const ROLE_PERMS = {
   superadmin: PERMS.map((p) => p[0]),
 };
 const SECTION_PERM = {
-  alerts: 'reports', reports: 'reports', mproom: 'reports', sanctions: 'players_ban',
+  alerts: 'reports', reports: 'reports', support: 'reports', mproom: 'reports', sanctions: 'players_ban',
   bcast: 'broadcast', news: 'broadcast', templates: 'broadcast',
   events: 'events', seasons: 'events', calendar: 'events', challenges: 'events',
   economy: 'economy', coupons: 'economy', catalog: 'economy', sales: 'economy',

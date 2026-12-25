@@ -236,6 +236,7 @@ window.SAVE = (function () {
         artStyle: 'classic', // 'classic' (vectorial) o 'pixel' (retro pixel-art HD)
       },
       tutorialDone: false,
+      clan: { wk: '', coins: 0, claimed: '' }, // monedas de la semana para el clan
       theme: { key: '', coins: 0, claimed: [] }, // progreso de la temporada temática activa
       registrationPrompted: false, // ya se ofreció crear cuenta en el primer vuelo
       history: [], // últimas compras/mejoras/reparaciones (máx. 30)
@@ -618,6 +619,10 @@ window.SAVE = (function () {
         data.theme.key = String(data.theme.key || '');
         data.theme.coins = Math.max(0, Math.floor(num(data.theme.coins)));
         if (!Array.isArray(data.theme.claimed)) data.theme.claimed = [];
+        if (!data.clan || typeof data.clan !== 'object') data.clan = { wk: '', coins: 0, claimed: '' };
+        data.clan.wk = String(data.clan.wk || '').slice(0, 10);
+        data.clan.coins = Math.max(0, Math.min(1000000, Math.floor(num(data.clan.coins))));
+        data.clan.claimed = String(data.clan.claimed || '').slice(0, 10);
         data.registrationPrompted = data.registrationPrompted === true;
         if (!Array.isArray(data.history)) data.history = [];
         if (!data.dailyC || typeof data.dailyC !== 'object')
@@ -1057,6 +1062,9 @@ window.SAVE = (function () {
   /* --- Stats --- */
   function endRun(score, pipesPassed, coinsGot, timeSec, distMeters, modeName, meta) {
     data.stats.flights += 1;
+    try {
+      if (window.CLOUD && CLOUD.clanSync) CLOUD.clanSync(clanState().wk, clanState().coins, true);
+    } catch (e) {}
     data.stats.pipes += pipesPassed;
     data.stats.timePlayed += Math.floor(timeSec);
     data.stats.coinsGot += coinsGot;
@@ -1424,11 +1432,12 @@ window.SAVE = (function () {
     if (item.theme) return { ok: false, msg: 'Solo en el evento de temporada' };
     if (item.week && !DAT.isUnlocked(item))
       return { ok: false, msg: 'Se habilitará en la ' + DAT.weekLabel(item) };
-    if (data.coins < item.price) return { ok: false, msg: 'no_money' };
-    data.coins -= item.price;
-    data.stats.spent = (data.stats.spent || 0) + item.price;
+    const price = type === 'map' || !DAT.dealPrice ? item.price : DAT.dealPrice(type, item);
+    if (data.coins < price) return { ok: false, msg: 'no_money' };
+    data.coins -= price;
+    data.stats.spent = (data.stats.spent || 0) + price;
     data[cat.list].push({ id });
-    pushHistory('compra', item.name, item.price + ' 🪙');
+    pushHistory('compra', item.name, price + ' 🪙');
     save();
     if (window.CLOUD && typeof CLOUD.recordPurchase === 'function')
       CLOUD.recordPurchase(type, item.id, item.price);
@@ -1790,6 +1799,42 @@ window.SAVE = (function () {
     if (!a) return null;
     if (data.theme.key !== a.key) data.theme = { key: a.key, coins: 0, claimed: [] };
     return a;
+  }
+
+  // ---- Clanes (v3.26): monedas ganadas esta semana + premio semanal ----
+  function weekKeyOf(now) {
+    const d = new Date(now || Date.now());
+    const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    const dn = t.getUTCDay() || 7;
+    t.setUTCDate(t.getUTCDate() + 4 - dn);
+    const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
+    const w = Math.ceil(((t - y0) / 86400000 + 1) / 7);
+    return t.getUTCFullYear() + '-W' + (w < 10 ? '0' : '') + w;
+  }
+  function clanState(now) {
+    const wk = weekKeyOf(now);
+    if (data.clan.wk !== wk) data.clan = { wk: wk, coins: 0, claimed: data.clan.claimed || '' };
+    return data.clan;
+  }
+  function clanAddCoins(n) {
+    const c = clanState();
+    c.coins = Math.min(1000000, c.coins + Math.max(0, Math.floor(num(n))));
+    scheduleSave();
+  }
+  function clanInfo(now) {
+    const c = clanState(now);
+    return { wk: c.wk, coins: c.coins, claimed: c.claimed === c.wk };
+  }
+  // Premio: 150 monedas + 1 pieza, una vez por semana, cuando la meta del clan se cumple.
+  function claimClanReward(totalCoins, goal) {
+    const c = clanState();
+    if (c.claimed === c.wk || !(goal > 0) || totalCoins < goal) return null;
+    c.claimed = c.wk;
+    addCoins(150);
+    data.parts = (data.parts || 0) + 1;
+    pushHistory('recompensa', 'Meta semanal del clan', '+150 🪙 +1 🔩');
+    save();
+    return { coins: 150, parts: 1 };
   }
   function themeAddCoins(n) {
     const a = themeState();
@@ -2833,6 +2878,10 @@ window.SAVE = (function () {
     recordH2H,
     getH2H,
     themeAddCoins,
+    weekKeyOf,
+    clanAddCoins,
+    clanInfo,
+    claimClanReward,
     claimThemeTier,
     buyTheme,
     equipDecor,

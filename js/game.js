@@ -1007,7 +1007,10 @@ window.G = (function () {
         if (rt.legend) val = Math.ceil(val * 1.25);
         val = perkRound(val, 'coin');
         if (tut) tut.coins++;
-        else SAVE.themeAddCoins(val);
+        else {
+          SAVE.themeAddCoins(val);
+          SAVE.clanAddCoins(val);
+        }
         SAVE.addCoins(tut ? 0 : val);
         if (eff.bomb > t) {
           score += 1;

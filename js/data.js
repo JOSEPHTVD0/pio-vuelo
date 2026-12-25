@@ -2352,8 +2352,84 @@ window.DAT = (function () {
     const price = sk.basePrice || sk.price || 0;
     let pct = price >= 1500 || sk.theme ? 10 : price >= 600 ? 7 : price >= 250 ? 5 : 3;
     if (gold) pct = Math.round(pct * 1.5);
+    const bom = birdOfMonth();
+    const star = !!(bom && bom.id === base);
+    if (star) pct = Math.min(20, pct * 2);
     const meta = PERK_KINDS.find((p) => p.k === kind);
-    return { kind: kind, pct: pct, icon: meta.icon, text: '+' + pct + '% ' + meta.label };
+    return { kind: kind, pct: pct, icon: meta.icon, text: '+' + pct + '% ' + meta.label + (star ? ' ⭐' : ''), month: star };
+  }
+
+  /* ---------- v3.26: Ave del mes y ofertas del día ---------- */
+  function dayKeyLocal(now) {
+    const d = new Date(now || Date.now());
+    return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+  }
+  function seedOf(str) {
+    return perkHash(String(str));
+  }
+  function pickSeeded(list, seed, n) {
+    const arr = list.slice();
+    const out = [];
+    let h = seed >>> 0;
+    while (out.length < n && arr.length) {
+      h = (Math.imul(h, 1664525) + 1013904223) >>> 0;
+      out.push(arr.splice(h % arr.length, 1)[0]);
+    }
+    return out;
+  }
+  function sellable(i, now) {
+    if (!i || i.adminDisabled || i.theme || !(i.price > 0)) return false;
+    if (isExclusive(i)) return false;
+    if (i.week && !isUnlocked(i)) return false;
+    return true;
+  }
+  // Ave del mes: una skin comprable que rota cada mes; su pasiva vale el doble.
+  function birdOfMonth(now) {
+    const d = new Date(now || Date.now());
+    const pool = SKINS.filter((x) => x.id !== 'classic' && !x.golden && sellable(x) && (x.basePrice || x.price) >= 250)
+      .map((x) => x.id)
+      .sort();
+    if (!pool.length) return null;
+    const idx = (d.getFullYear() * 12 + d.getMonth()) % pool.length;
+    return SKINS.find((x) => x.id === pool[idx]) || null;
+  }
+  // Ofertas del día: 1 ave, 1 sombrero y 1 estela con 25% menos + 1 relámpago (40%, 1 hora).
+  function dailyDeals(now) {
+    now = now || Date.now();
+    const key = dayKeyLocal(now);
+    const mk = (type, list, salt) => {
+      const pool = list.filter((x) => sellable(x) && x.price >= 100 && !x.golden);
+      const it = pickSeeded(pool, seedOf(key + salt), 1)[0];
+      return it ? { type: type, id: it.id, name: it.name, base: it.price, pct: 25, price: Math.max(1, Math.round(it.price * 0.75)) } : null;
+    };
+    const deals = [mk('skin', SKINS, 's'), mk('hat', HATS, 'h'), mk('fx', EFFECTS, 'f')].filter(Boolean);
+    const all = [].concat(SKINS, HATS, EFFECTS).filter((x) => sellable(x) && x.price >= 200 && !x.golden && !deals.some((d) => d.id === x.id));
+    const fi = pickSeeded(all, seedOf(key + 'flash'), 1)[0];
+    let flash = null;
+    if (fi) {
+      const type = SKINS.indexOf(fi) >= 0 ? 'skin' : HATS.indexOf(fi) >= 0 ? 'hat' : 'fx';
+      const hour = 12 + (seedOf(key + 'hr') % 8);
+      const d0 = new Date(now);
+      const from = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate(), hour, 0, 0, 0).getTime();
+      flash = { type: type, id: fi.id, name: fi.name, base: fi.price, pct: 40, price: Math.max(1, Math.round(fi.price * 0.6)), from: from, to: from + 3600000, hour: hour, active: now >= from && now < from + 3600000 };
+    }
+    return { key: key, deals: deals, flash: flash };
+  }
+  // Precio real hoy de un objeto (aplica oferta del día, relámpago o ave del mes).
+  function dealPrice(type, item, now) {
+    if (!item) return 0;
+    let best = item.price;
+    const dd = dailyDeals(now);
+    dd.deals.forEach((d) => {
+      if (d.type === type && d.id === item.id) best = Math.min(best, Math.max(1, Math.round(item.price * (1 - d.pct / 100))));
+    });
+    const f = dd.flash;
+    if (f && f.active && f.type === type && f.id === item.id) best = Math.min(best, Math.max(1, Math.round(item.price * (1 - f.pct / 100))));
+    if (type === 'skin') {
+      const b = birdOfMonth(now);
+      if (b && b.id === item.id) best = Math.min(best, Math.max(1, Math.round(item.price * 0.8)));
+    }
+    return best;
   }
 
   const HATS = [
@@ -6577,6 +6653,9 @@ window.DAT = (function () {
     nextTheme,
     setThemeOverride,
     skinPerk,
+    birdOfMonth,
+    dailyDeals,
+    dealPrice,
     PERK_KINDS,
   };
 })();

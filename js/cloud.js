@@ -2436,6 +2436,121 @@ window.CLOUD = (function () {
     logClientError('Promesa: ' + ((rs && rs.message) || rs), '');
   });
 
+
+  /* --- Clanes (v3.26): hasta 20 jugadores, meta semanal común --- */
+  const CLAN_MAX = 20;
+  function clanCode() {
+    const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let c = '';
+    for (let i = 0; i < 6; i++) c += abc[Math.floor(Math.random() * abc.length)];
+    return c;
+  }
+  async function clanMine() {
+    await init();
+    const { r, uid } = frNeed();
+    const v = (await r.get(r.ref(rtdb, 'clanMine/' + uid))).val();
+    return v ? String(v) : '';
+  }
+  async function clanCreate(name, wk, coins) {
+    await init();
+    const { r, uid } = frNeed();
+    name = String(name || '').trim().slice(0, 16);
+    if (name.length < 2) throw new Error('El nombre del clan necesita al menos 2 letras');
+    if (await clanMine()) throw new Error('Ya estás en un clan');
+    for (let i = 0; i < 5; i++) {
+      const cid = clanCode();
+      try {
+        await r.set(r.ref(rtdb, 'clans/' + cid + '/info'), { name: name, owner: uid, ownerName: frName(), at: Date.now() });
+      } catch (e) {
+        continue;
+      }
+      await r.set(r.ref(rtdb, 'clans/' + cid + '/members/' + uid), { name: frName(), coins: Math.max(0, Math.floor(coins || 0)), wk: wk });
+      await r.set(r.ref(rtdb, 'clanMine/' + uid), cid);
+      return cid;
+    }
+    throw new Error('No se pudo crear el clan, intenta otra vez');
+  }
+  async function clanJoin(code, wk, coins) {
+    await init();
+    const { r, uid } = frNeed();
+    const cid = String(code || '').trim().toUpperCase();
+    if (cid.length < 4) throw new Error('Escribe el código del clan');
+    if (await clanMine()) throw new Error('Ya estás en un clan');
+    const snap = await r.get(r.ref(rtdb, 'clans/' + cid));
+    const v = snap.val();
+    if (!v || !v.info) throw new Error('No existe un clan con ese código');
+    if (Object.keys(v.members || {}).length >= CLAN_MAX) throw new Error('El clan está lleno (máx. ' + CLAN_MAX + ')');
+    await r.set(r.ref(rtdb, 'clans/' + cid + '/members/' + uid), { name: frName(), coins: Math.max(0, Math.floor(coins || 0)), wk: wk });
+    await r.set(r.ref(rtdb, 'clanMine/' + uid), cid);
+    return cid;
+  }
+  async function clanLeave() {
+    await init();
+    const { r, uid } = frNeed();
+    const cid = await clanMine();
+    if (!cid) return;
+    await r.set(r.ref(rtdb, 'clans/' + cid + '/members/' + uid), null);
+    await r.set(r.ref(rtdb, 'clanMine/' + uid), null);
+    const left = (await r.get(r.ref(rtdb, 'clans/' + cid + '/members'))).val();
+    if (!left) await r.set(r.ref(rtdb, 'clans/' + cid), null).catch(function () {});
+  }
+  let clanSyncAt = 0;
+  async function clanSync(wk, coins, soft) {
+    if (soft && (Date.now() - clanSyncAt < 60000 || !state.uid)) return;
+    clanSyncAt = Date.now();
+    await init();
+    const { r, uid } = frNeed();
+    const cid = await clanMine();
+    if (!cid) return;
+    await r.set(r.ref(rtdb, 'clans/' + cid + '/members/' + uid), { name: frName(), coins: Math.max(0, Math.min(1000000, Math.floor(coins || 0))), wk: wk });
+  }
+  function clanWatch(cb) {
+    let un = null;
+    let stopped = false;
+    init()
+      .then(async () => {
+        const { r } = frNeed();
+        const cid = await clanMine();
+        if (stopped) return;
+        if (!cid) return cb(null);
+        un = r.onValue(r.ref(rtdb, 'clans/' + cid), (snap) => {
+          const v = snap.val();
+          if (!v || !v.info) return cb(null);
+          cb({ id: cid, info: v.info, members: Object.keys(v.members || {}).map((id) => Object.assign({ uid: id }, v.members[id])) });
+        });
+      })
+      .catch((e) => {
+        warn('clanWatch:', e);
+        cb(null);
+      });
+    return function () {
+      stopped = true;
+      if (un) un();
+    };
+  }
+
+  /* --- Soporte: sugerencias y problemas (v3.26) --- */
+  async function supportSend(kind, text) {
+    await init();
+    const { r, uid } = frNeed();
+    const k = ['sugerencia', 'problema', 'otro'].indexOf(kind) >= 0 ? kind : 'otro';
+    text = String(text || '').trim().slice(0, 300);
+    if (text.length < 5) throw new Error('Cuéntanos un poco más (mínimo 5 letras)');
+    const rec = { kind: k, text: text, at: Date.now(), status: 'open', fromName: frName() };
+    if (window.PIO_VERSION) rec.v = String(window.PIO_VERSION).slice(0, 16);
+    await r.set(r.push(r.ref(rtdb, 'support/' + uid)), rec);
+    return true;
+  }
+  async function supportMine() {
+    await init();
+    const { r, uid } = frNeed();
+    const v = (await r.get(r.ref(rtdb, 'support/' + uid))).val() || {};
+    return Object.keys(v)
+      .map((id) => Object.assign({ id: id }, v[id]))
+      .sort((a, b) => (b.at || 0) - (a.at || 0))
+      .slice(0, 10);
+  }
+
   async function friendsInvite(fid, roomCode, kind) {
     await init();
     const { r, uid } = frNeed();
@@ -4573,6 +4688,13 @@ window.CLOUD = (function () {
     friendsRemove: friendsRemove,
     friendsInvite: friendsInvite,
     reportPlayer: reportPlayer,
+    clanCreate: clanCreate,
+    clanJoin: clanJoin,
+    clanLeave: clanLeave,
+    clanSync: clanSync,
+    clanWatch: clanWatch,
+    supportSend: supportSend,
+    supportMine: supportMine,
     friendsDismissInvite: friendsDismissInvite,
     friendsWatch: friendsWatch,
     stopWatchRoom: stopWatchRoom,

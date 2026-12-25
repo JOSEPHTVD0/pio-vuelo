@@ -98,6 +98,9 @@
           <button class="nav-btn" data-section="reports">
             <span>🚩</span> Reportes de jugadores <b class="nav-badge hidden" id="reportsBadge">0</b>
           </button>
+          <button class="nav-btn" data-section="support">
+            <span>💬</span> Centro de soporte <b class="nav-badge hidden" id="supportBadge">0</b>
+          </button>
           <button class="nav-btn" data-section="mpcfg">
             <span>⚔️</span> Arena y modos online
           </button>
@@ -2308,6 +2311,14 @@
         <!-- ==================== HERRAMIENTAS ==================== -->
 
         <section class="view hidden" id="view-control">
+          <div class="card" id="dsCard">
+            <div class="card-head">
+              <h3>📅 Resumen del día</h3>
+              <span class="muted" id="dsStamp">—</span>
+            </div>
+            <div class="cards" id="dsKpis"></div>
+            <div id="dsNotes" class="muted" style="margin-top: 8px"></div>
+          </div>
           <div class="card">
             <div class="card-head">
               <h3>🧭 Estado del juego en vivo</h3>
@@ -2519,6 +2530,16 @@
             </div>
             <div id="rpList" class="muted">—</div>
             <div class="row wrap"><button class="btn" id="rpRefresh">↻ Actualizar</button></div>
+          </div>
+        </section>
+        <section class="view hidden" id="view-support">
+          <div class="card">
+            <div class="card-head">
+              <h3>💬 Mensajes de jugadores</h3>
+              <label class="check"><input id="spAll" type="checkbox" /> Ver también los respondidos</label>
+            </div>
+            <div id="spList" class="muted">—</div>
+            <div class="row wrap"><button class="btn" id="spRefresh">↻ Actualizar</button></div>
           </div>
         </section>
         <section class="view hidden" id="view-templates">
