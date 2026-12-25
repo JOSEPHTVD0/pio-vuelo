@@ -3416,6 +3416,12 @@ window.CLOUD = (function () {
         return {
           homeBanner: !exp || exp > Date.now() ? String(u.homeBanner || '').slice(0, 90) : '',
           forceLite: u.forceLite === true,
+          world: {
+            weatherOff: !!(u.world && u.world.weatherOff === true),
+            dayNightOff: !!(u.world && u.world.dayNightOff === true),
+            faunaOff: !!(u.world && u.world.faunaOff === true),
+            draftsOff: !!(u.world && u.world.draftsOff === true),
+          },
           sectionsOff: off,
           sectionsMsg: String(u.sectionsMsg || '').slice(0, 120),
           panelNotes: notes,

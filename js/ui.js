@@ -920,6 +920,7 @@ window.UI = (function () {
     const out = {
       homeBanner: base.homeBanner || '',
       forceLite: !!base.forceLite,
+      world: Object.assign({}, base.world || {}),
       sectionsOff: Object.assign({}, base.sectionsOff || {}),
       sectionsMsg: base.sectionsMsg || '',
       panelNotes: Object.assign({}, base.panelNotes || {}),
@@ -1173,6 +1174,7 @@ window.UI = (function () {
       const eu = effectiveUi();
       const sig = JSON.stringify([eu.homeBanner, eu.forceLite, eu.sectionsOff, eu.themeForce, eu.themeOff]);
       document.documentElement.classList.toggle('pv-forcelite', !!eu.forceLite);
+      window.PV_WORLD = eu.world || {};
       if (window.DAT && DAT.setThemeOverride) DAT.setThemeOverride({ force: eu.themeForce, off: eu.themeOff });
       applyThemeLook();
       if (eu.forceLite) document.documentElement.classList.add('pv-lite');
@@ -7579,6 +7581,15 @@ window.UI = (function () {
      Mezcla tres fuentes: lo que publica el panel (announcements), los eventos
      activos y el aviso global del panel, más las notas de versión locales. */
   const RELEASE_NOTES = [
+    {
+      id: 'rel-3.32.0',
+      type: 'update',
+      icon: '🛠️',
+      title: 'Versión 3.32: ajustes del mundo desde el panel',
+      body: 'El equipo puede apagar clima, ciclo de día y noche, fauna o corrientes de aire en todos los dispositivos si hace falta. Mejoras internas y de estabilidad.',
+      createdAt: Date.UTC(2026, 11, 25),
+      link: '',
+    },
     {
       id: 'rel-3.31.0',
       type: 'update',

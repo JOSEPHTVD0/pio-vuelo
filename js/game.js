@@ -1257,7 +1257,7 @@ window.G = (function () {
       // Corrientes de aire verticales: columnas que empujan al ave hacia arriba o
       // abajo. Su sentido sale de un hash del número de tramo (no consume rng()),
       // así no altera la semilla de tubos ni los replays.
-      if (mode !== 'zen' && mode !== 'pvp' && mode !== 'duel' && !replayMode && !tut && score >= 6) {
+      if (mode !== 'zen' && mode !== 'pvp' && mode !== 'duel' && !replayMode && !tut && score >= 6 && !(window.PV_WORLD && PV_WORLD.draftsOff)) {
         const dz = Math.floor(totalDist / (30 * 380));
         if (dz > draftZoneLast) {
           draftZoneLast = dz;

@@ -5759,6 +5759,8 @@ $('playerFileBtn').onclick = async () => {
   const sans = sanSnap.docs.map((d) => d.data()).sort((a, b) => num(b.at) - num(a.at));
   const auds = audSnap.docs.map((d) => d.data()).sort((a, b) => num(b.at) - num(a.at)).slice(0, 12);
   const st = save.stats || {};
+  const albumFound = Object.keys((save.album && save.album.found) || {});
+  const albumTxt = albumFound.length + ' hallazgos (' + albumFound.filter((k) => k.startsWith('m_')).length + ' mapas · ' + albumFound.filter((k) => k.startsWith('b_')).length + ' aves)';
   const banned = ban && ban.val();
   const online = pres && pres.val();
   const li = (arr, f, empty) => (arr.length ? '<ul style="margin:6px 0;padding-left:18px">' + arr.map((x) => '<li>' + f(x) + '</li>').join('') + '</ul>' : '<div class="muted">' + empty + '</div>');
@@ -5766,7 +5768,7 @@ $('playerFileBtn').onclick = async () => {
     <div class="card" style="background:rgba(255,255,255,.05)">
       <h4>📇 ${esc(p.name || 'Jugador')} <small class="mono">${esc(uid)}</small></h4>
       <p>${banned ? '⛔ <b>Baneado</b>' : '✅ Sin baneo'} · ${online ? '🟢 conectado' : '⚪ desconectado'} · Nv. ${num(p.level, 1)} · récord ${num(p.best)} · ${num(p.flights)} vuelos · ${num(p.coins)} 🪙<br>
-      <small>Última actualización: ${p.updatedAt ? fmt(num(p.updatedAt)) : '—'} · Duelos ganados: ${num(st.duelWins)} · Online: ${num(st.mpWins)}/${num(st.mpMatches)} · Gastado: ${num(st.spent)} 🪙</small></p>
+      <small>Última actualización: ${p.updatedAt ? fmt(num(p.updatedAt)) : '—'} · Duelos ganados: ${num(st.duelWins)} · Online: ${num(st.mpWins)}/${num(st.mpMatches)} · Gastado: ${num(st.spent)} 🪙<br>📖 Álbum: ${esc(albumTxt)}${save.clan && save.clan.coins ? ' · 🛡️ Clan: ' + num(save.clan.coins) + ' 🪙 esta semana' : ''}</small></p>
       <h4>🛒 Últimos movimientos (guardado en la nube)</h4>
       ${li(hist.slice(0, 10), (h) => esc(h.k || '') + ' · ' + esc(h.n || '') + (h.d ? ' (' + esc(h.d) + ')' : '') + ' · ' + ago(h.t) + ' atrás', 'Sin historial.')}
       <h4>🚩 Reportes recibidos (${against.length}) y enviados (${byHim.length})</h4>
@@ -5960,6 +5962,11 @@ function paintUiCfg(c) {
   $('uiBannerHours').value = 0;
   $('uiSectionsMsg').value = u.sectionsMsg || '';
   $('uiForceLite').checked = u.forceLite === true;
+  const wd = u.world || {};
+  $('uiWorldWeatherOff').checked = wd.weatherOff === true;
+  $('uiWorldDayOff').checked = wd.dayNightOff === true;
+  $('uiWorldFaunaOff').checked = wd.faunaOff === true;
+  $('uiWorldDraftsOff').checked = wd.draftsOff === true;
   const sec = $('uiSections');
   sec.innerHTML = '';
   UI_KINDS.forEach(([k, label]) => {
@@ -6024,6 +6031,12 @@ $('uiSave').onclick = async () => {
     homeBanner: $('uiBanner').value.trim().slice(0, 90),
     homeBannerUntil: hrs > 0 ? Date.now() + hrs * 3600000 : 0,
     forceLite: $('uiForceLite').checked,
+    world: {
+      weatherOff: $('uiWorldWeatherOff').checked,
+      dayNightOff: $('uiWorldDayOff').checked,
+      faunaOff: $('uiWorldFaunaOff').checked,
+      draftsOff: $('uiWorldDraftsOff').checked,
+    },
     themeForce: $('uiThemeForce').value,
     themeOff: $('uiThemeOff').checked,
     sectionsOff,

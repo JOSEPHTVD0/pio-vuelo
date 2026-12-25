@@ -112,6 +112,9 @@ desactivada o no hay red, todo sigue funcionando con los valores locales.
 - `config/app`: `coinMul`, `xpMul`, `rewardMul` y `shopBase` se aplican al
   economy del juego; `notice` aparece en la portada y en Eventos;
   `maintenance` bloquea el inicio de partidas; `events: false` oculta Eventos.
+- `config/app.ui.world`: interruptores de «Mundo vivo» (sin clima, sin ciclo
+  día/noche, sin fauna, sin corrientes de aire). Se aplican a todos los
+  jugadores en el siguiente refresco de la configuración.
 - `adminEvents`: los eventos activos (y vigentes por fecha) aparecen en la
   pantalla **Eventos**, con aviso y contador en la portada.
 - `dailyChallenges`: el reto del día cambia la semilla del escenario y la

@@ -961,8 +961,11 @@ window.BG = (function () {
     const a = map && ambStyle(map.id);
     return !!a && (a.type === 'rain' || a.type === 'snow' || a.type === 'embers');
   }
+  function pvWorld() {
+    return window.PV_WORLD || {};
+  }
   function weatherAllowed() {
-    return map && !lowFx() && !map.stars && !map.bubbles && !ownPrecip();
+    return map && !pvWorld().weatherOff && !lowFx() && !map.stars && !map.bubbles && !ownPrecip();
   }
   function pickWeather() {
     const opts = coldMap()
@@ -1026,7 +1029,7 @@ window.BG = (function () {
     return { night: night, r: r | 0, g: g | 0, b: b | 0, a: a };
   }
   function nightK() {
-    return !map || map.stars || map.bubbles ? 0 : dayInfo().night;
+    return !map || map.stars || map.bubbles || pvWorld().dayNightOff ? 0 : dayInfo().night;
   }
   function updateDay(dt) {
     // suaviza saltos de puntuación: avanza hacia el objetivo por el camino corto hacia delante
@@ -1037,14 +1040,14 @@ window.BG = (function () {
   }
   // Oscurece el paisaje (colinas, árboles) de noche
   function drawDayShade(ctx) {
-    if (!map || map.stars || map.bubbles || lowFx()) return;
+    if (!map || map.stars || map.bubbles || lowFx() || pvWorld().dayNightOff) return;
     const di = dayInfo();
     if (di.night <= 0.05) return;
     ctx.fillStyle = 'rgba(18,24,70,' + (0.34 * di.night).toFixed(3) + ')';
     ctx.fillRect(0, 0, W, H - groundH());
   }
   function drawDayNight(ctx) {
-    if (!map || map.stars || map.bubbles || lowFx()) return;
+    if (!map || map.stars || map.bubbles || lowFx() || pvWorld().dayNightOff) return;
     const di = dayInfo();
     if (di.a <= 0.005 && di.night <= 0.01) return;
     ctx.save();
@@ -1459,7 +1462,7 @@ window.BG = (function () {
     }
   }
   function updateFauna(dt, sp) {
-    if (lowFx() || !map) {
+    if (lowFx() || !map || pvWorld().faunaOff) {
       fauna.length = 0;
       return;
     }
