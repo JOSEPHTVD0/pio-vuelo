@@ -7283,6 +7283,15 @@ window.UI = (function () {
      activos y el aviso global del panel, más las notas de versión locales. */
   const RELEASE_NOTES = [
     {
+      id: 'rel-3.27.0',
+      type: 'update',
+      icon: '✨',
+      title: 'Más vida y color en el juego',
+      body: 'Aves renovadas: cola de plumas, brillo, plumas en el ala, parpadeo y mirada que sigue el vuelo. Monedas con destello y chispas, poderes con anillo giratorio y estrellitas, tubos con luz que los recorre, nubes que flotan con sombra, bandadas lejanas, hierba que se mece y plumitas al aletear.',
+      createdAt: Date.UTC(2026, 11, 25, 6),
+      link: 'news',
+    },
+    {
       id: 'rel-3.26.1',
       type: 'update',
       icon: '❓',

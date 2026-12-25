@@ -12,6 +12,8 @@ window.BG = (function () {
   let bubbles = [];
   let amb = [];
   let ambT = 0;
+  let bgT = 0;
+  let flock = null;
   let flash = 0; // relámpago (tormenta): 0..1
   const baseSpeed = 60;
 
@@ -261,6 +263,14 @@ window.BG = (function () {
     const f = sp * dt;
     // scroll crece libremente (ciclo largo): las capas se desplazan con parallax real
     scroll = (scroll + f) % 2048;
+    bgT += dt;
+    if (!flock && !map.stars && !map.bubbles && gfxDetailMul() >= 0.75 && Math.random() < dt * 0.06) {
+      flock = { x: W + 40, y: H * (0.1 + Math.random() * 0.25), v: 50 + Math.random() * 30, n: 4 + Math.floor(Math.random() * 3) };
+    }
+    if (flock) {
+      flock.x -= flock.v * dt;
+      if (flock.x < -140) flock = null;
+    }
     for (let i = 0; i < clouds.length; i++) {
       const cl = clouds[i];
       cl.x -= cl.v * dt * (sp / 140);
@@ -360,14 +370,35 @@ window.BG = (function () {
       ctx.globalAlpha = 1;
     }
 
-    // Nubes
-    ctx.fillStyle = map.cloud;
+    // Nubes (flotan suavemente y llevan sombra por debajo)
     for (let i = 0; i < clouds.length; i++) {
       const cl = clouds[i];
+      const cy = cl.y + Math.sin(bgT * 0.6 + i * 1.7) * 4;
+      ctx.fillStyle = 'rgba(40,60,110,0.10)';
       ctx.globalAlpha = 0.7;
-      drawCloud(ctx, cl.x, cl.y, cl.s);
+      drawCloud(ctx, cl.x + 2, cy + 7 * cl.s, cl.s * 0.96);
+      ctx.fillStyle = map.cloud;
+      drawCloud(ctx, cl.x, cy, cl.s);
     }
     ctx.globalAlpha = 1;
+
+    // Bandada lejana
+    if (flock) {
+      ctx.strokeStyle = 'rgba(30,40,70,0.38)';
+      ctx.lineWidth = 1.8;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < flock.n; i++) {
+        const bx = flock.x + i * 22 + (i % 2) * 8;
+        const by = flock.y + Math.abs(i - flock.n / 2) * 7 + Math.sin(bgT * 2 + i) * 3;
+        const fl = Math.sin(bgT * 9 + i * 1.3) * 5;
+        ctx.beginPath();
+        ctx.moveTo(bx - 7, by - fl);
+        ctx.quadraticCurveTo(bx - 3, by - 2, bx, by);
+        ctx.quadraticCurveTo(bx + 3, by - 2, bx + 7, by - fl);
+        ctx.stroke();
+      }
+      ctx.lineCap = 'butt';
+    }
 
     // Colinas lejanas
     drawHills(ctx, 1, map.hill1, 0.4);
@@ -702,6 +733,13 @@ window.BG = (function () {
     const o = (scroll * 380) % 48;
     ctx.fillStyle = map.ground;
     ctx.fillRect(0, H - gh, W, gh + 2);
+    // degradado de profundidad
+    const dg = ctx.createLinearGradient(0, H - gh, 0, H);
+    dg.addColorStop(0, 'rgba(255,255,255,0.10)');
+    dg.addColorStop(0.15, 'rgba(0,0,0,0)');
+    dg.addColorStop(1, 'rgba(0,0,0,0.22)');
+    ctx.fillStyle = dg;
+    ctx.fillRect(0, H - gh, W, gh + 2);
     // franja superior de tierra
     ctx.fillStyle = 'rgba(0,0,0,0.18)';
     ctx.fillRect(0, H - gh, W, 6);
@@ -716,6 +754,25 @@ window.BG = (function () {
       ctx.lineTo(x + 48, y1);
     }
     ctx.stroke();
+    // matas que se mecen con el viento y avanzan con el suelo
+    if (gfxDetailMul() >= 0.75) {
+      const o2 = (scroll * 380) % 36;
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let x = -o2 - 36; x < W + 36; x += 36) {
+        const k = Math.floor((x + scroll * 380) / 36);
+        const h = 6 + ((k * 7) % 5);
+        const sw = Math.sin(bgT * 2.4 + k * 0.9) * 3;
+        ctx.moveTo(x, H - gh + 1);
+        ctx.quadraticCurveTo(x + sw * 0.4, H - gh - h * 0.6, x + sw, H - gh - h);
+        ctx.moveTo(x + 5, H - gh + 1);
+        ctx.quadraticCurveTo(x + 5 + sw * 0.3, H - gh - h * 0.5, x + 7 + sw, H - gh - h * 0.8);
+      }
+      ctx.stroke();
+      ctx.lineCap = 'butt';
+    }
   }
 
   function getMap() {

@@ -89,6 +89,28 @@ window.FX = (function () {
     }
   }
 
+  // Aleteo: un par de plumitas/motas que caen despacio bajo el ala
+  function flapPuff(x, y) {
+    if (RED || parts.length >= budget - 4) return;
+    const q = (window.SAVE && SAVE.get().set.gfx) || 'high';
+    const n = q === 'low' ? 1 : 3;
+    for (let i = 0; i < n; i++) {
+      parts.push({
+        x: x - 10 - Math.random() * 8,
+        y: y + 6 + Math.random() * 8,
+        vx: -30 - Math.random() * 40,
+        vy: 20 + Math.random() * 40,
+        life: 0.35 + Math.random() * 0.3,
+        max: 0.65,
+        size: 1.8 + Math.random() * 1.8,
+        color: 'rgba(255,255,255,0.9)',
+        grav: -40,
+        shape: 'circle',
+        rot: Math.random() * Math.PI,
+      });
+    }
+  }
+
   // Chispa en forma de estrella de 4 puntas
   function spark(x, y, color) {
     parts.push({
@@ -317,6 +339,7 @@ window.FX = (function () {
     burst,
     puff,
     trail,
+    flapPuff,
     spark,
     confetti,
     text,

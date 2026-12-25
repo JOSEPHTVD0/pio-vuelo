@@ -1631,6 +1631,7 @@ window.G = (function () {
     }
     if (tut) tut.flaps++;
     flapPhys(bird);
+    if (FX.flapPuff) FX.flapPuff(bird.x, bird.y);
     if (!replayMode && replayTaps.length < 5000) replayTaps.push(Math.round(runSeconds * 1000));
     if (SAVE.get().set.vib && navigator.vibrate) {
       try {
