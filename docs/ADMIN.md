@@ -55,6 +55,17 @@ La fuente de verdad es el documento de Firestore `admins/{uid}`:
 espejo para autorizar avisos, reseteos y cambios de roles; Firestore sigue siendo
 la autoridad.
 
+### Permisos finos (aplicados en el servidor)
+
+`config/adminPerms { perms: { uid: [permiso, …] } }` limita lo que cada admin puede
+escribir, tanto en el panel como en `firestore.rules` (función `hasPerm`):
+`players_edit` (jugadores, cuentas, rankings, nombres), `players_ban` (sanciones y
+ocultar entradas), `broadcast` (anuncios), `events` (eventos, temporadas, retos),
+`economy` (catálogo, cupones, recompensas) y `config` (ajustes). Un admin sin
+entrada conserva todos los permisos de su rol; el superadmin siempre puede todo y es
+el único que edita `config/adminPerms`. Los espejos en RTDB (reportes, soporte)
+siguen autorizándose por rol. Prueba: `npm run test:perms`.
+
 ## Primer administrador (arranque manual)
 
 Las reglas no permiten que un usuario normal se convierta en administrador. El

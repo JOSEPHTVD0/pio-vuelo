@@ -5618,8 +5618,9 @@ $('slRefresh').onclick = loadSales;
 /* ====================== Permisos finos (v1.6) ======================
    Se guardan en config/adminPerms { perms: { uid: [permisos] } }. Si un admin no
    tiene lista propia se usa la de su rol. Se aplican en este panel (oculta
-   secciones y bloquea acciones); las reglas del servidor siguen separando solo
-   superadmin / admin / soporte. */
+   secciones y bloquea acciones) Y en las reglas de Firestore (hasPerm): un admin
+   con lista solo puede escribir lo que su lista permita. Solo el superadmin
+   edita config/adminPerms. */
 const PERMS = [
   ['reports', '🚩 Ver y resolver reportes, alertas y salas'],
   ['players_ban', '⛔ Banear y sancionar jugadores'],

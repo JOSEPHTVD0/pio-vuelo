@@ -54,6 +54,27 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['superadmin', 'admin'];
     }
 
+    /* ---------- Permisos finos del panel (v1.9) ----------
+       `config/adminPerms` guarda { perms: { uid: ['reports', 'economy', …] } }.
+       Quien no tenga entrada conserva todos los permisos de su rol (admin);
+       el superadmin siempre puede todo. Un admin con lista solo puede escribir
+       lo que esa lista permita. Solo el superadmin edita ese documento. */
+    function isPermsDoc(docId) {
+      return docId == 'adminPerms';
+    }
+
+    function permList() {
+      return get(/databases/$(database)/documents/config/adminPerms).data.get('perms', {}).get(request.auth.uid, null);
+    }
+
+    function hasPerm(p) {
+      return canManage()
+        && (isSuperadmin()
+          || !exists(/databases/$(database)/documents/config/adminPerms)
+          || permList() == null
+          || p in permList());
+    }
+
     function isSuperadmin() {
       return isAdmin()
         && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'superadmin';
@@ -108,7 +129,7 @@ service cloud.firestore {
 
       /* Edición desde el panel: el servidor solo comprueba el rol, no los
          límites del cliente (el operador puede subir o bajar cualquier valor). */
-      allow create, update: if canManage();
+      allow create, update: if hasPerm('players_edit');
       allow delete: if isSuperadmin();
 
       /* Historial de vuelos: se crea una vez y nunca se modifica ni se borra. */
@@ -132,7 +153,7 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time
           && (!('verified' in request.resource.data) || request.resource.data.verified is bool);
 
-        allow delete: if canManage();
+        allow delete: if hasPerm('players_edit');
       }
     }
 
@@ -171,7 +192,7 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
 
       /* El panel puede crear, editar, ocultar (borrando) y borrar entradas. */
-      allow create, update, delete: if canManage();
+      allow create, update, delete: if hasPerm('players_edit');
     }
 
     /* ---------- Entradas ocultas por el panel ----------
@@ -179,7 +200,7 @@ service cloud.firestore {
        "ocultar" sin perder el dato y se puede restaurar después. */
     match /hiddenEntries/{boardId}/entries/{uid} {
       allow read: if isAdmin();
-      allow create, update, delete: if canManage();
+      allow create, update, delete: if hasPerm('players_ban');
     }
 
     /* ---------- Nombres únicos globales ----------
@@ -206,7 +227,7 @@ service cloud.firestore {
 
       allow delete: if signedIn() && resource.data.uid == request.auth.uid;
 
-      allow create, update, delete: if canManage();
+      allow create, update, delete: if hasPerm('players_edit');
     }
 
     /* ---------- Copia completa del progreso de una cuenta ----------
@@ -248,7 +269,7 @@ service cloud.firestore {
         && request.resource.data.schema == 1
         && (!('resetAt' in request.resource.data) || request.resource.data.resetAt is int);
 
-      allow create, update: if canManage()
+      allow create, update: if hasPerm('players_edit')
         && request.resource.data.save is string
         && request.resource.data.save.size() <= 950000;
     }
@@ -256,7 +277,7 @@ service cloud.firestore {
     /* ---------- Catálogo, temporadas, configuración y recompensas ---------- */
     match /catalog/{type}/items/{itemId} {
       allow read: if true;
-      allow write: if canManage();
+      allow write: if hasPerm('economy');
       // Analíticas del panel: un jugador puede sumar +1 compra y su ingreso
       // virtual a un objeto que compró, sin poder tocar precio, nombre,
       // activo/inactivo ni ningún otro campo, ni bajar los contadores.
@@ -270,17 +291,22 @@ service cloud.firestore {
 
     match /seasons/{seasonKey} {
       allow read: if true;
-      allow write: if canManage();
+      allow write: if hasPerm('events');
     }
 
     match /dailyChallenges/{date} {
       allow read: if true;
-      allow write: if canManage();
+      allow write: if hasPerm('events');
+    }
+
+    match /config/adminPerms {
+      allow read: if isAdmin();
+      allow write: if isSuperadmin();
     }
 
     match /config/{docId} {
       allow read: if true;
-      allow write: if canManage();
+      allow write: if (hasPerm('config') || hasPerm('economy') || hasPerm('events') || hasPerm('broadcast')) && !isPermsDoc(docId);
     }
 
     /* Novedades: noticias e información que publica el panel. Cualquier
@@ -288,7 +314,7 @@ service cloud.firestore {
        el equipo ve también los borradores. Solo admin y superadmin escriben. */
     match /announcements/{announcementId} {
       allow read: if resource.data.active == true || isAdmin();
-      allow create, update: if canManage()
+      allow create, update: if hasPerm('broadcast')
         && request.resource.data.title is string
         && request.resource.data.title.size() > 0
         && request.resource.data.title.size() <= 80
@@ -296,13 +322,13 @@ service cloud.firestore {
         && request.resource.data.body.size() <= 600
         && request.resource.data.type in ['news', 'info', 'event', 'update']
         && request.resource.data.active is bool;
-      allow delete: if canManage();
+      allow delete: if hasPerm('broadcast');
     }
 
     match /playerRewards/{uid} {
       allow read: if isSelf(uid);
       allow read: if isAdmin();
-      allow create, update: if canManage();
+      allow create, update: if (hasPerm('economy') || hasPerm('players_edit'));
       allow delete: if false;
     }
 
@@ -311,7 +337,7 @@ service cloud.firestore {
        portada. Las sanciones son privadas para el equipo. */
     match /adminEvents/{eventId} {
       allow read: if true;
-      allow write: if canManage();
+      allow write: if hasPerm('events');
 
       /* Meta comunitaria del evento: un solo contador compartido por TODOS
          los jugadores. El panel crea el contador en 0 al publicar el reto;
@@ -320,19 +346,19 @@ service cloud.firestore {
          un marcador de logros compartido. */
       match /community/{doc} {
         allow read: if true;
-        allow create: if canManage();
+        allow create: if hasPerm('events');
         allow update: if request.auth != null
           && request.resource.data.keys().hasOnly(['progress', 'updatedAt'])
           && request.resource.data.progress is number
           && request.resource.data.progress > resource.data.progress
           && request.resource.data.progress <= resource.data.progress + 50;
-        allow delete: if canManage();
+        allow delete: if hasPerm('events');
       }
     }
 
     match /adminSanctions/{sanctionId} {
       allow read: if isAdmin();
-      allow write: if canManage();
+      allow write: if hasPerm('players_ban');
     }
 
     /* ---------- Cupones canjeables ----------
@@ -343,7 +369,7 @@ service cloud.firestore {
        veces ni manipular el contador. */
     match /coupons/{code} {
       allow read: if true;
-      allow write: if canManage();
+      allow write: if hasPerm('economy');
       allow update: if signedIn()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uses'])
         && request.resource.data.uses == resource.data.uses + 1;
@@ -353,7 +379,7 @@ service cloud.firestore {
         allow create: if isSelf(uid)
           && request.resource.data.keys().hasOnly(['uid', 'at'])
           && request.resource.data.uid == uid;
-        allow update, delete: if canManage();
+        allow update, delete: if hasPerm('economy');
       }
     }
 
