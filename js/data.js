@@ -6586,7 +6586,71 @@ window.DAT = (function () {
     }
   }
 
+  /* Álbum de hallazgos (v3.30): fauna, cielos, corrientes, mapas y aves.
+   * Cada ítem se descubre jugando; cada colección da premio. */
+  function albumSets() {
+    return [
+      {
+        id: 'fauna',
+        name: 'Fauna del cielo',
+        icon: '🦋',
+        items: [
+          { id: 'f_butterfly', icon: '🦋', name: 'Mariposa', hint: 'Pasa cerca de una en un mapa de día' },
+          { id: 'f_dragonfly', icon: '💠', name: 'Libélula', hint: 'Acércate a una cerca del agua o en el campo' },
+          { id: 'f_firefly', icon: '✨', name: 'Luciérnaga', hint: 'Vuela de noche y búscalas' },
+          { id: 'f_fish', icon: '🐟', name: 'Pececito', hint: 'Nada con ellos en los mapas submarinos' },
+        ],
+        tiers: [{ n: 4, coins: 120, parts: 0 }],
+      },
+      {
+        id: 'clima',
+        name: 'Cielos y clima',
+        icon: '🌦️',
+        items: [
+          { id: 'w_rain', icon: '🌧️', name: 'Lluvia', hint: 'Vuela hasta que llueva' },
+          { id: 'w_storm', icon: '⛈️', name: 'Tormenta', hint: 'Una lluvia fuerte con rayos' },
+          { id: 'w_fog', icon: '🌫️', name: 'Niebla', hint: 'La niebla cubre el suelo' },
+          { id: 'w_snow', icon: '❄️', name: 'Nevada', hint: 'En mapas fríos nieva a ratos' },
+        ],
+        tiers: [{ n: 4, coins: 150, parts: 1 }],
+      },
+      {
+        id: 'aire',
+        name: 'Corrientes de aire',
+        icon: '🌬️',
+        items: [
+          { id: 'd_up', icon: '⬆️', name: 'Corriente ascendente', hint: 'Entra en una columna que sube' },
+          { id: 'd_down', icon: '⬇️', name: 'Corriente descendente', hint: 'Entra en una columna que baja' },
+        ],
+        tiers: [{ n: 2, coins: 80, parts: 0 }],
+      },
+      {
+        id: 'mapas',
+        name: 'Viajera de mapas',
+        icon: '🗺️',
+        items: MAPS.map((m) => ({ id: 'm_' + m.id, icon: m.icon || '🗺️', name: m.name, hint: 'Vuela en este mapa' })),
+        tiers: [
+          { n: 5, coins: 100, parts: 0 },
+          { n: 12, coins: 250, parts: 1 },
+          { n: MAPS.length, coins: 600, parts: 3 },
+        ],
+      },
+      {
+        id: 'aves',
+        name: 'Plumas de colección',
+        icon: '🐦',
+        items: SKINS.map((k) => ({ id: 'b_' + k.id, icon: '🐤', name: k.name, hint: 'Vuela con esta ave' })),
+        tiers: [
+          { n: 4, coins: 100, parts: 0 },
+          { n: 10, coins: 250, parts: 1 },
+          { n: SKINS.length, coins: 600, parts: 3 },
+        ],
+      },
+    ];
+  }
+
   return {
+    albumSets,
     SKINS,
     HATS,
     EFFECTS,

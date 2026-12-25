@@ -148,6 +148,8 @@ window.G = (function () {
   let rival = null; // IA del Duelo de Aves
   let wind = { on: false, t0: 0, dur: 0, dir: 0 };
   let windZoneLast = 0;
+  let drafts = []; // corrientes de aire verticales (v3.30)
+  let draftZoneLast = 0;
   let windArrows = false; // flechas grandes de viento (modo Viento)
   let giantsMade = 0; // tuberías generadas (cada 6 -> gigante)
   let nextWindPts = 150;
@@ -438,6 +440,8 @@ window.G = (function () {
     lastPipeX = -1;
     wind.on = false;
     windZoneLast = 0;
+    drafts = [];
+    draftZoneLast = 0;
     giantsMade = 0;
     nextWindPts = 150;
     windArrows = mode === 'wind';
@@ -485,6 +489,12 @@ window.G = (function () {
             : SAVE.get().map;
     runMap = mapId;
     mapCfgCur = DAT.mapCfg(mapId); // cada mapa altera velocidad, gravedad, huecos, monedas y viento
+    try {
+      if (mode !== 'pvp' && !tut) {
+        SAVE.albumFind('m_' + mapId);
+        SAVE.albumFind('b_' + SAVE.get().skin);
+      }
+    } catch (e) {}
     diff = DAT.getDiff(
       mode === 'pvp' && pvp ? pvp.cfg.diff : mode === 'challenge' ? 'normal' : SAVE.get().set.diff,
     );
@@ -1116,6 +1126,7 @@ window.G = (function () {
     }
     lastTime = ms;
     autoQuality(rawDt);
+    if (window.PERF && state === 'play' && !paused && resumeLeft <= 0) PERF.sample(rawDt);
     if (paused || state === 'load') {
       rafId = requestAnimationFrame(loop);
       return;
@@ -1131,10 +1142,12 @@ window.G = (function () {
 
     if (state === 'menu' || state === 'cleared' || state === 'over') {
       BG.update(dt, 70);
+      if (SND.setTempo) SND.setTempo(1);
       if (bird) {
         bird.wingPhase = (bird.wingPhase + dt * 1.4) % 1;
         if (state === 'menu' || state === 'cleared') {
           bird.y = bird.y0 + Math.sin(t * 2.2) * 9;
+          menuLife(dt);
         } else {
           bird.y += bird.vy * dt;
           bird.vy += PHYS.gravity * dt;
@@ -1231,6 +1244,23 @@ window.G = (function () {
           b.x = clamp(b.x, b.r + 6, W * 0.74);
         });
       }
+      // Corrientes de aire verticales: columnas que empujan al ave hacia arriba o
+      // abajo. Su sentido sale de un hash del número de tramo (no consume rng()),
+      // así no altera la semilla de tubos ni los replays.
+      if (mode !== 'zen' && mode !== 'pvp' && mode !== 'duel' && !replayMode && !tut && score >= 6) {
+        const dz = Math.floor(totalDist / (30 * 380));
+        if (dz > draftZoneLast) {
+          draftZoneLast = dz;
+          const up = ((Math.imul(dz, 2654435761) >>> 7) & 1) === 0;
+          const top = H * 0.2;
+          drafts.push({ x: W + 30, w: Math.max(96, W * 0.17), top: top, bot: H - groundH, up: up, hit: false });
+          FX.text(W * 0.5, H * 0.18, up ? '⬆️ Corriente ascendente' : '⬇️ Corriente descendente', 14, up ? '#80deea' : '#ffcc80');
+        }
+      }
+      for (let i = drafts.length - 1; i >= 0; i--) {
+        drafts[i].x -= spd * dt;
+        if (drafts[i].x + drafts[i].w < -20) drafts.splice(i, 1);
+      }
       const dm = Math.floor(totalDist / 30);
       // Zen: cada metro volado suma 1 punto (no hay tubos ni enemigos)
       if (mode === 'zen' && dm > zenLast) {
@@ -1262,6 +1292,7 @@ window.G = (function () {
         updateHUD();
       }
       BG.update(dt, spd);
+      if (SND.setTempo) SND.setTempo(1 + Math.min(0.35, (D.level - 1) * 0.008));
 
       // física de cada pajarito
       const gravMul =
@@ -1272,6 +1303,22 @@ window.G = (function () {
         (rt.para ? 0.6 : 1);
       birds.forEach((b) => {
         b.vy = Math.min(b.vy + PHYS.gravity * skinStats.grav * gravMul * dt, PHYS.maxFall);
+        if (drafts.length && !b.dead) {
+          for (let di = 0; di < drafts.length; di++) {
+            const dr = drafts[di];
+            if (b.x > dr.x && b.x < dr.x + dr.w) {
+              // asciende: contrarresta la gravedad y empuja; desciende: tira hacia abajo
+              b.vy += (dr.up ? -2250 : 1150) * dt;
+              b.vy = Math.max(-420, Math.min(PHYS.maxFall, b.vy));
+              if (!dr.hit && b === bird) {
+                dr.hit = true;
+                try {
+                  SAVE.albumFind(dr.up ? 'd_up' : 'd_down');
+                } catch (e) {}
+              }
+            }
+          }
+        }
         b.y += b.vy * dt;
         b.squish = 1;
         b.rot = Math.max(-0.5, Math.min(1.1, b.vy / 900));
@@ -3698,6 +3745,13 @@ window.G = (function () {
     const birdStage = SAVE.skinStage(S.skin);
     const birdGolden = !!skin.golden;
 
+    if (drafts.length) drawDrafts();
+    try {
+      const wi = BG.weatherInfo();
+      ENTS.setSnow(wi.snow);
+      ENTS.setPipeAge(state === 'play' || state === 'over' ? (mode === 'zen' ? 0 : Math.min(1, score / 140)) : 0);
+      BG.setBird(bird && !bird.dead && state === 'play' ? bird.x : null, bird ? bird.y : 0);
+    } catch (e) {}
     pipes.forEach((p) => ENTS.drawPipe(ctx, p, BG.getMap(), groundH, W, H, t));
     if (rt.mirilla && state === 'play') drawMirilla(ctx);
     coins.forEach((c) => ENTS.drawCoin(ctx, c, t));
@@ -3746,6 +3800,7 @@ window.G = (function () {
     if (mode === 'duel' && rival && bird && !bird.dead) drawRival();
 
     if (state === 'play' && readyTap && !(mode === 'pvp' && pvp && !pvp.released)) drawReady();
+    BG.drawFront(ctx);
     FX.draw(ctx, false);
     ctx.restore();
   }
@@ -3831,6 +3886,96 @@ window.G = (function () {
   }
 
   // Rayas y flechas de viento lateral (flechas grandes en el modo Viento)
+  /* ---- Ave viva en el menú (v3.30): se acicala, mira alrededor, salta y responde al toque ---- */
+  let menuAct = null;
+  let menuNext = 4;
+  function menuLife(dt) {
+    menuNext -= dt;
+    if (!menuAct && menuNext <= 0) {
+      const kinds = ['preen', 'look', 'hop', 'look'];
+      menuAct = { k: kinds[Math.floor(Math.random() * kinds.length)], t: 0 };
+      menuNext = 4 + Math.random() * 5;
+    }
+    if (!menuAct) {
+      bird.rot *= Math.max(0, 1 - dt * 6);
+      bird.squish = 1;
+      return;
+    }
+    const a = menuAct;
+    a.t += dt;
+    if (a.k === 'preen') {
+      bird.rot = Math.sin(t * 16) * 0.12;
+      bird.squish = 1 + 0.035 * Math.sin(t * 16);
+      bird.wingPhase = (bird.wingPhase + dt * 3) % 1;
+      if (a.t > 1.3) menuAct = null;
+    } else if (a.k === 'look') {
+      bird.rot = Math.sin((a.t / 1.7) * Math.PI) * -0.26;
+      if (a.t > 1.7) menuAct = null;
+    } else if (a.k === 'hop' || a.k === 'pet') {
+      const d = a.k === 'pet' ? 0.7 : 0.5;
+      const k = Math.sin(Math.min(1, a.t / d) * Math.PI);
+      bird.y -= k * (a.k === 'pet' ? 34 : 24);
+      bird.squish = 1 + (a.k === 'pet' ? 0.12 : 0.06) * Math.sin(a.t * 24);
+      bird.wingPhase = (bird.wingPhase + dt * 7) % 1;
+      if (a.t > d) {
+        if (a.k === 'pet') FX.puff(bird.x, bird.y + bird.r, '#fff', 6);
+        menuAct = null;
+      }
+    }
+  }
+  function petBird(px, py) {
+    if (!bird || (state !== 'menu' && state !== 'cleared')) return false;
+    const r = (bird.r || 17) * 2.4;
+    const dx = px - bird.x;
+    const dy = py - bird.y;
+    if (dx * dx + dy * dy > r * r) return false;
+    menuAct = { k: 'pet', t: 0 };
+    menuNext = 5;
+    FX.text(bird.x, bird.y - bird.r - 22, '💛', 20, '#ff80ab');
+    FX.burst(bird.x, bird.y - 6, '#ffd54f', 8, 150);
+    try {
+      SND.sfx.click();
+    } catch (e) {}
+    return true;
+  }
+
+  function drawDrafts() {
+    ctx.save();
+    for (let i = 0; i < drafts.length; i++) {
+      const d = drafts[i];
+      const h = d.bot - d.top;
+      const col = d.up ? '128,222,234' : '255,183,77';
+      const g = ctx.createLinearGradient(d.x, 0, d.x + d.w, 0);
+      g.addColorStop(0, 'rgba(' + col + ',0)');
+      g.addColorStop(0.5, 'rgba(' + col + ',0.20)');
+      g.addColorStop(1, 'rgba(' + col + ',0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(d.x, d.top, d.w, h);
+      // chevrones que suben o bajan
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const sp = 70;
+      const off = (t * (d.up ? -130 : 130)) % sp;
+      for (let c = 0; c < 3; c++) {
+        const cx = d.x + d.w * (0.25 + c * 0.25);
+        for (let y = d.top - sp + (((off % sp) + sp) % sp); y < d.bot; y += sp) {
+          if (y < d.top || y > d.bot - 10) continue;
+          const a = Math.min(1, (y - d.top) / 40, (d.bot - y) / 40);
+          ctx.globalAlpha = 0.5 * Math.max(0, a);
+          ctx.beginPath();
+          const k = d.up ? -1 : 1;
+          ctx.moveTo(cx - 9, y - k * 6);
+          ctx.lineTo(cx, y + k * 5);
+          ctx.lineTo(cx + 9, y - k * 6);
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();
+  }
+
   function drawWind() {
     ctx.save();
     ctx.globalAlpha = windArrows ? 0.5 : 0.27;
@@ -4191,6 +4336,7 @@ window.G = (function () {
     togglePause,
     setPaused,
     goMenu,
+    petBird,
     setMode,
     startPvp,
     getPvp: pvpInfo,

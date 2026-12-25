@@ -234,9 +234,11 @@ window.SAVE = (function () {
         goalPipes: 12,
         radar: radarDefaults(),
         artStyle: 'classic', // 'classic' (vectorial) o 'pixel' (retro pixel-art HD)
+        lowpower: 'auto', // modo ahorro: auto | on | off
       },
       tutorialDone: false,
       clan: { wk: '', coins: 0, claimed: '' }, // monedas de la semana para el clan
+      album: { found: {}, claimed: {} }, // álbum de hallazgos (fauna, clima, corrientes, mapas, aves)
       theme: { key: '', coins: 0, claimed: [] }, // progreso de la temporada temática activa
       registrationPrompted: false, // ya se ofreció crear cuenta en el primer vuelo
       history: [], // últimas compras/mejoras/reparaciones (máx. 30)
@@ -623,6 +625,19 @@ window.SAVE = (function () {
         data.clan.wk = String(data.clan.wk || '').slice(0, 10);
         data.clan.coins = Math.max(0, Math.min(1000000, Math.floor(num(data.clan.coins))));
         data.clan.claimed = String(data.clan.claimed || '').slice(0, 10);
+        if (!data.album || typeof data.album !== 'object' || Array.isArray(data.album)) data.album = { found: {}, claimed: {} };
+        ['found', 'claimed'].forEach((k) => {
+          const src = data.album[k];
+          const out = {};
+          if (src && typeof src === 'object' && !Array.isArray(src)) {
+            Object.keys(src)
+              .slice(0, 300)
+              .forEach((id) => {
+                if (/^[a-z]_?[A-Za-z0-9_]{1,40}$/.test(id) || /^[a-z]+:\d{1,3}$/.test(id)) out[id] = Math.floor(num(src[id])) || 1;
+              });
+          }
+          data.album[k] = out;
+        });
         data.registrationPrompted = data.registrationPrompted === true;
         if (!Array.isArray(data.history)) data.history = [];
         if (!data.dailyC || typeof data.dailyC !== 'object')
@@ -665,6 +680,7 @@ window.SAVE = (function () {
           'confirmBuy',
           'goalPipes',
           'radar',
+          'lowpower',
         ].forEach((k) => {
           if (data.set[k] === undefined) data.set[k] = defaults().set[k];
         });
@@ -1825,6 +1841,46 @@ window.SAVE = (function () {
     const c = clanState(now);
     return { wk: c.wk, coins: c.coins, claimed: c.claimed === c.wk };
   }
+  // ---- Álbum de hallazgos (v3.30) ----
+  function albumFind(id) {
+    if (typeof id !== 'string' || !/^[a-z]_[A-Za-z0-9_]{1,40}$/.test(id)) return false;
+    if (!data.album) data.album = { found: {}, claimed: {} };
+    if (data.album.found[id]) return false;
+    data.album.found[id] = Date.now();
+    scheduleSave();
+    try {
+      if (window.UI && UI.albumToast) UI.albumToast(id);
+    } catch (e) {}
+    return true;
+  }
+  function albumInfo() {
+    const f = (data.album && data.album.found) || {};
+    const c = (data.album && data.album.claimed) || {};
+    return DAT.albumSets().map((st) => {
+      const have = st.items.filter((it) => f[it.id]).length;
+      return {
+        id: st.id,
+        name: st.name,
+        icon: st.icon,
+        have: have,
+        total: st.items.length,
+        items: st.items.map((it) => Object.assign({ found: !!f[it.id] }, it)),
+        tiers: st.tiers.map((t) => ({ key: st.id + ':' + t.n, n: Math.min(t.n, st.items.length), coins: t.coins, parts: t.parts, done: have >= Math.min(t.n, st.items.length), claimed: !!c[st.id + ':' + t.n] })),
+      };
+    });
+  }
+  function albumClaim(setId, key) {
+    const st = albumInfo().find((x) => x.id === setId);
+    if (!st) return null;
+    const t = st.tiers.find((x) => x.key === key);
+    if (!t || !t.done || data.album.claimed[key]) return null;
+    data.album.claimed[key] = Date.now();
+    if (t.coins) addCoins(t.coins);
+    if (t.parts) data.parts = (data.parts || 0) + t.parts;
+    pushHistory('recompensa', 'Álbum: ' + st.name, '+' + t.coins + ' 🪙' + (t.parts ? ' +' + t.parts + ' 🔩' : ''));
+    save();
+    return { coins: t.coins, parts: t.parts };
+  }
   // Premio: 150 monedas + 1 pieza, una vez por semana, cuando la meta del clan se cumple.
   function claimClanReward(totalCoins, goal) {
     const c = clanState();
@@ -2881,6 +2937,9 @@ window.SAVE = (function () {
     weekKeyOf,
     clanAddCoins,
     clanInfo,
+    albumFind,
+    albumInfo,
+    albumClaim,
     claimClanReward,
     claimThemeTier,
     buyTheme,

@@ -3043,6 +3043,32 @@ section('FUZZ: operaciones aleatorias sobre SAVE (invariantes)');
   ok(real.length === 0, 'sin excepciones de tipo en operaciones: ' + real.slice(0, 5).join(' | '));
 }
 
+section('v3.30: álbum de hallazgos y modo ahorro');
+{
+  SAVE.reset && SAVE.reset();
+  SAVE.load();
+  const before = SAVE.get().coins;
+  ok(SAVE.albumFind('f_fish') === true, 'albumFind: primer hallazgo devuelve true');
+  ok(SAVE.albumFind('f_fish') === false, 'albumFind: repetido devuelve false');
+  ok(SAVE.albumFind('<script>') === false && SAVE.albumFind('') === false, 'albumFind: ids inválidos se rechazan');
+  ok(SAVE.albumClaim('fauna', 'fauna:4') === null, 'albumClaim: no se cobra una colección incompleta');
+  ['f_butterfly', 'f_dragonfly', 'f_firefly'].forEach((i) => SAVE.albumFind(i));
+  const r1 = SAVE.albumClaim('fauna', 'fauna:4');
+  ok(r1 && r1.coins === 120, 'albumClaim: colección completa da 120 monedas');
+  ok(SAVE.get().coins >= before + 120, 'albumClaim: las monedas se suman');
+  ok(SAVE.albumClaim('fauna', 'fauna:4') === null, 'albumClaim: no se cobra dos veces');
+  ok(SAVE.albumClaim('nope', 'x') === null && SAVE.albumClaim('fauna', 'zzz') === null, 'albumClaim: ids falsos devuelven null');
+  const info = SAVE.albumInfo();
+  ok(info.length === 5 && info.every((x) => x.total > 0 && x.tiers.length > 0), 'albumInfo: 5 colecciones con premios');
+  // saneado: un guardado corrupto no rompe el álbum
+  SAVE.get().album = { found: { 'f_fish': 5, '<x>': 1, 'a': 'zz' }, claimed: [] };
+  const raw = JSON.stringify(SAVE.get());
+  localStorage.setItem(SAVE.KEY || 'pioVuelo_save', raw);
+  SAVE.load();
+  ok(SAVE.get().album && typeof SAVE.get().album.found === 'object' && !Array.isArray(SAVE.get().album.claimed), 'álbum corrupto se sanea al cargar');
+  ok(SAVE.get().set.lowpower === 'auto' || SAVE.get().set.lowpower === undefined || ['auto', 'on', 'off'].includes(SAVE.get().set.lowpower), 'ajuste lowpower con valor válido');
+}
+
 /* ---------------- Resumen ---------------- */
 console.log('\n────────────────────────────────────────');
 console.log('Pruebas superadas: ' + pass + ' · fallidas: ' + fail);

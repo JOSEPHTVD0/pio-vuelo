@@ -5064,3 +5064,133 @@ details.help-sec[open]>summary::after{transform:rotate(180deg)}
 details.help-sec>summary h3{margin:0}
 details.help-sec .help-in{margin-top:8px}
 details.help-sec .help-in .btn{margin-top:8px}
+
+/* ===== v3.30: celebraciones, álbum y tarjetas inclinables ===== */
+.pv-celebrate {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9999;
+  overflow: hidden;
+}
+.pv-conf {
+  position: absolute;
+  top: -14px;
+  width: 8px;
+  height: 13px;
+  border-radius: 2px;
+  opacity: 0;
+  animation: pvFall var(--d, 2.4s) cubic-bezier(0.3, 0.1, 0.6, 1) forwards;
+}
+@keyframes pvFall {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0);
+  }
+  100% {
+    opacity: 0.85;
+    transform: translate(var(--dx, 0), 108vh) rotate(var(--r, 360deg));
+  }
+}
+.pv-stamp {
+  position: absolute;
+  left: 50%;
+  top: 36%;
+  max-width: 88vw;
+  text-align: center;
+  padding: 10px 22px;
+  border: 5px solid #ffd54f;
+  border-radius: 16px;
+  color: #ffd54f;
+  background: rgba(24, 28, 52, 0.82);
+  font: 900 clamp(20px, 6vw, 32px) 'Segoe UI', system-ui, sans-serif;
+  letter-spacing: 0.5px;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  box-shadow: 0 10px 36px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transform: translate(-50%, -50%) rotate(-8deg) scale(3);
+  animation: pvStamp 2.2s cubic-bezier(0.2, 1.25, 0.4, 1) forwards;
+}
+@keyframes pvStamp {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(-8deg) scale(3);
+  }
+  16% {
+    opacity: 1;
+    transform: translate(-50%, -50%) rotate(-8deg) scale(1);
+  }
+  22% {
+    transform: translate(-50%, -50%) rotate(-6deg) scale(1.06);
+  }
+  28% {
+    transform: translate(-50%, -50%) rotate(-8deg) scale(1);
+  }
+  84% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -64%) rotate(-8deg) scale(0.96);
+  }
+}
+.album-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
+.album-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 4px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px dashed rgba(255, 255, 255, 0.2);
+  text-align: center;
+  filter: grayscale(1);
+  opacity: 0.7;
+}
+.album-item.found {
+  filter: none;
+  opacity: 1;
+  border-style: solid;
+  border-color: rgba(255, 213, 79, 0.55);
+  background: linear-gradient(160deg, rgba(255, 213, 79, 0.16), rgba(255, 255, 255, 0.05));
+}
+.album-item .ai-ico {
+  font-size: 26px;
+  line-height: 1;
+}
+.album-item .ai-name {
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.15;
+  word-break: break-word;
+}
+.album-tier {
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 13px;
+}
+#genBody .item {
+  transition: transform 0.16s ease-out;
+}
+#genBody .item.tilting {
+  transform: perspective(620px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-2px);
+  will-change: transform;
+}
+.pv-lite .pv-conf {
+  animation-duration: 1.6s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pv-conf,
+  #genBody .item.tilting {
+    animation: none;
+    transform: none;
+  }
+}

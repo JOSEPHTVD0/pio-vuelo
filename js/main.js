@@ -383,6 +383,14 @@ window.APP = (function () {
     FX.setReduced(!!st.reduced);
     ENTS.setHC(!!st.hc);
     if (ENTS.setArtStyle) ENTS.setArtStyle(st.artStyle || 'classic');
+    if (window.PERF) {
+      PERF.setMode(st.lowpower || 'auto');
+      PERF.onChange((low, why) => {
+        if (why === 'slow') UI.toast('🔋 Modo ahorro activado: el juego va justo en este equipo', 'info');
+        else if (why === 'battery' && low) UI.toast('🔋 Batería baja: modo ahorro activado', 'info');
+      });
+    }
+    if (window.BG && BG.setOnFind) BG.setOnFind((id) => SAVE.albumFind(id));
     document.body.classList.toggle('no-ui-anim', st.uiAnim === false);
     G.setMode(st.mode || 'free');
     G.resize();
@@ -404,6 +412,10 @@ window.APP = (function () {
     const down = (e) => {
       e.preventDefault();
       SND.unlock();
+      if (!G.isPlay() && G.petBird) {
+        G.petBird(e.clientX, e.clientY);
+        return;
+      }
       if (!G.isPlay() || G.isPaused()) return;
       // Ratón: clic derecho dispara igual que F/J y el botón de disparo.
       if (e.pointerType === 'mouse' && e.button === 2) {

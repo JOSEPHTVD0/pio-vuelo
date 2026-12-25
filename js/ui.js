@@ -2603,6 +2603,160 @@ window.UI = (function () {
   function clanGoal(n) {
     return Math.max(2400, 1200 * n);
   }
+  /* Tarjetas de la tienda/inventario que se inclinan hacia el dedo o el cursor (v3.30) */
+  (function initTilt() {
+    let cur = null;
+    const clear = (el) => {
+      if (!el) return;
+      el.classList.remove('tilting');
+      el.style.removeProperty('--rx');
+      el.style.removeProperty('--ry');
+    };
+    document.addEventListener(
+      'pointermove',
+      (e) => {
+        if (e.pointerType === 'touch' && !e.buttons) return;
+        let it = null;
+        try {
+          const st = SAVE.get().set;
+          if (st.reduced || (window.PERF && PERF.isLow())) {
+            clear(cur);
+            cur = null;
+            return;
+          }
+          it = e.target && e.target.closest ? e.target.closest('#genBody .item') : null;
+        } catch (err) {}
+        if (cur && cur !== it) clear(cur);
+        cur = it;
+        if (!it) return;
+        const r = it.getBoundingClientRect();
+        const px = (e.clientX - r.left) / Math.max(1, r.width) - 0.5;
+        const py = (e.clientY - r.top) / Math.max(1, r.height) - 0.5;
+        it.style.setProperty('--rx', (-py * 9).toFixed(2) + 'deg');
+        it.style.setProperty('--ry', (px * 11).toFixed(2) + 'deg');
+        it.classList.add('tilting');
+      },
+      { passive: true },
+    );
+    ['pointerup', 'pointercancel'].forEach((ev) =>
+      document.addEventListener(ev, () => {
+        clear(cur);
+        cur = null;
+      }),
+    );
+    document.addEventListener('pointerleave', () => {
+      clear(cur);
+      cur = null;
+    });
+  })();
+
+  /* ---------- Celebraciones (v3.30): confeti y sello sobre cualquier pantalla ---------- */
+  function celebrate(title, icon, big) {
+    try {
+      const st = SAVE.get().set;
+      if (st.reduced) {
+        toast((icon || '🎉') + ' ' + title, 'good');
+        return;
+      }
+      const low = window.PERF && PERF.isLow();
+      const root = document.createElement('div');
+      root.className = 'pv-celebrate';
+      const n = low ? 18 : big ? 70 : 42;
+      const cols = ['#ffd54f', '#ff7043', '#4fc3f7', '#69f0ae', '#f06292', '#b388ff', '#fff176'];
+      for (let i = 0; i < n; i++) {
+        const c = document.createElement('i');
+        c.className = 'pv-conf';
+        c.style.left = Math.random() * 100 + '%';
+        c.style.background = cols[i % cols.length];
+        c.style.setProperty('--d', 1.8 + Math.random() * 1.6 + 's');
+        c.style.setProperty('--dx', (Math.random() - 0.5) * 160 + 'px');
+        c.style.setProperty('--r', (Math.random() * 900 - 450).toFixed(0) + 'deg');
+        c.style.animationDelay = Math.random() * 0.5 + 's';
+        if (i % 3 === 0) c.style.borderRadius = '50%';
+        root.appendChild(c);
+      }
+      const stamp = document.createElement('div');
+      stamp.className = 'pv-stamp';
+      stamp.textContent = (icon || '🎉') + ' ' + title;
+      root.appendChild(stamp);
+      document.body.appendChild(root);
+      setTimeout(() => root.remove(), 3800);
+    } catch (e) {}
+  }
+  const ALBUM_NAMES = {};
+  function albumToast(id) {
+    try {
+      if (!Object.keys(ALBUM_NAMES).length) {
+        DAT.albumSets().forEach((st) => st.items.forEach((it) => (ALBUM_NAMES[it.id] = it)));
+      }
+      const it = ALBUM_NAMES[id];
+      if (it) toast('📖 Álbum: ' + it.icon + ' ' + it.name + ' descubierto', 'good');
+    } catch (e) {}
+  }
+  function renderAlbum() {
+    const body = $('genBody');
+    body.innerHTML = '';
+    const sets = SAVE.albumInfo();
+    const have = sets.reduce((a, x) => a + x.have, 0);
+    const total = sets.reduce((a, x) => a + x.total, 0);
+    const hero = document.createElement('div');
+    hero.className = 'mpx-card album-hero';
+    hero.innerHTML =
+      '<h4>📖 Álbum de hallazgos</h4><p class="mpx-note">Descubre la fauna, el clima, las corrientes de aire, los mapas y las aves mientras vuelas. Cada colección completa da premio.</p>' +
+      '<div class="clan-bar"><i style="width:' + Math.round((have / Math.max(1, total)) * 100) + '%"></i></div>' +
+      '<div class="clan-goal"><b>' + have + '</b> / ' + total + ' hallazgos</div>';
+    body.appendChild(hero);
+    sets.forEach((st) => {
+      const card = document.createElement('div');
+      card.className = 'mpx-card album-set';
+      const head = document.createElement('h4');
+      head.textContent = st.icon + ' ' + st.name + ' · ' + st.have + '/' + st.total;
+      card.appendChild(head);
+      const grid = document.createElement('div');
+      grid.className = 'album-grid';
+      st.items.forEach((it) => {
+        const c = document.createElement('div');
+        c.className = 'album-item' + (it.found ? ' found' : '');
+        c.title = it.found ? it.name : it.hint;
+        c.innerHTML = '<span class="ai-ico"></span><span class="ai-name"></span>';
+        c.querySelector('.ai-ico').textContent = it.found ? it.icon : '❔';
+        c.querySelector('.ai-name').textContent = it.found ? it.name : '???';
+        grid.appendChild(c);
+      });
+      card.appendChild(grid);
+      const nextHint = st.items.find((it) => !it.found);
+      if (nextHint) {
+        const h = document.createElement('div');
+        h.className = 'mpx-note';
+        h.textContent = '💡 Pista: ' + nextHint.hint;
+        card.appendChild(h);
+      }
+      st.tiers.forEach((t) => {
+        const row = document.createElement('div');
+        row.className = 'mpx-row album-tier';
+        const lab = document.createElement('span');
+        lab.textContent = t.n + ' hallazgos → +' + t.coins + ' 🪙' + (t.parts ? ' +' + t.parts + ' 🔩' : '');
+        const b = document.createElement('button');
+        b.className = 'btn btn-small' + (t.done && !t.claimed ? ' btn-play' : '');
+        b.disabled = !t.done || t.claimed;
+        b.textContent = t.claimed ? '✓ Reclamado' : t.done ? 'Reclamar' : st.have + '/' + t.n;
+        b.onclick = () => {
+          const r = SAVE.albumClaim(st.id, t.key);
+          if (r) {
+            SND.sfx.level();
+            celebrate('¡Colección: ' + st.name + '!', st.icon, true);
+            toast('📖 +' + r.coins + ' 🪙' + (r.parts ? ' +' + r.parts + ' 🔩' : ''), 'good');
+            $('genCoins').textContent = SAVE.get().coins;
+            renderAlbum();
+          }
+        };
+        row.append(lab, b);
+        card.appendChild(row);
+      });
+      body.appendChild(card);
+    });
+  }
+
   function renderClan() {
     const body = $('genBody');
     body.innerHTML = '';
@@ -3930,6 +4084,8 @@ window.UI = (function () {
     const lu = document.getElementById('overLevelup');
     lu.classList.toggle('hidden', !(levelUps > 0));
     $('screen-over').classList.remove('hidden');
+    if (isRecord) celebrate('¡NUEVO RÉCORD!', '👑', true);
+    else if (levelUps > 0) celebrate('¡Subiste de nivel!', '⚡', false);
     ach.forEach((a) => popAch(a));
   }
 
@@ -4330,6 +4486,7 @@ window.UI = (function () {
       pvp: 'MULTIJUGADOR',
       friends: 'AMIGOS',
       clan: 'CLAN',
+      album: 'ÁLBUM',
       support: 'SOPORTE',
     };
     $('genTitle').textContent = titles[kind] || '';
@@ -4380,6 +4537,9 @@ window.UI = (function () {
       case 'clan':
         renderClan();
         break;
+      case 'album':
+        renderAlbum();
+        break;
       case 'support':
         renderSupport();
         break;
@@ -4407,6 +4567,7 @@ window.UI = (function () {
     news: { ico: '🔔', t: 'Novedades', search: '.news-card' },
     friends: { ico: '👥', t: 'Amigos' },
     clan: { ico: '🛡️', t: 'Clan' },
+    album: { ico: '📖', t: 'Álbum', search: '.album-item' },
     support: { ico: '💬', t: 'Soporte' },
   };
   let panelObs = null;
@@ -6769,6 +6930,18 @@ window.UI = (function () {
       s.coins +
       '</b><span>🪙 Monedas</span></div>';
     body.appendChild(stats);
+    {
+      const ab = document.createElement('button');
+      ab.className = 'btn btn-play';
+      ab.style.cssText = 'width:100%;margin:6px 0 10px';
+      const ai = SAVE.albumInfo();
+      ab.textContent = '📖 Álbum de hallazgos (' + ai.reduce((a, x) => a + x.have, 0) + '/' + ai.reduce((a, x) => a + x.total, 0) + ')';
+      ab.onclick = () => {
+        SND.sfx.click();
+        openGeneric('album');
+      };
+      body.appendChild(ab);
+    }
 
     const sess =
       window.CLOUD && typeof CLOUD.session === 'function'
@@ -7407,6 +7580,15 @@ window.UI = (function () {
      activos y el aviso global del panel, más las notas de versión locales. */
   const RELEASE_NOTES = [
     {
+      id: 'rel-3.30.0',
+      type: 'update',
+      icon: '🌦️',
+      title: 'Versión 3.30: clima, fauna y álbum',
+      body: 'Clima dinámico (lluvia, tormenta, niebla, nieve), 4 capas de fondo, tubos que envejecen, aves con plumaje, fauna que huye de ti, corrientes de aire, álbum de hallazgos, celebraciones, sonido ambiente por mapa y modo ahorro.',
+      createdAt: Date.UTC(2026, 11, 25),
+      link: '',
+    },
+    {
       id: 'rel-3.29.0',
       type: 'update',
       icon: '🪺',
@@ -7983,6 +8165,19 @@ window.UI = (function () {
       '🛡️ Abrir clan',
     );
     sec(
+      '📖 Álbum, clima y corrientes',
+      '<ul>' +
+        '<li>El cielo cambia mientras vuelas: lluvia, tormenta con rayos, niebla y nieve en mapas fríos. Con nieve, los tubos se cubren de blanco.</li>' +
+        '<li>Los tubos envejecen con tu puntuación: aparecen musgo, grietas y enredaderas.</li>' +
+        '<li>Las <b>corrientes de aire</b> son columnas con flechas: las azules te empujan hacia arriba y las naranjas hacia abajo. No salen en Zen ni en multijugador.</li>' +
+        '<li>Mariposas, libélulas, luciérnagas y peces huyen si te acercas. Cada hallazgo, mapa y ave que pruebas se anota en el <b>Álbum</b> (Perfil → Álbum); completar colecciones da monedas y piezas.</li>' +
+        '<li>Toca al ave en el menú: se acicala, mira alrededor y salta. El sonido ambiente cambia con el mapa y el clima, y la música acelera con el nivel.</li>' +
+        '<li><b>Modo ahorro</b> (Ajustes): apaga clima, fauna y texturas finas. En Auto se activa solo si el equipo va justo o tiene poca batería.</li>' +
+        '</ul>',
+      'album',
+      '📖 Abrir álbum',
+    );
+    sec(
       '🔥 Racha diaria',
       '<ul>' +
         '<li>Entra cada día y reclama el premio: crece durante 7 días y el día 7 trae escudo y piezas.</li>' +
@@ -8303,6 +8498,32 @@ window.UI = (function () {
     });
     gfxRow.appendChild(pick2);
     gGame.appendChild(gfxRow);
+
+    // Modo ahorro: apaga adornos pesados (clima, fauna, texturas finas)
+    const lpRow = document.createElement('div');
+    lpRow.className = 'set-row';
+    lpRow.innerHTML = '<span>🔋 Modo ahorro</span>';
+    const lpPick = document.createElement('div');
+    lpPick.className = 'set-pick';
+    [
+      ['auto', 'Auto'],
+      ['on', 'Siempre'],
+      ['off', 'Nunca'],
+    ].forEach((g) => {
+      const b = document.createElement('button');
+      b.textContent = g[1];
+      b.className = (s.set.lowpower || 'auto') === g[0] ? 'active' : '';
+      b.onclick = () => {
+        SAVE.setSetting('lowpower', g[0]);
+        if (window.PERF) PERF.setMode(g[0]);
+        renderSettings();
+        SND.sfx.click();
+        toast('Modo ahorro: ' + g[1], 'info');
+      };
+      lpPick.appendChild(b);
+    });
+    lpRow.appendChild(lpPick);
+    gGame.appendChild(lpRow);
 
     // Estilo artístico del ave/escenario: vectorial clásico o retro pixel-art HD
     const styleRow = document.createElement('div');
@@ -8830,6 +9051,7 @@ window.UI = (function () {
         if (n) {
           toast('¡' + n + ' misiones reclamadas!', 'good');
           SND.sfx.level();
+          celebrate('¡' + n + ' misiones!', '📋', n > 2);
           SAVE.checkAch().forEach((a) => popAch(a));
           refreshHome();
           renderMissions();
@@ -8901,6 +9123,7 @@ window.UI = (function () {
           if (r) {
             toast('¡Misión completada! ' + missionRewardText(r.reward), 'good');
             SND.sfx.level();
+            celebrate('¡Misión cumplida!', '✅', false);
             renderMissions();
             refreshHome();
           }
@@ -9526,6 +9749,8 @@ window.UI = (function () {
     rematchStop,
     pvpCountdown,
     toast,
+    celebrate,
+    albumToast,
     confirm,
     openGeneric,
     closeGeneric,
