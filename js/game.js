@@ -1024,6 +1024,11 @@ window.G = (function () {
         } else {
           SND.sfx.coin();
           FX.burst(c.x, c.y, '#ffd54f', 12, 170);
+          if (FX.spark) {
+            FX.spark(c.x, c.y, '#fff3b0');
+            FX.spark(c.x + 6, c.y - 4, '#ffe066');
+          }
+          if (FX.ring) FX.ring(c.x, c.y, '#ffd54f', 24);
           FX.text(c.x, c.y - 16, '+' + val, 16, '#ffe066');
         }
         updateHUD();
@@ -3893,6 +3898,11 @@ window.G = (function () {
   }
 
   function drawReady() {
+    const pulse = 0.8 + 0.2 * Math.sin(performance.now() / 260);
+    ctx.save();
+    ctx.translate(W / 2, H * 0.74 + Math.sin(performance.now() / 380) * 3);
+    ctx.scale(0.97 + 0.04 * pulse, 0.97 + 0.04 * pulse);
+    ctx.translate(-W / 2, -H * 0.74);
     ctx.globalAlpha = 0.95;
     ctx.font = '900 ' + Math.max(16, Math.min(20, W * 0.045)) + 'px "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
@@ -3923,6 +3933,7 @@ window.G = (function () {
     ctx.strokeText(line, W / 2, H * 0.74 + 20);
     ctx.fillText(line, W / 2, H * 0.74 + 20);
     ctx.globalAlpha = 1;
+    ctx.restore();
   }
 
   const EFFECT_META = [

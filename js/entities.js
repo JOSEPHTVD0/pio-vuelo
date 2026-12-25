@@ -1183,6 +1183,14 @@ window.ENTS = (function () {
   }
 
   /* ============ OBSTÁCULOS (tubos) ============ */
+  // Material del tubo por mapa (si el mapa no define pipeStyle): variedad sin tocar el catálogo.
+  function pipeMaterial(map) {
+    const id = String((map && map.id) || '');
+    let h = 0;
+    for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+    return ['stripes', 'brick', 'bamboo'][h % 3];
+  }
+
   function drawPipe(ctx, pipe, map, groundH, W, H, t) {
     const _pipeGlowT = t || 0;
     const pw = pipe.w;
@@ -1285,15 +1293,63 @@ window.ENTS = (function () {
       }
       ctx.globalAlpha = 1;
     } else {
-      // clásico: franjas diagonales de advertencia
-      ctx.strokeStyle = 'rgba(0,0,0,0.10)';
-      ctx.lineWidth = 18;
-      ctx.beginPath();
-      for (let x = pipe.x - 80; x < pipe.x + pw + 80; x += 38) {
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x - 140, H);
+      const mat = pipeMaterial(map);
+      if (mat === 'brick') {
+        // ladrillos: juntas horizontales y verticales alternadas
+        ctx.strokeStyle = 'rgba(0,0,0,0.16)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        const bh = 20;
+        for (let y = 0, row = 0; y < H; y += bh, row++) {
+          ctx.moveTo(pipe.x, y);
+          ctx.lineTo(pipe.x + pw, y);
+          const off = row % 2 ? pw / 4 : 0;
+          for (let x = pipe.x + off; x < pipe.x + pw; x += pw / 2) {
+            ctx.moveTo(x, y);
+            ctx.lineTo(x, y + bh);
+          }
+        }
+        ctx.stroke();
+      } else if (mat === 'bamboo') {
+        // bambú: nudos horizontales y vetas verticales
+        ctx.strokeStyle = 'rgba(0,0,0,0.13)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        for (let y = 14; y < H; y += 54) {
+          ctx.moveTo(pipe.x, y);
+          ctx.lineTo(pipe.x + pw, y);
+        }
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        for (let x = pipe.x + pw * 0.3; x < pipe.x + pw; x += pw * 0.28) {
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, H);
+        }
+        ctx.stroke();
+      } else {
+        // clásico: franjas diagonales de advertencia
+        ctx.strokeStyle = 'rgba(0,0,0,0.10)';
+        ctx.lineWidth = 18;
+        ctx.beginPath();
+        for (let x = pipe.x - 80; x < pipe.x + pw + 80; x += 38) {
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x - 140, H);
+        }
+        ctx.stroke();
       }
-      ctx.stroke();
+      if (!HC) {
+        // manchas de musgo fijas por tubo
+        ctx.fillStyle = 'rgba(70,140,60,0.20)';
+        const sd = Math.floor(pipe.x / 3);
+        for (let k = 0; k < 6; k++) {
+          const my = ((sd * 37 + k * 131) % 997) / 997;
+          ctx.beginPath();
+          ctx.ellipse(pipe.x + ((sd * 13 + k * 29) % pw), my * H, 7 + (k % 3) * 3, 4 + (k % 2) * 2, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
     ctx.restore();
 
@@ -1321,6 +1377,34 @@ window.ENTS = (function () {
     drawCap(pipe.x - 5, pipe.gap - pipe.gapHalf - cap);
     drawCap(pipe.x - 5, pipe.gap + pipe.gapHalf);
 
+    if (!HC) {
+      // remaches en los bordes del borde y hojas que cuelgan y se mecen
+      const capY1 = pipe.gap - pipe.gapHalf - cap,
+        capY2 = pipe.gap + pipe.gapHalf;
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      [capY1, capY2].forEach((cy) => {
+        ctx.beginPath();
+        ctx.arc(pipe.x + 2, cy + cap / 2, 1.8, 0, Math.PI * 2);
+        ctx.arc(pipe.x + pw - 2, cy + cap / 2, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      const sw = Math.sin(_pipeGlowT * 2.2 + pipe.x * 0.05);
+      ctx.strokeStyle = '#3f8f3a';
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(pipe.x + pw * 0.3, capY2 + cap);
+      ctx.quadraticCurveTo(pipe.x + pw * 0.3 + sw * 3, capY2 + cap + 12, pipe.x + pw * 0.3 + sw * 6, capY2 + cap + 24);
+      ctx.stroke();
+      ctx.lineCap = 'butt';
+      ctx.fillStyle = '#5fbf55';
+      [0.4, 0.8].forEach((k) => {
+        ctx.beginPath();
+        ctx.ellipse(pipe.x + pw * 0.3 + sw * 6 * k + 3, capY2 + cap + 24 * k, 4.2, 2.2, 0.6 + sw * 0.3, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
     // boca del tubo (acabado interior hacia el hueco)
     ctx.fillStyle = 'rgba(0,0,0,0.18)';
     ctx.fillRect(pipe.x - 2, pipe.gap - pipe.gapHalf - 4, pw + 4, 4);
@@ -1344,6 +1428,17 @@ window.ENTS = (function () {
 
     ctx.save();
     ctx.translate(x, y);
+    if (!HC) {
+      const pa = ctx.createRadialGradient(0, 0, r * 0.4, 0, 0, r * 1.9);
+      pa.addColorStop(0, tier >= 3 ? 'rgba(255,40,60,0.38)' : tier === 2 ? 'rgba(120,160,200,0.26)' : 'rgba(180,90,230,0.3)');
+      pa.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = 0.7 + 0.3 * Math.sin(t * 5 + e.ph);
+      ctx.fillStyle = pa;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
 
     // alas (a ambos lados, batiendo)
     ctx.fillStyle = wing;
@@ -1398,7 +1493,11 @@ window.ENTS = (function () {
     ctx.fill();
     ctx.fillStyle = '#111';
     ctx.beginPath();
-    ctx.arc(r * 0.5, -r * 0.32, r * 0.07, 0, Math.PI * 2);
+    ctx.arc(r * 0.5, -r * 0.32, r * (0.07 + 0.02 * Math.sin(t * 8 + e.ph)), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.beginPath();
+    ctx.arc(r * 0.53, -r * 0.36, r * 0.03, 0, Math.PI * 2);
     ctx.fill();
 
     // ceja enojada

@@ -7283,6 +7283,15 @@ window.UI = (function () {
      activos y el aviso global del panel, más las notas de versión locales. */
   const RELEASE_NOTES = [
     {
+      id: 'rel-3.28.0',
+      type: 'update',
+      icon: '🎨',
+      title: 'Nuevas texturas y más animación',
+      body: 'Tubos de ladrillo, bambú o rayas según el mapa, con musgo, remaches y hojas que se mecen. Enemigos con aura pulsante y mirada brillante. Estrellas con destellos y estrellas fugaces de noche, florecitas en el suelo, colinas con borde de luz, chispas al recoger monedas y un "toca para volar" que late.',
+      createdAt: Date.UTC(2026, 11, 25, 7),
+      link: 'news',
+    },
+    {
       id: 'rel-3.27.0',
       type: 'update',
       icon: '✨',

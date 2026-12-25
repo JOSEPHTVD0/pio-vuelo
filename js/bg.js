@@ -14,6 +14,7 @@ window.BG = (function () {
   let ambT = 0;
   let bgT = 0;
   let flock = null;
+  let shoot = null;
   let flash = 0; // relámpago (tormenta): 0..1
   const baseSpeed = 60;
 
@@ -267,6 +268,15 @@ window.BG = (function () {
     if (!flock && !map.stars && !map.bubbles && gfxDetailMul() >= 0.75 && Math.random() < dt * 0.06) {
       flock = { x: W + 40, y: H * (0.1 + Math.random() * 0.25), v: 50 + Math.random() * 30, n: 4 + Math.floor(Math.random() * 3) };
     }
+    if (map.stars && !shoot && gfxDetailMul() >= 0.75 && Math.random() < dt * 0.12) {
+      shoot = { x: W * (0.4 + Math.random() * 0.6), y: H * Math.random() * 0.3, l: 0 };
+    }
+    if (shoot) {
+      shoot.l += dt;
+      shoot.x -= 380 * dt;
+      shoot.y += 190 * dt;
+      if (shoot.l > 0.9) shoot = null;
+    }
     if (flock) {
       flock.x -= flock.v * dt;
       if (flock.x < -140) flock = null;
@@ -366,8 +376,31 @@ window.BG = (function () {
         ctx.beginPath();
         ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
         ctx.fill();
+        if (st.r > 1.3 && tw > 0.85) {
+          // destello en cruz de las estrellas grandes
+          ctx.strokeStyle = '#fff';
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          ctx.moveTo(st.x - st.r * 3, st.y);
+          ctx.lineTo(st.x + st.r * 3, st.y);
+          ctx.moveTo(st.x, st.y - st.r * 3);
+          ctx.lineTo(st.x, st.y + st.r * 3);
+          ctx.stroke();
+        }
       }
       ctx.globalAlpha = 1;
+      if (shoot) {
+        const a = Math.max(0, 1 - shoot.l / 0.9);
+        const g = ctx.createLinearGradient(shoot.x, shoot.y, shoot.x + 90, shoot.y - 45);
+        g.addColorStop(0, 'rgba(255,255,255,' + a.toFixed(2) + ')');
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.strokeStyle = g;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(shoot.x, shoot.y);
+        ctx.lineTo(shoot.x + 90, shoot.y - 45);
+        ctx.stroke();
+      }
     }
 
     // Nubes (flotan suavemente y llevan sombra por debajo)
@@ -726,6 +759,9 @@ window.BG = (function () {
     ctx.lineTo(W + 120, H);
     ctx.closePath();
     ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
   }
 
   function drawGround(ctx) {
@@ -772,6 +808,26 @@ window.BG = (function () {
       }
       ctx.stroke();
       ctx.lineCap = 'butt';
+      // florecitas / piedritas que avanzan con el suelo
+      if (!map.stars && !map.bubbles) {
+        const sp = 97;
+        const o3 = (scroll * 380) % sp;
+        const cols = ['#ff8a80', '#fff176', '#ffffff', '#ce93d8'];
+        for (let x = -o3 - sp; x < W + sp; x += sp) {
+          const k = Math.floor((x + scroll * 380) / sp);
+          if (k % 3 === 0) continue;
+          const fy = H - gh + 10 + (k % 3) * 8;
+          const sway = Math.sin(bgT * 2 + k) * 1.5;
+          ctx.fillStyle = cols[((k % 4) + 4) % 4];
+          ctx.beginPath();
+          ctx.arc(x + sway, fy, 2.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(255,200,0,0.9)';
+          ctx.beginPath();
+          ctx.arc(x + sway, fy, 1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
   }
 
