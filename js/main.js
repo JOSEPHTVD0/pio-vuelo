@@ -432,6 +432,13 @@ window.APP = (function () {
     canvas.addEventListener('pointerdown', down);
     canvas.addEventListener('pointerup', up);
     window.addEventListener('keydown', (e) => {
+      // escribiendo en un campo de texto: no secuestrar espacio, flechas ni letras
+      const tg = e.target;
+      if (
+        tg &&
+        (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA' || tg.tagName === 'SELECT' || tg.isContentEditable)
+      )
+        return;
       if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'ArrowDown') {
         e.preventDefault();
       }

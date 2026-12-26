@@ -150,7 +150,6 @@ window.G = (function () {
   let windZoneLast = 0;
   let slowT = 0; // cámara lenta al morir / derrotar al jefe
   let slowDur = 0.6;
-  let camZ = 1; // zoom de cámara (golpe de zoom)
   let bossFlash = 0; // destello rojo al aparecer el jefe
   let drafts = []; // corrientes de aire verticales (v3.30)
   let draftZoneLast = 0;
@@ -1123,7 +1122,6 @@ window.G = (function () {
     } // no sigue tras apagar pantalla
     const rawDt = Math.max(0, Math.min((ms - lastTime) / 1000, 1)); // tiempo real (sin el límite de física)
     if (slowT > 0) slowT = Math.max(0, slowT - rawDt);
-    camZ += (1 - camZ) * Math.min(1, rawDt * 4.5);
     if (bossFlash > 0) bossFlash = Math.max(0, bossFlash - rawDt * 1.4);
     const dt = Math.min(rawDt, 0.033) * (slowT > 0 ? 0.3 + 0.7 * (1 - slowT / slowDur) : 1);
     // Límite de FPS opcional: se salta el frame de lógica sin tocar lastTime,
@@ -1389,7 +1387,6 @@ window.G = (function () {
           if (p.minClr !== undefined && p.minClr >= 0 && p.minClr < 7 && !tut && mode !== 'pvp' && mode !== 'zen') {
             // ¡Roce! pasar rozando da una moneda de bonus y una racha de roces
             nearMissStreak++;
-            camZ = Math.max(camZ, 1.03);
             const nb = Math.min(5, nearMissStreak);
             SAVE.addCoins(nb);
             SAVE.themeAddCoins(nb);
@@ -1446,7 +1443,6 @@ window.G = (function () {
             FX.text(bird.x, bird.y - bird.r - 70, '💥 ¡Boss! -1 vida', 16, '#ff7043');
             FX.burst(bird.x, bird.y, '#ff7043', 16, 260);
             if (SAVE.get().set.shake !== false) FX.shake(10);
-            camZ = Math.max(camZ, 1.04);
             if (bossGroup.hp === 1) {
               FX.text(W / 2, H * 0.3, '😡 ¡El jefe se enfurece!', 20, '#ff5252');
               bossFlash = 0.8;
@@ -1457,7 +1453,6 @@ window.G = (function () {
                 FX.shake(16);
                 slowT = slowDur = 0.6;
               }
-              camZ = Math.max(camZ, 1.07);
               FX.feathers(bird.x + 40, bird.y, '#ff7043', 18);
               if (FX.ring) FX.ring(bird.x + 40, bird.y, '#ffca28', 140);
               SAVE.addCoins(20);
@@ -1664,7 +1659,6 @@ window.G = (function () {
     lvl = newLevel;
     SND.sfx.level();
     FX.confetti(bird.x, bird.y - 20);
-    camZ = Math.max(camZ, 1.04);
     FX.text(bird.x, bird.y - 46, '¡NIVEL ' + lvl + '!', 22, '#ffe066');
     UI.toast('⚡ ¡Nivel ' + lvl + '! El vuelo se pone intenso', 'info');
     updateHUD();
@@ -1863,7 +1857,6 @@ window.G = (function () {
       SND.sfx.block();
       FX.burst(b.x, b.y, '#4dd0e1', 30, 360, { big: true, grav: 300 });
       FX.halo(b.x, b.y, '#80deea');
-      camZ = Math.max(camZ, 1.03);
       FX.text(b.x, b.y - b.r - 40, '🎈 ¡Flotador! +1 choque', 18, '#4dd0e1');
       UI.toast('🎈 ¡El Flotador aguantó el choque!', 'good');
       updateHUD();
@@ -1880,7 +1873,6 @@ window.G = (function () {
       SND.sfx.power();
       FX.burst(b.x, b.y, '#ff8a65', 30, 380, { big: true, grav: 300 });
       FX.halo(b.x, b.y, '#ffcc80');
-      camZ = Math.max(camZ, 1.05);
       FX.text(b.x, b.y - b.r - 40, '🦅 ¡FÉNIX! +1 vida', 18, '#ff8a65');
       UI.toast('🦅 ¡El Fénix volvió a la vida!', 'good');
       updateHUD();
@@ -1903,7 +1895,6 @@ window.G = (function () {
     } catch (e) {}
     if (SAVE.get().set.shake !== false) {
       slowT = slowDur = 0.7;
-      camZ = Math.max(camZ, 1.09);
     }
     if (SAVE.get().set.vib && navigator.vibrate) {
       try {
@@ -3782,11 +3773,6 @@ window.G = (function () {
     const sh = FX.getShake();
     ctx.save();
     ctx.translate(sh.x, sh.y);
-    if (camZ > 1.002) {
-      ctx.translate(W / 2, H * 0.55);
-      ctx.scale(camZ, camZ);
-      ctx.translate(-W / 2, -H * 0.55);
-    }
     BG.draw(ctx);
 
     const S = SAVE.get();

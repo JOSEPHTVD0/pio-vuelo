@@ -1360,12 +1360,19 @@ window.UI = (function () {
   /* Racha diaria: muestra la semana y permite reclamar */
   function openDailyStreak() {
     const info = SAVE.dailyInfo();
-    const row = [];
+    const cards = [];
     for (let d = 1; d <= 7; d++) {
       const r = SAVE.dailyReward(d + Math.floor((info.streak - 1) / 7) * 7).reward;
       const done = d < info.day || (d === info.day && !info.ready);
       const cur = d === info.day && info.ready;
-      row.push((done ? '✅' : cur ? '🎁' : d === 7 ? '🏆' : '⬜') + ' Día ' + d + ': ' + r.coins + ' 🪙' + (r.shields ? ' + 🛡️ + 🔩' : ''));
+      cards.push(
+        '<div class="dr-card' + (done ? ' done' : '') + (cur ? ' cur' : '') + (d === 7 ? ' big' : '') + '">' +
+          '<span class="dr-day">Día ' + d + '</span>' +
+          '<span class="dr-ico">' + (done ? '✅' : d === 7 ? '🏆' : cur ? '🎁' : '🪙') + '</span>' +
+          '<span class="dr-val">' + r.coins + ' 🪙</span>' +
+          (r.shields ? '<span class="dr-extra">🛡️ 🔩</span>' : '') +
+        '</div>',
+      );
     }
     const claim = () => {
       const r = SAVE.claimDaily();
@@ -1378,9 +1385,13 @@ window.UI = (function () {
     };
     confirm(
       '🔥 Racha de ' + info.streak + ' día' + (info.streak === 1 ? '' : 's'),
-      row.join('\n') + '\n\nCada semana completa sube los premios un 10 %. Si faltas un día, se perdona (1 vez por semana).',
-      info.ready ? [{ label: '🎁 Reclamar hoy', cb: claim }, { label: 'Luego', cb: () => {} }] : [{ label: '¡Vuelve mañana!', cb: () => {} }],
+      '',
+      info.ready ? [{ label: '🎁 Reclamar hoy', style: 'btn-play', cb: claim }, { label: 'Luego', cb: () => {} }] : [{ label: '¡Vuelve mañana!', cb: () => {} }],
     );
+    const mt = $('modalText');
+    mt.innerHTML =
+      '<div class="dr-grid">' + cards.join('') + '</div>' +
+      '<p class="dr-note">Cada semana completa, los premios suben un 10 por ciento</p><p class="dr-note">Si faltas un día, se perdona (1 vez por semana)</p>';
   }
 
   function handleAlert(action) {

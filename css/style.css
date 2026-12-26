@@ -5194,3 +5194,18 @@ details.help-sec .help-in .btn{margin-top:8px}
     transform: none;
   }
 }
+
+/* Recompensas diarias: tarjetas de la semana */
+.dr-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 4px 0 10px; }
+.dr-card { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 4px 8px; border-radius: 14px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14); font-size: 12px; line-height: 1.2; transition: transform .15s; }
+.dr-card .dr-day { font-weight: 700; opacity: .75; font-size: 11px; }
+.dr-card .dr-ico { font-size: 24px; margin: 2px 0; }
+.dr-card .dr-val { font-weight: 800; font-size: 13px; }
+.dr-card .dr-extra { font-size: 11px; opacity: .9; }
+.dr-card.done { background: rgba(80,200,120,.2); border-color: rgba(80,200,120,.55); }
+.dr-card.done .dr-val { opacity: .7; }
+.dr-card.cur { background: linear-gradient(160deg, #ffd45a, #ff9a3c); color: #3a2200; border-color: #fff3c0; box-shadow: 0 0 0 2px rgba(255,214,90,.5), 0 6px 16px rgba(255,160,40,.4); transform: scale(1.06); }
+.dr-card.cur .dr-day { opacity: .85; }
+.dr-card.big { grid-column: span 1; border-color: rgba(255,214,90,.6); }
+.dr-note { margin: 0; font-size: 12px; opacity: .8; text-align: center; }
+@media (max-width: 340px) { .dr-grid { grid-template-columns: repeat(3, 1fr); } }

@@ -1701,7 +1701,7 @@ section('19. PASE PRÉMIUM: compra, reclamo, temporada y repetidos');
   );
   SAVE.addXp(5000);
   ok(
-    SAVE.passSeasonXp() === 5000 && SAVE.passReached() > 1,
+    SAVE.passSeasonXp() >= 5000 && SAVE.passReached() > 1, // >= por el bono de fin de semana (x1.5)
     'ganar XP nueva esta temporada sí avanza el pase otra vez',
   );
 }
