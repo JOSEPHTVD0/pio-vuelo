@@ -686,8 +686,24 @@ function startLive(section) {
   });
 }
 
+// Un formulario no se puede tocar hasta que llegan sus valores de la nube: si
+// no, con mala señal la carga pisaría lo escrito, o se guardarían los valores
+// de fábrica encima de los reales. Si la carga falla, sigue bloqueado.
+const formLoads = new Map();
+async function guardForm(section, load) {
+  const view = $('view-' + section);
+  const turn = (formLoads.get(section) || 0) + 1;
+  formLoads.set(section, turn);
+  view.inert = true;
+  const ok = await load();
+  if (formLoads.get(section) !== turn) return;
+  if (ok) view.inert = false;
+  else toast('No se cargaron los ajustes. Revisa la conexión y vuelve a abrir la sección.', true);
+}
+
 function loadSection(fromLive) {
   stopAutoTimers();
+  const form = (load) => (fromLive ? load() : guardForm(currentSection, load));
   if (!fromLive) startLive(currentSection);
   if (!sectionAllowed(currentSection)) {
     toast('No tienes permiso para esta sección', true);
@@ -700,8 +716,8 @@ function loadSection(fromLive) {
   if (currentSection === 'guide' || currentSection === 'bcast') return;
   if (currentSection === 'control') loadControl();
   if (currentSection === 'mproom') loadMpRooms();
-  if (currentSection === 'mpcfg') loadMpCfg();
-  if (currentSection === 'uicfg') loadUiCfg();
+  if (currentSection === 'mpcfg') form(loadMpCfg);
+  if (currentSection === 'uicfg') form(loadUiCfg);
   if (currentSection === 'audit') paintPerms();
   if (currentSection === 'alerts') loadAlerts();
   if (currentSection === 'reports') loadReports();
@@ -709,13 +725,13 @@ function loadSection(fromLive) {
   if (currentSection === 'templates') loadTemplates();
   if (currentSection === 'sales') loadSales();
   if (currentSection === 'players') loadPlayers($('playerSearch').value.trim());
-  if (currentSection === 'maint') loadConfig();
+  if (currentSection === 'maint') form(loadConfig);
   if (currentSection === 'analytics') loadAnalytics();
   if (currentSection === 'rankings') loadRankings();
-  if (currentSection === 'economy') loadConfig();
+  if (currentSection === 'economy') form(loadConfig);
   if (currentSection === 'events') {
     loadEvents();
-    loadConfig();
+    form(loadConfig);
   }
   if (currentSection === 'news') loadNews();
   if (currentSection === 'coupons') loadCoupons();
@@ -724,7 +740,7 @@ function loadSection(fromLive) {
   if (currentSection === 'catalog') loadCatalog();
   if (currentSection === 'sanctions') loadSanctions();
   if (currentSection === 'config') {
-    loadConfig();
+    form(loadConfig);
     loadConfigView();
   }
   if (currentSection === 'audit') {
@@ -2328,8 +2344,10 @@ async function loadConfig() {
       $('maintMsg').value = c.maintenanceMsg || '';
       renderMaintStatus(c);
     }
+    return true;
   } catch (e) {
     toast(e.message, true);
+    return false;
   }
 }
 async function saveConfig(extra = {}) {
@@ -6096,8 +6114,10 @@ async function loadMpCfg() {
   try {
     const snap = await getDoc(doc(db, 'config', 'app'));
     paintMpCfg(snap.exists() ? snap.data() : {});
+    return true;
   } catch (e) {
     toast(e.message, true);
+    return false;
   }
 }
 $('mpSave').onclick = async () => {
@@ -6232,8 +6252,10 @@ async function loadUiCfg() {
   try {
     const snap = await getDoc(doc(db, 'config', 'app'));
     paintUiCfg(snap.exists() ? snap.data() : {});
+    return true;
   } catch (e) {
     toast(e.message, true);
+    return false;
   }
 }
 // Cada ajuste se reemplaza entero: con una mezcla normal, desmarcar una sección

@@ -176,6 +176,7 @@ window.APP = (function () {
   // existen en el código del juego y, sin esto, se perderían al reabrir.
   const CATALOG_KEY = 'piovuelo_catalogo_panel';
   let lastCatalog = null;
+  let catalogLive = false;
   function applyCatalog(catalog, cfg) {
     if (!catalog || !window.DAT || typeof DAT.applyAdminCatalog !== 'function') return;
     lastCatalog = catalog;
@@ -210,17 +211,24 @@ window.APP = (function () {
   async function refreshRemoteState() {
     if (!window.CLOUD || typeof CLOUD.configured !== 'function' || !CLOUD.configured()) return;
     try {
-      const cfg =
-        typeof CLOUD.fetchAppConfig === 'function' ? await CLOUD.fetchAppConfig(true) : null;
+      // Cada dato se aplica en cuanto se lee: si se esperara al final, un cambio
+      // en vivo llegado mientras tanto quedaría pisado por la lectura vieja.
+      if (typeof CLOUD.fetchAppConfig === 'function') await CLOUD.fetchAppConfig(true);
+      let cfg = CLOUD.getAppConfig();
+      SAVE.applyRemoteConfig(cfg);
+      if (UI.setRemoteState) UI.setRemoteState({ config: cfg });
       const events =
         typeof CLOUD.fetchActiveEvents === 'function' ? await CLOUD.fetchActiveEvents(8) : [];
+      if (UI.setRemoteState) UI.setRemoteState({ events: events || [] });
+      applyEventBoost();
       const ban = typeof CLOUD.getMyBan === 'function' ? await CLOUD.getMyBan() : { active: false };
+      if (UI.setRemoteState) UI.setRemoteState({ ban: ban || { active: false } });
+      if (ban && ban.active) applyBanState(ban);
       const daily =
         typeof CLOUD.fetchDailyChallenge === 'function'
           ? await CLOUD.fetchDailyChallenge(localDateStr())
           : null;
       if (typeof SAVE.setRemoteDailyChallenge === 'function') SAVE.setRemoteDailyChallenge(daily);
-      if (cfg && typeof SAVE.applyRemoteConfig === 'function') SAVE.applyRemoteConfig(cfg);
       // Mapa exclusivo de eventos con reto especial: si el evento que lo
       // concedía ya no está activo, se revierte el mapa equipado si hace
       // falta (ver SAVE.equipEventMap / js/ui.js renderMaps).
@@ -228,8 +236,11 @@ window.APP = (function () {
         const exclusiveIds = (events || []).map((e) => e.exclusiveMapId).filter(Boolean);
         SAVE.ensureMapOwnershipOrFallback(exclusiveIds);
       }
-      if (typeof CLOUD.fetchAdminCatalog === 'function')
-        applyCatalog(await CLOUD.fetchAdminCatalog(), cfg);
+      // Con la escucha en vivo ya activa no hace falta releer todo el catálogo.
+      if (!catalogLive && typeof CLOUD.fetchAdminCatalog === 'function') {
+        const catalog = await CLOUD.fetchAdminCatalog();
+        if (!catalogLive) applyCatalog(catalog, CLOUD.getAppConfig());
+      }
       if (
         typeof CLOUD.fetchActiveSeason === 'function' &&
         window.DAT &&
@@ -238,15 +249,9 @@ window.APP = (function () {
         const season = await CLOUD.fetchActiveSeason();
         DAT.applyAdminSeason(season);
       }
-      if (UI.setRemoteState)
-        UI.setRemoteState({
-          config: cfg || {},
-          events: events || [],
-          ban: ban || { active: false },
-        });
-      applyEventBoost();
+      cfg = CLOUD.getAppConfig();
+      if (UI.setRemoteState) UI.setRemoteState({ config: cfg });
       showConfigNotices(cfg);
-      if (ban && ban.active) applyBanState(ban);
       if (UI.refreshHome) UI.refreshHome();
     } catch (e) {
       /* sin red: se juega igual */
@@ -346,6 +351,7 @@ window.APP = (function () {
     let firstCatalog = true;
     if (typeof CLOUD.watchAdminCatalog === 'function') {
       CLOUD.watchAdminCatalog((catalog) => {
+        catalogLive = true;
         applyCatalog(catalog, UI.getRemoteConfig ? UI.getRemoteConfig() : null);
         if (!firstCatalog) {
           rerenderOpenScreenIfAny();

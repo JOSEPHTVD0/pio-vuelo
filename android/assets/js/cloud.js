@@ -3610,7 +3610,14 @@ window.CLOUD = (function () {
     try {
       await init();
       if (!state.ready || !db) return appConfigCache || normalizeAppConfig({});
+      if (appConfigLive) {
+        // La escucha ya trae lo último: solo se recalcula lo que vence por hora.
+        appConfigCache = normalizeAppConfig(appConfigLive);
+        appConfigAt = now;
+        return appConfigCache;
+      }
       const snap = await M.fsMod.getDoc(M.fsMod.doc(db, 'config', 'app'));
+      if (appConfigLive) return appConfigCache;
       appConfigCache = normalizeAppConfig(snap.exists() ? snap.data() : {});
       appConfigAt = now;
       emit('config', appConfigCache);
@@ -3626,6 +3633,7 @@ window.CLOUD = (function () {
   }
 
   let appConfigUnsub = null;
+  let appConfigLive = null; // último documento recibido en vivo
   // Tiempo real: precios base, multiplicadores, avisos, mantenimiento e
   // interruptores de función se aplican en cuanto el panel los guarda, sin
   // esperar el refresco de 45s ni recargar la página.
@@ -3651,12 +3659,14 @@ window.CLOUD = (function () {
         appConfigUnsub = M.fsMod.onSnapshot(
           M.fsMod.doc(db, 'config', 'app'),
           function (snap) {
-            appConfigCache = normalizeAppConfig(snap.exists() ? snap.data() : {});
+            appConfigLive = snap.exists() ? snap.data() : {};
+            appConfigCache = normalizeAppConfig(appConfigLive);
             appConfigAt = Date.now();
             emit('config', appConfigCache);
             cb(appConfigCache);
           },
           function (err) {
+            appConfigLive = null;
             warn('watchAppConfig:', err);
           },
         );
@@ -3667,6 +3677,7 @@ window.CLOUD = (function () {
       });
     return function () {
       stopped = true;
+      appConfigLive = null;
       if (appConfigUnsub) {
         try {
           appConfigUnsub();

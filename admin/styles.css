@@ -694,3 +694,8 @@ tbody tr:hover {
 
 .nav-badge { margin-left: auto; min-width: 20px; padding: 1px 7px; border-radius: 10px; background: #ff5252; color: #fff; font-size: 11px; text-align: center; }
 .nav-badge.hidden { display: none; }
+
+/* Formulario esperando sus valores de la nube. */
+.view[inert] {
+  opacity: 0.55;
+}
