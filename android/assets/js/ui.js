@@ -32,15 +32,51 @@ window.UI = (function () {
         homeRaF = null;
         return;
       }
-      drawNestScene(c, cv.width, cv.height, ms);
+      drawNestScene(c, Math.max(1, Math.round(cv.width / NW)), ms);
       homeRaF = requestAnimationFrame(frame);
     };
     homeRaF = requestAnimationFrame(frame);
   }
 
-  // Escena del hogar: fondo decorado, póster, suelo, alfombra, nido en crecimiento,
-  // huevos incubando y el ave posada. Nido y huevos usan tiempo real (Date.now).
-  let nestStatic = null; // capa estática (decoración + nido) pre-renderizada cada frame
+  // Escena del hogar (v3.21): cielo con colinas, nubes y astros animados, suelo con
+  // textura, nido tejido que evoluciona (techo, árbol, torres), plantas, adornos,
+  // luces animadas, huevos incubando y el ave posada. Lógica 360x240, lienzo x2.
+  let nestStatic = null;
+  const NW = 360,
+    NH = 240;
+  function hexRgb(h) {
+    h = String(h || '#000').replace('#', '');
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    const n = parseInt(h, 16) || 0;
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function mixHex(a, b, t) {
+    const A = hexRgb(a),
+      B = hexRgb(b);
+    return (
+      'rgb(' +
+      Math.round(A[0] + (B[0] - A[0]) * t) +
+      ',' +
+      Math.round(A[1] + (B[1] - A[1]) * t) +
+      ',' +
+      Math.round(A[2] + (B[2] - A[2]) * t) +
+      ')'
+    );
+  }
+  function lumHex(h) {
+    const c = hexRgb(h);
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  }
+  function rngMk(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
   function roundRectP(c, x, y, w, h, r) {
     c.beginPath();
     c.moveTo(x + r, y);
@@ -50,143 +86,647 @@ window.UI = (function () {
     c.arcTo(x, y, x + w, y, r);
     c.closePath();
   }
-  function renderStaticLayer(w, h, bg, fl, po, rg, ni) {
-    const off = document.createElement('canvas');
-    off.width = w;
-    off.height = h;
-    const c = off.getContext('2d');
-    // fondo (decoración)
-    const bgG = c.createLinearGradient(0, 0, 0, h);
-    bgG.addColorStop(0, bg.bg1);
-    bgG.addColorStop(1, bg.bg2);
-    c.fillStyle = bgG;
-    c.fillRect(0, 0, w, h);
-    c.globalAlpha = 0.28;
-    c.font = '26px sans-serif';
-    c.textAlign = 'center';
-    c.fillText(bg.art, w * 0.87, 28);
-    c.globalAlpha = 1;
-    // póster enmarcado
-    if (po.art) {
-      c.fillStyle = 'rgba(255,255,255,.16)';
-      roundRectP(c, 13, 13, 48, 42, 9);
-      c.fill();
-      c.strokeStyle = 'rgba(255,255,255,.4)';
+  function nestBase(level) {
+    return 20 + Math.min(9, level) * 4;
+  }
+  function drawFloorTexture(c, fl, fy, w, h, rnd) {
+    const id = fl.id;
+    if (id === 'fl-pasto' || id === 'fl-petalo') {
+      for (let i = 0; i < 160; i++) {
+        const x = rnd() * w,
+          y = fy + 2 + rnd() * (h - fy);
+        const g = 6 + rnd() * 7;
+        c.strokeStyle = mixHex(fl.bg1, rnd() < 0.5 ? '#ffffff' : '#1d5a1d', 0.25 + rnd() * 0.3);
+        c.lineWidth = 1.2;
+        c.beginPath();
+        c.moveTo(x, y);
+        c.quadraticCurveTo(x + (rnd() - 0.5) * 4, y - g * 0.6, x + (rnd() - 0.5) * 6, y - g);
+        c.stroke();
+      }
+      if (id === 'fl-petalo') {
+        c.font = '8px sans-serif';
+        for (let i = 0; i < 18; i++) c.fillText('🌸', rnd() * w, fy + 8 + rnd() * (h - fy - 8));
+      }
+    } else if (id === 'fl-madera') {
+      c.strokeStyle = 'rgba(60,30,10,.35)';
+      c.lineWidth = 1;
+      for (let y = fy + 12; y < h; y += 12) {
+        c.beginPath();
+        c.moveTo(0, y);
+        c.lineTo(w, y);
+        c.stroke();
+      }
+      for (let y = fy, r = 0; y < h; y += 12, r++)
+        for (let x = (r % 2) * 30; x < w; x += 60) {
+          c.beginPath();
+          c.moveTo(x, y);
+          c.lineTo(x, Math.min(h, y + 12));
+          c.stroke();
+        }
+    } else if (id === 'fl-marmol') {
+      c.strokeStyle = 'rgba(120,130,150,.35)';
+      c.lineWidth = 1;
+      for (let x = -20; x < w + 40; x += 36) {
+        c.beginPath();
+        c.moveTo(x + 18, fy);
+        c.lineTo(x, h);
+        c.stroke();
+      }
+      for (let y = fy + 14; y < h; y += 14) {
+        c.beginPath();
+        c.moveTo(0, y);
+        c.lineTo(w, y);
+        c.stroke();
+      }
+    } else if (id === 'fl-lava') {
+      c.strokeStyle = 'rgba(255,230,120,.7)';
       c.lineWidth = 2;
-      roundRectP(c, 13, 13, 48, 42, 9);
-      c.stroke();
-      c.font = '24px sans-serif';
-      c.fillText(po.art, 37, 44);
+      for (let i = 0; i < 7; i++) {
+        let x = rnd() * w,
+          y = fy + 4;
+        c.beginPath();
+        c.moveTo(x, y);
+        for (let k = 0; k < 4; k++) c.lineTo((x += (rnd() - 0.5) * 30), (y += 8 + rnd() * 4));
+        c.stroke();
+      }
+    } else {
+      // arena, nieve, nubes…: granulado suave
+      for (let i = 0; i < 140; i++) {
+        c.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,.35)' : 'rgba(0,0,0,.08)';
+        c.beginPath();
+        c.arc(rnd() * w, fy + 4 + rnd() * (h - fy), 0.6 + rnd() * 1.4, 0, 7);
+        c.fill();
+      }
     }
-    // suelo (decoración)
+  }
+  function drawHills(c, bg, fy, w) {
+    const dark = lumHex(bg.bg1) < 110;
+    const ocean = bg.id === 'bg-oceano';
+    const col1 = ocean ? mixHex(bg.bg2, '#1a6aa8', 0.55) : mixHex(bg.bg2, dark ? '#10122a' : '#4a8a58', 0.5);
+    const col2 = ocean ? mixHex(bg.bg2, '#0e4f88', 0.7) : mixHex(bg.bg2, dark ? '#0a0c1e' : '#2f6a40', 0.65);
+    c.fillStyle = col1;
+    c.beginPath();
+    c.moveTo(0, fy);
+    for (let x = 0; x <= w; x += 12) c.lineTo(x, fy - 26 - Math.sin(x / 46) * 14 - Math.sin(x / 17) * 3);
+    c.lineTo(w, fy);
+    c.fill();
+    c.fillStyle = col2;
+    c.beginPath();
+    c.moveTo(0, fy);
+    for (let x = 0; x <= w; x += 12) c.lineTo(x, fy - 12 - Math.sin(x / 31 + 2) * 9);
+    c.lineTo(w, fy);
+    c.fill();
+  }
+  function drawNestBody(c, ni, rnd) {
+    const L = ni.level;
+    const base = nestBase(L);
+    const ry = base * 0.42;
+    // sombra
+    c.fillStyle = 'rgba(0,0,0,.22)';
+    c.beginPath();
+    c.ellipse(0, 10, base + 8, 8, 0, 0, 7);
+    c.fill();
+    // árbol (nivel 5+)
+    if (L >= 5) {
+      const tx = base + 26;
+      c.fillStyle = '#6b4220';
+      c.beginPath();
+      c.moveTo(tx - 13, 26);
+      c.quadraticCurveTo(tx - 9, -40, tx - 5, -120);
+      c.lineTo(tx + 9, -120);
+      c.quadraticCurveTo(tx + 11, -40, tx + 15, 26);
+      c.fill();
+      c.strokeStyle = 'rgba(0,0,0,.18)';
+      c.lineWidth = 1.2;
+      for (let i = 0; i < 6; i++) {
+        c.beginPath();
+        c.moveTo(tx - 6 + i * 3, 20);
+        c.lineTo(tx - 4 + i * 2.4, -110);
+        c.stroke();
+      }
+      // rama bajo el nido
+      c.strokeStyle = '#6b4220';
+      c.lineWidth = 7;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(tx - 8, -6);
+      c.quadraticCurveTo(base * 0.4, 14, -base * 0.9, 8);
+      c.stroke();
+      c.lineCap = 'butt';
+      ['#3f9a4a', '#4cb05a', '#58c068'].forEach((col, k) => {
+        c.fillStyle = col;
+        for (let i = 0; i < 7; i++) {
+          c.beginPath();
+          c.arc(tx + 2 + Math.cos(i * 1.3 + k) * (22 + k * 6), -124 + Math.sin(i * 1.3 + k) * (14 + k * 4), 20 - k * 2, 0, 7);
+          c.fill();
+        }
+      });
+    }
+    // torretas de piedra (nivel 7+)
+    if (L >= 7) {
+      const tw = 16 + (L - 7) * 3;
+      const th = 46 + (L - 7) * 10;
+      [-1, 1].forEach((sd) => {
+        const x = sd * (base + 6);
+        const g = c.createLinearGradient(x - tw / 2, 0, x + tw / 2, 0);
+        g.addColorStop(0, '#9aa3b0');
+        g.addColorStop(1, '#c9d0d9');
+        c.fillStyle = g;
+        c.fillRect(x - tw / 2, -th, tw, th + 14);
+        c.fillStyle = '#8a93a0';
+        for (let k = 0; k < 3; k++) c.fillRect(x - tw / 2 + k * (tw / 3), -th - 5, tw / 3 - 2, 6);
+        c.strokeStyle = 'rgba(0,0,0,.15)';
+        c.lineWidth = 1;
+        for (let y = -th + 8; y < 12; y += 9) {
+          c.beginPath();
+          c.moveTo(x - tw / 2, y);
+          c.lineTo(x + tw / 2, y);
+          c.stroke();
+        }
+        c.fillStyle = '#ffd666';
+        c.fillRect(x - 2, -th + 14, 4, 8);
+        if (L >= 9) {
+          c.fillStyle = '#ffcf33';
+          c.beginPath();
+          c.arc(x, -th - 8, tw * 0.5, Math.PI, 0);
+          c.fill();
+          c.fillRect(x - 1, -th - 24, 2, 8);
+        }
+      });
+    }
+    // nido: borde trasero
+    c.strokeStyle = '#5e3818';
+    c.lineWidth = 6;
+    c.beginPath();
+    c.ellipse(0, 0, base, ry, 0, Math.PI, 0);
+    c.stroke();
+    // interior con profundidad
+    const ig = c.createRadialGradient(0, -2, 2, 0, 0, base);
+    ig.addColorStop(0, '#d9a766');
+    ig.addColorStop(1, '#7a4a22');
+    c.fillStyle = ig;
+    c.beginPath();
+    c.ellipse(0, 0, base - 3, ry - 1, 0, 0, 7);
+    c.fill();
+    // plumas del forro
+    for (let i = 0; i < 6 + L * 2; i++) {
+      const a = rnd() * 6.28,
+        r = rnd() * (base - 12);
+      c.save();
+      c.translate(Math.cos(a) * r, Math.sin(a) * r * 0.4);
+      c.rotate(rnd() * 3);
+      c.fillStyle = ['#fff4d6', '#ffe0b0', '#f5f0ff'][i % 3];
+      c.globalAlpha = 0.8;
+      c.beginPath();
+      c.ellipse(0, 0, 5, 1.7, 0, 0, 7);
+      c.fill();
+      c.restore();
+    }
+    c.globalAlpha = 1;
+  }
+  function drawNestFront(c, ni, rnd) {
+    const L = ni.level;
+    const base = nestBase(L);
+    const ry = base * 0.42;
+    // pared tejida: muchas ramitas
+    const pal = ['#6e421c', '#8a5a2b', '#a87238', '#5a3516', '#c08a45'];
+    const n = Math.round(base * 3.2);
+    for (let i = 0; i < n; i++) {
+      const t = rnd();
+      const th = t * Math.PI;
+      const r = 0.82 + rnd() * 0.22;
+      const x = Math.cos(th) * base * r;
+      const y = Math.sin(th) * ry * r + rnd() * 5;
+      const len = 9 + rnd() * 9;
+      const ang = (rnd() - 0.5) * 0.9 + (th - Math.PI / 2) * -0.25;
+      c.strokeStyle = pal[(rnd() * pal.length) | 0];
+      c.lineWidth = 1.4 + rnd() * 1.6;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(x - Math.cos(ang) * len * 0.5, y - Math.sin(ang) * len * 0.5);
+      c.lineTo(x + Math.cos(ang) * len * 0.5, y + Math.sin(ang) * len * 0.5);
+      c.stroke();
+    }
+    c.lineCap = 'butt';
+    // brillo del borde delantero
+    c.strokeStyle = 'rgba(255,225,160,.55)';
+    c.lineWidth = 1.6;
+    c.beginPath();
+    c.ellipse(0, 0, base - 1, ry - 0.5, 0, 0.12, Math.PI - 0.12);
+    c.stroke();
+    // musgo y florecitas
+    if (L >= 2) {
+      for (let i = 0; i < 4 + L * 2; i++) {
+        const th = rnd() * Math.PI;
+        c.fillStyle = rnd() < 0.7 ? '#5fae52' : '#7fd06a';
+        c.beginPath();
+        c.arc(Math.cos(th) * base * 0.97, Math.sin(th) * ry * 0.95 + 1, 2 + rnd() * 2.2, 0, 7);
+        c.fill();
+      }
+    }
+    if (L >= 3) {
+      c.font = '9px sans-serif';
+      c.textAlign = 'center';
+      for (let i = 0; i < 3; i++) c.fillText(['🌸', '🌼', '🍃'][i], (i - 1) * base * 0.55, ry * 0.9 + 3);
+    }
+    // techo (nivel 4+)
+    if (L >= 4) {
+      const rw = base + 14;
+      const rh = 30 + Math.min(L - 4, 5) * 3;
+      c.fillStyle = '#7a5230';
+      c.fillRect(-rw + 8, -rh - 4, 4, rh + 4);
+      c.fillRect(rw - 12, -rh - 4, 4, rh + 4);
+      const rg = c.createLinearGradient(0, -rh - 22, 0, -rh + 8);
+      rg.addColorStop(0, L >= 8 ? '#8f4adf' : '#d9553a');
+      rg.addColorStop(1, L >= 8 ? '#6a2fb0' : '#a83a26');
+      c.fillStyle = rg;
+      c.beginPath();
+      c.moveTo(-rw - 4, -rh + 6);
+      c.lineTo(0, -rh - 26);
+      c.lineTo(rw + 4, -rh + 6);
+      c.closePath();
+      c.fill();
+      c.strokeStyle = 'rgba(0,0,0,.2)';
+      c.lineWidth = 1;
+      for (let k = 1; k < 4; k++) {
+        c.beginPath();
+        c.moveTo(-rw - 4 + k * 5, -rh + 6 - k * 8);
+        c.lineTo(rw + 4 - k * 5, -rh + 6 - k * 8);
+        c.stroke();
+      }
+      if (L >= 6) {
+        c.strokeStyle = '#5a3a1c';
+        c.lineWidth = 2;
+        c.beginPath();
+        c.moveTo(0, -rh - 26);
+        c.lineTo(0, -rh - 44);
+        c.stroke();
+        c.fillStyle = '#ff5a5a';
+        c.beginPath();
+        c.moveTo(1, -rh - 44);
+        c.lineTo(15, -rh - 39);
+        c.lineTo(1, -rh - 34);
+        c.fill();
+        c.fillStyle = '#ffe28a';
+        c.fillRect(-5, -rh - 12, 10, 9);
+      }
+    }
+  }
+  function drawProp(c, d, x, y, big) {
+    // sombra + pieza con borde luminoso
+    c.save();
+    c.fillStyle = 'rgba(0,0,0,.22)';
+    c.beginPath();
+    c.ellipse(x, y + 3, big * 0.5, big * 0.14, 0, 0, 7);
+    c.fill();
+    c.font = big + 'px sans-serif';
+    c.textAlign = 'center';
+    c.fillStyle = '#000';
+    c.globalAlpha = 1;
+    c.shadowColor = 'rgba(0,0,0,.3)';
+    c.shadowBlur = 4;
+    c.fillText(d.art, x, y - 2);
+    c.restore();
+  }
+  function renderStaticLayer(S, bg, fl, po, rg, pl, pr, ni) {
+    const off = document.createElement('canvas');
+    off.width = NW * S;
+    off.height = NH * S;
+    const c = off.getContext('2d');
+    c.scale(S, S);
+    const w = NW,
+      h = NH;
+    const rnd = rngMk(1234 + ni.level * 77);
     const fy = h - 48;
+    // (el cielo se pinta animado en drawNestScene)
+    // arte temático del fondo, grande y suave
+    c.globalAlpha = 0.22;
+    c.font = '54px sans-serif';
+    c.textAlign = 'center';
+    c.fillText(bg.art, w * 0.84, 62);
+    c.globalAlpha = 1;
+    drawHills(c, bg, fy, w);
+    // suelo
     const fG = c.createLinearGradient(0, fy, 0, h);
     fG.addColorStop(0, fl.bg1);
     fG.addColorStop(1, fl.bg2);
     c.fillStyle = fG;
     c.fillRect(0, fy, w, h - fy);
-    c.fillStyle = 'rgba(255,255,255,.4)';
-    c.fillRect(0, fy, w, 2.5);
-    // alfombra (decoración)
-    if (rg.art) {
+    drawFloorTexture(c, fl, fy, w, h, rnd);
+    c.fillStyle = 'rgba(255,255,255,.45)';
+    c.fillRect(0, fy, w, 2);
+    c.fillStyle = 'rgba(0,0,0,.12)';
+    c.fillRect(0, fy + 2, w, 3);
+    // póster colgado
+    if (po.art) {
       c.save();
-      c.translate(w / 2, h - 14);
-      c.fillStyle = rg.bg1;
-      c.beginPath();
-      c.ellipse(0, 0, 64, 13, 0, 0, Math.PI * 2);
+      c.translate(14, 12);
+      c.shadowColor = 'rgba(0,0,0,.35)';
+      c.shadowBlur = 6;
+      c.shadowOffsetY = 2;
+      c.fillStyle = '#f6e9cf';
+      roundRectP(c, 0, 0, 50, 44, 6);
       c.fill();
-      c.fillStyle = 'rgba(255,255,255,.35)';
-      c.beginPath();
-      c.ellipse(0, -2, 54, 9, 0, 0, Math.PI * 2);
+      c.shadowColor = 'transparent';
+      const pg = c.createLinearGradient(0, 0, 0, 44);
+      pg.addColorStop(0, po.bg1);
+      pg.addColorStop(1, po.bg2);
+      c.fillStyle = pg;
+      roundRectP(c, 4, 4, 42, 36, 4);
       c.fill();
-      c.fillStyle = rg.bg2;
-      c.beginPath();
-      c.ellipse(0, -4, 42, 7, 0, 0, Math.PI * 2);
-      c.fill();
-      c.font = '13px sans-serif';
+      c.strokeStyle = '#8a5a2b';
+      c.lineWidth = 2;
+      roundRectP(c, 0, 0, 50, 44, 6);
+      c.stroke();
+      c.font = '22px sans-serif';
       c.textAlign = 'center';
-      c.fillText(rg.art, -32, 4);
-      c.fillText(rg.art, 32, 4);
+      c.fillText(po.art, 25, 31);
       c.restore();
     }
-    // nido en crecimiento (la base crece con el nivel + va ganando objetos decorativos)
-    const nx = w / 2;
-    const ny = fy - 30;
+    // alfombra con flecos
+    if (rg.art) {
+      c.save();
+      c.translate(w / 2, h - 15);
+      c.fillStyle = 'rgba(0,0,0,.18)';
+      c.beginPath();
+      c.ellipse(0, 3, 74, 14, 0, 0, 7);
+      c.fill();
+      c.fillStyle = rg.bg1;
+      c.beginPath();
+      c.ellipse(0, 0, 70, 13, 0, 0, 7);
+      c.fill();
+      c.strokeStyle = 'rgba(255,255,255,.55)';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.ellipse(0, -1, 58, 10, 0, 0, 7);
+      c.stroke();
+      c.fillStyle = rg.bg2;
+      c.beginPath();
+      c.ellipse(0, -2, 46, 7.5, 0, 0, 7);
+      c.fill();
+      c.font = '12px sans-serif';
+      c.textAlign = 'center';
+      c.fillText(rg.art, -34, 3);
+      c.fillText(rg.art, 34, 3);
+      c.restore();
+    }
+    // plantas a la izquierda, adornos a la derecha
+    if (pl.id !== 'pl-nada') drawProp(c, pl, 62, fy + 12, 34);
+    if (pr.id !== 'pr-nada') drawProp(c, pr, w - 62, fy + 12, 38);
+    // nido
     c.save();
-    c.translate(nx, ny);
-    const base = 20 + Math.min(9, ni.level) * 4;
-    const ry = base * 0.42;
-    // sombra
-    c.fillStyle = 'rgba(0,0,0,.22)';
-    c.beginPath();
-    c.ellipse(0, 8, base + 6, 7, 0, 0, Math.PI * 2);
-    c.fill();
-    // ramas exteriores
-    c.strokeStyle = '#7a4a22';
-    c.lineWidth = 4;
-    c.beginPath();
-    c.arc(0, 0, base, Math.PI * 1.05, Math.PI * 1.95);
-    c.stroke();
-    c.strokeStyle = '#8d5a2a';
-    c.lineWidth = 3;
-    c.beginPath();
-    c.arc(0, 0, base - 2, Math.PI * 1.1, Math.PI * 1.9);
-    c.stroke();
-    // interior
-    c.fillStyle = '#a06a30';
-    c.beginPath();
-    c.ellipse(0, 0, base - 4, ry, 0, 0, Math.PI * 2);
-    c.fill();
-    c.fillStyle = '#b57939';
-    c.beginPath();
-    c.ellipse(0, 0, base - 7, ry - 2, 0, 0, Math.PI * 2);
-    c.fill();
-    // objetos decorativos: 1 por moneda ganada en vuelo (máx. NEST_MAX_OBJ)
+    c.translate(w / 2, fy - 30);
+    const nr = rngMk(99 + ni.level);
+    drawNestBody(c, ni, nr);
+    // objetos decorativos del nido (uno por moneda ganada)
     c.font = '11px sans-serif';
     c.textAlign = 'center';
     const OBJ_ART = ['🌼', '🪨', '🪶', '🍒', '⭐', '🌿', '🫐', '🍀'];
     for (let i = 0; i < ni.objCount; i++) {
       const p2 = DAT.nestObjPos(i);
-      c.globalAlpha = 0.95;
       c.fillText(OBJ_ART[p2.t], p2.x + (i % 3) * 3, p2.y + 4);
     }
-    c.globalAlpha = 1;
+    drawNestFront(c, ni, nr);
     c.restore();
     return off;
   }
-
-  function drawNestScene(c, w, h, ms) {
-    const s = SAVE.get();
-    const bg = DAT.getDecor(s.nest.decor.bg);
-    const fl = DAT.getDecor(s.nest.decor.floor);
-    const po = DAT.getDecor(s.nest.decor.poster);
-    const rg = DAT.getDecor(s.nest.decor.rug);
-    const ni = DAT.nestInfo(s.stats.coinsGot || 0);
-    // solo se re-pinta la capa estática cuando cambia decoración/nivel/objetos
-    const k =
-      bg.id +
-      '|' +
-      fl.id +
-      '|' +
-      po.id +
-      '|' +
-      rg.id +
-      '|' +
-      ni.level +
-      '|' +
-      ni.objCount +
-      '|' +
-      w +
-      'x' +
-      h;
-    if (!nestStatic || nestStatic.k !== k) {
-      nestStatic = { k: k, off: renderStaticLayer(w, h, bg, fl, po, rg, ni) };
+  function drawDynamicSky(c, bg, ms, ni) {
+    const dark = lumHex(bg.bg1) < 110;
+    if (dark) {
+      for (let i = 0; i < 26; i++) {
+        const x = (i * 97.3) % NW,
+          y = (i * 53.7) % 120;
+        c.globalAlpha = 0.3 + 0.7 * Math.abs(Math.sin(ms / 700 + i));
+        c.fillStyle = '#fff';
+        c.fillRect(x, y, i % 4 === 0 ? 2 : 1.2, i % 4 === 0 ? 2 : 1.2);
+      }
+      c.globalAlpha = 1;
+    } else {
+      c.fillStyle = 'rgba(255,255,255,.75)';
+      for (let k = 0; k < 3; k++) {
+        const x = ((ms / (70 + k * 30) + k * 140) % (NW + 90)) - 45;
+        const y = 22 + k * 24;
+        c.beginPath();
+        c.arc(x, y, 9, 0, 7);
+        c.arc(x + 11, y - 4, 12, 0, 7);
+        c.arc(x + 24, y, 9, 0, 7);
+        c.fill();
+      }
     }
-    c.clearRect(0, 0, w, h);
-    c.drawImage(nestStatic.off, 0, 0);
-    const nx = w / 2;
-    const ny = h - 48 - 30;
-    const base = 20 + Math.min(9, ni.level) * 4;
+    // chispas alrededor de nidos de nivel alto
+    if (ni.level >= 8) {
+      for (let i = 0; i < 7; i++) {
+        const a = ms / 900 + i * 0.9;
+        c.globalAlpha = 0.5 + 0.5 * Math.sin(ms / 250 + i * 2);
+        c.fillStyle = '#ffe9a0';
+        c.font = '9px sans-serif';
+        c.fillText('✦', NW / 2 + Math.cos(a) * 90, 110 + Math.sin(a * 1.3) * 40);
+      }
+      c.globalAlpha = 1;
+    }
+  }
+  function drawLights(c, li, ms) {
+    if (!li || li.id === 'li-nada') return;
+    const fy = NH - 48;
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    const glow = (x, y, r, col, a) => {
+      const g = c.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, col);
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      c.globalAlpha = a;
+      c.fillStyle = g;
+      c.fillRect(x - r, y - r, r * 2, r * 2);
+    };
+    if (li.id === 'li-farol') {
+      const f = 0.55 + 0.15 * Math.sin(ms / 190);
+      glow(30, fy - 20, 52, 'rgba(255,190,80,.9)', f);
+      glow(NW - 30, fy - 20, 52, 'rgba(255,190,80,.9)', f);
+    } else if (li.id === 'li-guirnalda') {
+      const cols = ['#ff7ac8', '#ffd54a', '#6ad0ff', '#9bff7a', '#ff9a5a'];
+      for (let i = 0; i < 14; i++) {
+        const x = 8 + i * 25.5;
+        const y = 8 + Math.sin(i * 0.5) * 3 + (i % 2 ? 5 : 0) + Math.pow((i - 6.5) / 6.5, 2) * 10;
+        glow(x, y, 16, cols[i % 5], 0.35 + 0.5 * Math.abs(Math.sin(ms / 420 + i)));
+      }
+    } else if (li.id === 'li-luciernagas') {
+      for (let i = 0; i < 14; i++) {
+        const x = 20 + ((i * 47) % (NW - 40)) + Math.sin(ms / 900 + i) * 14;
+        const y = 70 + ((i * 29) % 110) + Math.cos(ms / 1100 + i * 2) * 10;
+        glow(x, y, 9, 'rgba(190,255,90,1)', 0.35 + 0.6 * Math.abs(Math.sin(ms / 500 + i * 1.7)));
+      }
+    } else if (li.id === 'li-vela') {
+      for (let i = 0; i < 4; i++) {
+        const x = NW / 2 + (i - 1.5) * 52;
+        glow(x, fy - 6, 26, 'rgba(255,170,60,1)', 0.45 + 0.25 * Math.sin(ms / 130 + i * 3));
+      }
+    } else if (li.id === 'li-neon') {
+      const hue = (ms / 20) % 360;
+      c.globalAlpha = 0.5;
+      c.lineWidth = 4;
+      c.strokeStyle = 'hsl(' + hue + ',100%,60%)';
+      c.beginPath();
+      c.arc(NW / 2, fy + 20, 118, Math.PI * 1.1, Math.PI * 1.9);
+      c.stroke();
+      c.strokeStyle = 'hsl(' + ((hue + 120) % 360) + ',100%,60%)';
+      c.beginPath();
+      c.arc(NW / 2, fy + 20, 108, Math.PI * 1.1, Math.PI * 1.9);
+      c.stroke();
+    }
+    c.restore();
+  }
+
+
+  /* ---------- v3.29: ambiente del nido (luz, rayos, luciérnagas, hierba) ---------- */
+  function nestDayPhase() {
+    const h = new Date().getHours() + new Date().getMinutes() / 60;
+    if (h >= 20.5 || h < 5.5) return 'night';
+    if (h >= 18 && h < 20.5) return 'dusk';
+    if (h >= 5.5 && h < 7.5) return 'dawn';
+    return 'day';
+  }
+  function nestAmbientBack(c, bg, ms, ni, nx, ny) {
+    const dark = lumHex(bg.bg1) < 110;
+    const ph = nestDayPhase();
+    // tinte según la hora real: noche azul, atardecer naranja, amanecer rosa
+    if (!dark && ph !== 'day') {
+      c.fillStyle = ph === 'night' ? 'rgba(12,22,70,0.42)' : ph === 'dusk' ? 'rgba(255,120,40,0.16)' : 'rgba(255,150,170,0.14)';
+      c.fillRect(0, 0, NW, NH);
+      if (ph === 'night') {
+        for (let i = 0; i < 22; i++) {
+          c.globalAlpha = 0.3 + 0.7 * Math.abs(Math.sin(ms / 650 + i * 1.7));
+          c.fillStyle = '#fff';
+          c.fillRect((i * 83.1) % NW, (i * 47.3) % 100, i % 5 === 0 ? 2 : 1.2, i % 5 === 0 ? 2 : 1.2);
+        }
+        c.globalAlpha = 1;
+        const mg = c.createRadialGradient(NW - 50, 38, 2, NW - 50, 38, 38);
+        mg.addColorStop(0, 'rgba(255,255,230,0.95)');
+        mg.addColorStop(0.35, 'rgba(255,255,220,0.5)');
+        mg.addColorStop(1, 'rgba(255,255,220,0)');
+        c.fillStyle = mg;
+        c.fillRect(NW - 100, 0, 100, 90);
+      }
+    }
+    // rayos de luz (de día / amanecer)
+    if (!dark && (ph === 'day' || ph === 'dawn')) {
+      for (let i = 0; i < 3; i++) {
+        const sway = Math.sin(ms / 2600 + i * 1.9) * 10;
+        const a = 0.07 + 0.04 * Math.sin(ms / 1700 + i);
+        const x0 = NW * (0.55 + i * 0.16) + sway;
+        const g = c.createLinearGradient(x0, 0, x0 - 70, NH - 40);
+        g.addColorStop(0, 'rgba(255,248,210,' + (a * 2).toFixed(3) + ')');
+        g.addColorStop(1, 'rgba(255,248,210,0)');
+        c.fillStyle = g;
+        c.beginPath();
+        c.moveTo(x0 - 12, 0);
+        c.lineTo(x0 + 22, 0);
+        c.lineTo(x0 - 48, NH - 40);
+        c.lineTo(x0 - 112, NH - 40);
+        c.closePath();
+        c.fill();
+      }
+    }
+    // resplandor cálido bajo el nido + sombra de contacto
+    const gl = c.createRadialGradient(nx, ny + 14, 4, nx, ny + 14, 70 + 6 * Math.sin(ms / 900));
+    gl.addColorStop(0, ph === 'night' || dark ? 'rgba(255,190,90,0.38)' : 'rgba(255,230,150,0.28)');
+    gl.addColorStop(1, 'rgba(255,200,100,0)');
+    c.fillStyle = gl;
+    c.fillRect(nx - 90, ny - 70, 180, 150);
+    c.fillStyle = 'rgba(0,0,0,0.22)';
+    c.beginPath();
+    c.ellipse(nx, ny + 20, nestBase(ni.level) * 1.05, 6, 0, 0, Math.PI * 2);
+    c.fill();
+    // luciérnagas (noche/oscuro) o motas de polen (día)
+    const glow = dark || ph === 'night' || ph === 'dusk';
+    const n = glow ? 16 : 10;
+    for (let i = 0; i < n; i++) {
+      const bx = (i * 61.7 + Math.sin(ms / 1900 + i * 2.3) * 24 + ms / (glow ? 90 : 60)) % (NW + 20) - 10;
+      const by = 70 + ((i * 37.3) % 120) + Math.sin(ms / 1300 + i * 1.7) * 14;
+      const tw = 0.35 + 0.65 * Math.abs(Math.sin(ms / (glow ? 480 : 900) + i * 1.3));
+      if (glow) {
+        const fg = c.createRadialGradient(bx, by, 0, bx, by, 7);
+        fg.addColorStop(0, 'rgba(255,255,150,' + (0.9 * tw).toFixed(2) + ')');
+        fg.addColorStop(1, 'rgba(255,255,100,0)');
+        c.fillStyle = fg;
+        c.fillRect(bx - 7, by - 7, 14, 14);
+      } else {
+        c.fillStyle = 'rgba(255,255,255,' + (0.55 * tw).toFixed(2) + ')';
+        c.beginPath();
+        c.arc(bx, by, 1.5, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+    // mariposa de día
+    if (ph === 'day' && !dark) {
+      const bx = NW * 0.5 + Math.cos(ms / 2300) * 120;
+      const by = 90 + Math.sin(ms / 1500) * 22 + Math.sin(ms / 3100) * 10;
+      const w = Math.abs(Math.sin(ms / 70)) * 5 + 1;
+      c.fillStyle = '#ff8ad8';
+      c.beginPath();
+      c.ellipse(bx - 2, by, w, 4, -0.5, 0, Math.PI * 2);
+      c.ellipse(bx + 2, by, w, 4, 0.5, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = '#4a2a60';
+      c.fillRect(bx - 0.6, by - 3, 1.2, 6);
+    }
+  }
+  function nestAmbientFront(c, bg, ms) {
+    // hierba en primer plano que se mece
+    const dark = lumHex(bg.bg1) < 110;
+    c.fillStyle = dark ? 'rgba(20,60,50,0.9)' : 'rgba(46,125,50,0.85)';
+    const baseY = NH - 6;
+    for (let x = -4; x < NW + 6; x += 7) {
+      const h = 14 + ((x * 13) % 11);
+      const sw = Math.sin(ms / 700 + x * 0.21) * 3;
+      c.beginPath();
+      c.moveTo(x, baseY + 8);
+      c.quadraticCurveTo(x + sw * 0.5, baseY - h * 0.5, x + sw, baseY - h);
+      c.quadraticCurveTo(x + 3 + sw * 0.4, baseY - h * 0.4, x + 5, baseY + 8);
+      c.closePath();
+      c.fill();
+    }
+    c.fillStyle = 'rgba(255,255,255,0.18)';
+    for (let x = 3; x < NW; x += 29) {
+      const sw = Math.sin(ms / 700 + x * 0.21) * 3;
+      c.fillRect(x + sw * 0.8, baseY - 14 - ((x * 13) % 11) * 0.5, 1.2, 8);
+    }
+    // viñeta suave
+    const vg = c.createRadialGradient(NW / 2, NH / 2, NH * 0.45, NW / 2, NH / 2, NW * 0.65);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(1, 'rgba(0,10,30,0.28)');
+    c.fillStyle = vg;
+    c.fillRect(0, 0, NW, NH);
+  }
+
+  function drawNestScene(c, S, ms) {
+    const s = SAVE.get();
+    const dc = s.nest.decor;
+    const bg = DAT.getDecor(dc.bg);
+    const fl = DAT.getDecor(dc.floor);
+    const po = DAT.getDecor(dc.poster);
+    const rg = DAT.getDecor(dc.rug);
+    const pl = DAT.getDecor(dc.plant || 'pl-nada');
+    const pr = DAT.getDecor(dc.prop || 'pr-nada');
+    const li = DAT.getDecor(dc.light || 'li-nada');
+    const ni = DAT.nestInfo(s.stats.coinsGot || 0);
+    const k = [bg.id, fl.id, po.id, rg.id, pl.id, pr.id, ni.level, ni.objCount, S].join('|');
+    if (!nestStatic || nestStatic.k !== k)
+      nestStatic = { k: k, off: renderStaticLayer(S, bg, fl, po, rg, pl, pr, ni) };
+    c.setTransform(S, 0, 0, S, 0, 0);
+    c.clearRect(0, 0, NW, NH);
+    // cielo animado detrás de la capa estática: se pinta primero el degradado y las nubes
+    const sky = c.createLinearGradient(0, 0, 0, NH - 48);
+    sky.addColorStop(0, bg.bg1);
+    sky.addColorStop(1, bg.bg2);
+    c.fillStyle = sky;
+    c.fillRect(0, 0, NW, NH);
+    drawDynamicSky(c, bg, ms, ni);
+    c.drawImage(nestStatic.off, 0, 0, NW, NH);
+    drawLights(c, li, ms);
+    const nx = NW / 2;
+    const ny = NH - 48 - 30;
+    const base = nestBase(ni.level);
+    nestAmbientBack(c, bg, ms, ni, nx, ny);
 
     // huevos incubando junto al nido (tiempo real)
     c.save();
@@ -234,6 +774,7 @@ window.UI = (function () {
       golden: !!skin.golden,
       ghost: false,
     });
+    nestAmbientFront(c, bg, ms);
   }
 
   function showLoading() {
@@ -246,6 +787,7 @@ window.UI = (function () {
     $('screen-home').classList.remove('hidden');
     refreshHome();
     startHomeAnim();
+    setTimeout(startFriendsWatch, 2500);
     $('screen-generic').classList.add('hidden');
   }
 
@@ -255,6 +797,10 @@ window.UI = (function () {
     const flights = (s.stats && s.stats.flights) || 0;
     const streak = SAVE.dailyInfo ? SAVE.dailyInfo().streak || 0 : s.dailyStreak || 0;
     $('homeCoins').textContent = s.coins;
+    try {
+      applyThemeLook();
+      paintHomeTheme();
+    } catch (e) {}
     $('homeBest').textContent = best;
     const hb = document.getElementById('homeBestHero');
     if (hb) hb.textContent = best;
@@ -272,6 +818,19 @@ window.UI = (function () {
     $('homeXp').style.width = Math.min(100, Math.round((s.xp / cur) * 100)) + '%';
     const partsEl = document.getElementById('homeParts');
     if (partsEl) partsEl.textContent = SAVE.partsCount();
+    // saludo emotivo según la hora, el récord y la racha
+    const tg = document.getElementById('homeTagline');
+    if (tg) {
+      const hr = new Date().getHours();
+      const hi = hr < 6 ? '🌙 Vuelo nocturno' : hr < 12 ? '☀️ Buenos días' : hr < 19 ? '🌤️ Buenas tardes' : '🌆 Buenas noches';
+      const nm = (s.name || s.playerName || '').toString().slice(0, 16);
+      let msg = hi + (nm ? ', ' + nm : '') + '.';
+      if (streak >= 2) msg += ' 🔥 Racha de ' + streak + ' días.';
+      else if (best > 0) msg += ' ¿Superas tu récord de ' + best + '?';
+      else msg += ' Tu primer vuelo te espera.';
+      const rb = effectiveUi().homeBanner;
+      tg.textContent = rb ? '📣 ' + rb : msg;
+    }
     const nmEl = document.getElementById('homeName');
     if (nmEl) nmEl.textContent = SAVE.getProfile().name || 'Jugador';
     const shEl = document.getElementById('homeShields');
@@ -351,16 +910,294 @@ window.UI = (function () {
 
   // Estado remoto publicado por el panel de administración (config, eventos, bloqueo).
   let remoteEvents = [];
+  let remoteNews = [];
   let remoteConfig = {};
   let remoteBan = { active: false, reason: '' };
 
+  /* Interfaz remota efectiva: ajustes fijos + cambios programados activos ahora. */
+  function effectiveUi() {
+    const base = (remoteConfig && remoteConfig.ui) || {};
+    const out = {
+      homeBanner: base.homeBanner || '',
+      forceLite: !!base.forceLite,
+      world: Object.assign({}, base.world || {}),
+      sectionsOff: Object.assign({}, base.sectionsOff || {}),
+      sectionsMsg: base.sectionsMsg || '',
+      panelNotes: Object.assign({}, base.panelNotes || {}),
+      themeForce: base.themeForce || '',
+      themeOff: !!base.themeOff,
+    };
+    const now = Date.now();
+    (base.schedule || []).forEach((e) => {
+      if (now < e.from || now >= e.to) return;
+      if (e.type === 'banner') out.homeBanner = e.text;
+      else if (e.type === 'lite') out.forceLite = true;
+      else if (e.type === 'theme' && e.kind) out.themeForce = e.kind;
+      else if (e.type === 'off' && e.kind) {
+        out.sectionsOff[e.kind] = true;
+        if (e.text) out.sectionsMsg = e.text;
+      } else if (e.type === 'note' && e.kind && e.text) out.panelNotes[e.kind] = e.text;
+    });
+    return out;
+  }
+
+  /* =================== TEMPORADAS TEMÁTICAS (v3.24) =================== */
+  function applyThemeLook() {
+    const a = DAT.activeTheme && DAT.activeTheme();
+    const root = document.documentElement;
+    DAT.THEMES.forEach((t) => root.classList.toggle('season-' + t.id, !!a && a.theme.id === t.id));
+    let fx = document.getElementById('themeFx');
+    if (!a || root.classList.contains('pv-lite')) {
+      if (fx) fx.remove();
+      return;
+    }
+    if (fx && fx.dataset.t === a.theme.id) return;
+    if (fx) fx.remove();
+    fx = document.createElement('div');
+    fx.id = 'themeFx';
+    fx.className = 'theme-fx';
+    fx.dataset.t = a.theme.id;
+    fx.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < 14; i++) {
+      const sp = document.createElement('span');
+      sp.textContent = a.theme.fx[i % a.theme.fx.length];
+      sp.style.left = Math.round((i / 14) * 100 + Math.random() * 6) + '%';
+      sp.style.animationDuration = 9 + Math.random() * 9 + 's';
+      sp.style.animationDelay = -Math.random() * 14 + 's';
+      sp.style.fontSize = 12 + Math.round(Math.random() * 12) + 'px';
+      fx.appendChild(sp);
+    }
+    document.body.appendChild(fx);
+  }
+  function fmtThemeLeft(ms) {
+    const d = Math.floor(ms / 86400000);
+    const h = Math.floor((ms % 86400000) / 3600000);
+    return d > 0 ? d + ' d ' + h + ' h' : h + ' h ' + Math.floor((ms % 3600000) / 60000) + ' min';
+  }
+  function paintHomeTheme() {
+    const home = document.getElementById('screen-home');
+    if (!home) return;
+    let el = document.getElementById('homeThemeCard');
+    const a = DAT.activeTheme && DAT.activeTheme();
+    if (!a) {
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement('button');
+      el.id = 'homeThemeCard';
+      el.className = 'home-theme';
+      el.onclick = () => {
+        SND.sfx.click();
+        openGeneric('events');
+      };
+      const ref = document.getElementById('homeTutorial');
+      if (ref && ref.parentNode) ref.parentNode.insertBefore(el, ref.nextSibling);
+      else home.appendChild(el);
+    }
+    const info = SAVE.themeInfo();
+    const left = Math.max(0, a.end - Date.now());
+    el.style.setProperty('--ac', a.theme.accent);
+    el.style.setProperty('--ac2', a.theme.accent2);
+    el.innerHTML =
+      '<span class="ht-ico">' + a.theme.icon + '</span><span class="ht-txt"><b>Evento de ' + esc(a.theme.name) + '</b><small>' +
+      esc(a.theme.blurb) + ' · ' + (info ? info.coins : 0) + ' 🪙 recogidas · quedan ' + fmtThemeLeft(left) + '</small></span><span class="ht-go">›</span>';
+  }
+  function themeItemArt(kind, item) {
+    const box = document.createElement('div');
+    box.className = 'th-art';
+    if (kind === 'skin') {
+      const cv = document.createElement('canvas');
+      cv.width = 88;
+      cv.height = 60;
+      ENTS.drawBird(cv.getContext('2d'), 44, 34, { skin: item, hat: null, t: 1, wingPhase: 0.5, squash: 1, rot: 0, r: 17, stage: 0, golden: false });
+      box.appendChild(cv);
+    } else {
+      box.textContent = kind === 'hat' ? '🎩' : kind === 'fx' ? '✨' : item.art || '🎁';
+      box.style.fontSize = '30px';
+    }
+    return box;
+  }
+  function themeCard() {
+    const a = DAT.activeTheme && DAT.activeTheme();
+    const card = document.createElement('div');
+    card.className = 'prog-card theme-card';
+    if (!a) {
+      const nx = DAT.nextTheme();
+      card.innerHTML = '<h3>🎭 EVENTOS DE TEMPORADA</h3><div class="set-note">' +
+        (nx ? 'Próximo: ' + nx.theme.icon + ' ' + esc(nx.theme.name) + ' en ' + fmtThemeLeft(nx.at - Date.now()) + '.' : 'Pronto habrá un nuevo evento.') + '</div>';
+      return card;
+    }
+    const th = a.theme;
+    card.style.setProperty('--ac', th.accent);
+    card.style.setProperty('--ac2', th.accent2);
+    const info = SAVE.themeInfo();
+    const coins = info ? info.coins : 0;
+    const max = th.tiers[th.tiers.length - 1].need;
+    let h = '<h3>' + th.icon + ' EVENTO DE ' + esc(th.name.toUpperCase()) + '</h3>' +
+      '<div class="set-note">' + esc(th.blurb) + ' Recoge monedas en vuelo para ganar premios. ⏳ Quedan <b>' + fmtThemeLeft(Math.max(0, a.end - Date.now())) + '</b>.</div>' +
+      '<div class="th-bar"><i style="width:' + Math.min(100, Math.round((coins / max) * 100)) + '%"></i><span>' + coins + ' / ' + max + ' 🪙</span></div>';
+    card.innerHTML = h;
+    const tiers = document.createElement('div');
+    tiers.className = 'th-tiers';
+    th.tiers.forEach((t, i) => {
+      const got = info.claimed.indexOf(i) !== -1;
+      const ready = !got && coins >= t.need;
+      const b = document.createElement('button');
+      b.className = 'th-tier' + (got ? ' got' : ready ? ' ready' : '');
+      const what = t.coins ? '+' + t.coins + ' 🪙' : t.shields ? '+' + t.shields + ' 🛡️' : t.decor ? '🏡 ' + esc((DAT.getDecor(t.decor) || {}).name || 'Pieza') : t.skin ? '🐤 ' + esc((DAT.getSkin(t.skin) || {}).name || 'Ave') : '🎁';
+      b.innerHTML = '<small>' + t.need + ' 🪙</small><b>' + what + '</b><em>' + (got ? '✔ Reclamado' : ready ? 'Reclamar' : '🔒') + '</em>';
+      b.disabled = !ready;
+      b.onclick = () => {
+        if (SAVE.claimThemeTier(i)) {
+          SND.sfx.power();
+          toast('🎁 ¡Recompensa reclamada!', 'good');
+          keepPlace(renderEvents);
+          refreshHome();
+        }
+      };
+      tiers.appendChild(b);
+    });
+    card.appendChild(tiers);
+    const sh = document.createElement('div');
+    sh.className = 'th-shop';
+    sh.innerHTML = '<h4>🛍️ Tienda de temporada <small>(solo mientras dura)</small></h4>';
+    const grid = document.createElement('div');
+    grid.className = 'th-grid';
+    const s = SAVE.get();
+    [['skin', DAT.SKINS, s.skinsOwned], ['hat', DAT.HATS, s.hatsOwned], ['fx', DAT.EFFECTS, s.fxOwned], ['decor', DAT.DECOR, s.nest.decorOwned.map((id) => ({ id }))]].forEach(([kind, list, owned]) => {
+      list.filter((i) => i.theme === th.id).forEach((item) => {
+        const have = SAVE.owns(owned, item.id);
+        const c = document.createElement('div');
+        c.className = 'th-item' + (have ? ' have' : '');
+        c.appendChild(themeItemArt(kind, item));
+        const n = document.createElement('div');
+        n.className = 'th-name';
+        n.textContent = item.name;
+        c.appendChild(n);
+        if (kind === 'skin') {
+          const pk = DAT.skinPerk(item.id);
+          if (pk) {
+            const p = document.createElement('div');
+            p.className = 'th-perk';
+            p.textContent = pk.icon + ' ' + pk.text;
+            c.appendChild(p);
+          }
+        }
+        const b = document.createElement('button');
+        b.className = 'btn btn-small';
+        b.disabled = have;
+        b.textContent = have ? '✔ Tuyo' : item.price + ' 🪙';
+        b.onclick = () => {
+          const r = SAVE.buyTheme(kind, item.id);
+          if (r.ok) {
+            SND.sfx.buy && SND.sfx.buy();
+            toast('🎉 ¡' + item.name + ' es tuyo!', 'good');
+            keepPlace(renderEvents);
+            refreshHome();
+          } else toast(r.msg === 'no_money' ? 'Te faltan monedas' : r.msg, 'warn');
+        };
+        c.appendChild(b);
+        grid.appendChild(c);
+      });
+    });
+    sh.appendChild(grid);
+    card.appendChild(sh);
+    return card;
+  }
+
+  /* =================== TUTORIAL JUGABLE (v3.24) =================== */
+  let tutTimer = 0;
+  function startTutorialPlay() {
+    if (!window.G || G.getState() === 'play') return;
+    SND.sfx.click();
+    G.startTutorial();
+    if (!G.getTutorial()) return;
+    let ov = document.getElementById('tutOverlay');
+    if (ov) ov.remove();
+    ov = document.createElement('div');
+    ov.id = 'tutOverlay';
+    ov.className = 'tut-overlay';
+    ov.innerHTML = '<div class="to-card"><div class="to-step" id="toStep"></div><div class="to-bar"><i id="toBar"></i></div></div><button class="btn btn-small to-skip" id="toSkip">Saltar</button>';
+    document.body.appendChild(ov);
+    const STEPS = [
+      { t: '👆 Toca la pantalla (o Espacio) para aletear', ok: (g) => g.flaps >= 4, n: (g) => Math.min(4, g.flaps) + '/4 aleteos' },
+      { t: '🟩 Cruza 3 tubos sin miedo: aquí no puedes morir', ok: (g) => g.pipes >= 3, n: (g) => Math.min(3, g.pipes) + '/3 tubos' },
+      { t: '🪙 Recoge 2 monedas doradas', ok: (g) => g.coins >= 2, n: (g) => Math.min(2, g.coins) + '/2 monedas' },
+    ];
+    let step = 0;
+    let stepSince = Date.now();
+    const finish = (skipped) => {
+      clearInterval(tutTimer);
+      tutTimer = 0;
+      ov.remove();
+      G.endTutorial();
+      G.goMenu();
+      if (!skipped && !SAVE.get().tutorialDone) {
+        SAVE.addCoins(50);
+        toast('🎓 ¡Tutorial completado! +50 🪙', 'good');
+      }
+      SAVE.finishTutorial();
+      refreshHome();
+    };
+    $('toSkip').onclick = () => finish(true);
+    const paint = () => {
+      const g = G.getTutorial();
+      if (!g) {
+        clearInterval(tutTimer);
+        ov.remove();
+        return;
+      }
+      if (step < STEPS.length && (STEPS[step].ok(g) || Date.now() - stepSince > 25000)) {
+        step++;
+        stepSince = Date.now();
+        SND.sfx.power && SND.sfx.power();
+      }
+      if (step >= STEPS.length) {
+        $('toStep').textContent = '🎉 ¡Listo, ya sabes volar!';
+        $('toBar').style.width = '100%';
+        clearInterval(tutTimer);
+        setTimeout(() => finish(false), 1200);
+        return;
+      }
+      $('toStep').textContent = STEPS[step].t + ' · ' + STEPS[step].n(g);
+      $('toBar').style.width = Math.round((step / STEPS.length) * 100) + '%';
+    };
+    paint();
+    clearInterval(tutTimer);
+    tutTimer = setInterval(paint, 200);
+  }
+
+  let schedSig = '';
+  function applyScheduleTick() {
+    try {
+      const eu = effectiveUi();
+      const sig = JSON.stringify([eu.homeBanner, eu.forceLite, eu.sectionsOff, eu.themeForce, eu.themeOff]);
+      document.documentElement.classList.toggle('pv-forcelite', !!eu.forceLite);
+      window.PV_WORLD = eu.world || {};
+      if (window.DAT && DAT.setThemeOverride) DAT.setThemeOverride({ force: eu.themeForce, off: eu.themeOff });
+      applyThemeLook();
+      if (eu.forceLite) document.documentElement.classList.add('pv-lite');
+      if (sig !== schedSig) {
+        schedSig = sig;
+        if ($('screen-home') && !$('screen-home').classList.contains('hidden')) refreshHome();
+      }
+    } catch (e) {}
+  }
+  setInterval(applyScheduleTick, 30000);
+
   function setRemoteState(next) {
+    setTimeout(applyScheduleTick, 0);
     if (next && Array.isArray(next.events)) remoteEvents = next.events.slice();
+    if (next && Array.isArray(next.news)) remoteNews = next.news.slice();
     if (next && next.config && typeof next.config === 'object')
       remoteConfig = Object.assign({}, next.config);
     if (next && next.ban && typeof next.ban === 'object')
       remoteBan = Object.assign({ active: false, reason: '' }, next.ban);
     updateEventBadge();
+    updateNewsBadge();
+    schedSig = '';
+    applyScheduleTick();
   }
   function getRemoteConfig() {
     return remoteConfig || {};
@@ -460,6 +1297,14 @@ window.UI = (function () {
         kind: 'info',
         action: 'events',
       });
+    const unreadNews = newsUnreadCount();
+    if (unreadNews > 0)
+      out.push({
+        icon: '🔔',
+        text: unreadNews === 1 ? '1 novedad sin leer' : unreadNews + ' novedades sin leer',
+        kind: 'info',
+        action: 'news',
+      });
     const events = activeRemoteEvents();
     if (events.length) {
       var extra = events.length > 1 ? ' +' + (events.length - 1) + ')' : '';
@@ -512,8 +1357,49 @@ window.UI = (function () {
     return out;
   }
 
+  /* Racha diaria: muestra la semana y permite reclamar */
+  function openDailyStreak() {
+    const info = SAVE.dailyInfo();
+    const cards = [];
+    for (let d = 1; d <= 7; d++) {
+      const r = SAVE.dailyReward(d + Math.floor((info.streak - 1) / 7) * 7).reward;
+      const done = d < info.day || (d === info.day && !info.ready);
+      const cur = d === info.day && info.ready;
+      cards.push(
+        '<div class="dr-card' + (done ? ' done' : '') + (cur ? ' cur' : '') + (d === 7 ? ' big' : '') + '">' +
+          '<span class="dr-day">Día ' + d + '</span>' +
+          '<span class="dr-ico">' + (done ? '✅' : d === 7 ? '🏆' : cur ? '🎁' : '🪙') + '</span>' +
+          '<span class="dr-val">' + r.coins + ' 🪙</span>' +
+          (r.shields ? '<span class="dr-extra">🛡️ 🔩</span>' : '') +
+        '</div>',
+      );
+    }
+    const claim = () => {
+      const r = SAVE.claimDaily();
+      if (!r) return;
+      SND.sfx.level();
+      FX.confetti(400, 150);
+      toast('🎁 +' + r.reward + ' 🪙' + (r.full.shields ? ' +🛡️' : '') + ' · racha 🔥' + r.streak + (r.graced ? ' (perdoné 1 día)' : ''), 'good');
+      refreshHome();
+      SAVE.checkAch().forEach((a) => popAch(a));
+    };
+    confirm(
+      '🔥 Racha de ' + info.streak + ' día' + (info.streak === 1 ? '' : 's'),
+      '',
+      info.ready ? [{ label: '🎁 Reclamar hoy', style: 'btn-play', cb: claim }, { label: 'Luego', cb: () => {} }] : [{ label: '¡Vuelve mañana!', cb: () => {} }],
+    );
+    const mt = $('modalText');
+    mt.innerHTML =
+      '<div class="dr-grid">' + cards.join('') + '</div>' +
+      '<p class="dr-note">Cada semana completa, los premios suben un 10 por ciento</p><p class="dr-note">Si faltas un día, se perdona (1 vez por semana)</p>';
+  }
+
   function handleAlert(action) {
     if (action === 'daily') {
+      openDailyStreak();
+      return;
+    }
+    if (action === 'daily-old') {
       const r = SAVE.claimDaily();
       if (r) {
         SND.sfx.achieve();
@@ -524,6 +1410,7 @@ window.UI = (function () {
     } else if (action === 'missions') openGeneric('missions');
     else if (action === 'tools') openGeneric('shop', 'tools');
     else if (action === 'events') openGeneric('events');
+    else if (action === 'news') openGeneric('news');
     else if (action === 'dailyrun') {
       if (SAVE.challengePlayedToday()) {
         toast('Ya jugaste el desafío de hoy', 'info');
@@ -839,11 +1726,16 @@ window.UI = (function () {
       seed: mpVal('mpSeed'),
     };
     const cfg = MP.normalizeConfig(raw, mpOpts());
+    const nPlayers = Math.max(2, Math.min(4, parseInt(mpVal('mpPlayers'), 10) || 2));
+    const listed = !!(document.getElementById('mpListed') && document.getElementById('mpListed').checked);
     if (btn) {
       btn.disabled = true;
       btn.textContent = 'CREANDO…';
     }
-    CLOUD.createDuel(cfg)
+    (nPlayers > 2
+      ? CLOUD.createRoom({ kind: 'squad', max: nPlayers, config: cfg, listed: listed })
+      : CLOUD.createDuel(cfg)
+    )
       .then((room) => {
         if (btn) {
           btn.disabled = false;
@@ -854,6 +1746,7 @@ window.UI = (function () {
           return;
         }
         SND.sfx.level();
+        mpRememberCode(room.code);
         mpRoom = room;
         mpWatch();
         renderMultiplayer();
@@ -880,13 +1773,17 @@ window.UI = (function () {
       btn.disabled = true;
       btn.textContent = 'ENTRANDO…';
     }
-    CLOUD.joinDuel(code)
+    (CLOUD.getRoom
+      ? CLOUD.getRoom(code).then((r) => (r ? CLOUD.joinRoom(code) : CLOUD.joinDuel(code)))
+      : CLOUD.joinDuel(code)
+    )
       .then((room) => {
         if (btn) {
           btn.disabled = false;
           btn.textContent = 'UNIRSE';
         }
         SND.sfx.level();
+        mpRememberCode(room.code);
         mpRoom = room;
         mpWatch();
         renderMultiplayer();
@@ -909,12 +1806,26 @@ window.UI = (function () {
       mpStopWatch = null;
     }
     const code = mpRoom.code;
-    mpStopWatch = CLOUD.watchDuel(code, (room) => {
+    const multi = mpIsMulti(mpRoom);
+    const meUid = window.CLOUD && CLOUD.session ? CLOUD.session().uid || '' : '';
+    mpStopWatch = (multi && CLOUD.watchRoom ? CLOUD.watchRoom : CLOUD.watchDuel)(code, (room) => {
       if (!mpRoom || mpRoom.code !== code) return;
+      if (multi && room && room.state === 'waiting' && room.players && !room.players[meUid]) {
+        // El anfitrión te sacó de la sala.
+        mpMultiStop();
+        mpStopWatch = null;
+        mpRoom = null;
+        toast('Saliste de la sala', 'info');
+        if (currentGeneric === 'pvp') renderMultiplayer();
+        return;
+      }
       mpRoom = room;
       if (!room) {
         mpStopWatch = null;
         mpRoom = null;
+        mpRematchAuto = false;
+        mpRematchStarting = false;
+        rematchWaitHide();
         toast('La sala se cerró', 'info');
         if (currentGeneric === 'pvp') renderMultiplayer();
         return;
@@ -925,20 +1836,45 @@ window.UI = (function () {
 
   function mpHandleRoom(room) {
     if (!room || !mpRoom) return;
+    if (mpIsMulti(room)) {
+      if (room.state === 'playing') {
+        mpMultiStop();
+        mpLaunch(room);
+      } else if (currentGeneric === 'pvp') renderMultiplayer();
+      return;
+    }
     if (room.state === 'playing') {
+      // Se entra al mapa de inmediato: la cuenta atrás de salida corre dentro
+      // del mapa (sincronizada con room.startAt) y los dos salen a la vez.
       mpAutoStartStop();
-      if (room.startAt && mpNow() < room.startAt) {
-        if (currentGeneric === 'pvp') renderMultiplayer();
-        mpShowCountdown(room);
-        return;
-      }
       mpLaunch(room);
+      return;
+    }
+    if (mpRematchAuto && MP.isReady(room) && room.state === 'waiting') {
+      const me = window.CLOUD && CLOUD.session ? CLOUD.session().uid || '' : '';
+      const iHost = !!(room.host && room.host.uid === me);
+      rematchWaitText(
+        iHost
+          ? '¡' + ((room.guest && room.guest.name) || 'Tu rival') + ' aceptó! Entrando al mapa…'
+          : 'Entrando al mapa…',
+      );
+      if (iHost && !mpRematchStarting) {
+        mpRematchStarting = true;
+        CLOUD.startDuel(room.code)
+          .then((ok) => {
+            if (!ok) mpRematchStarting = false;
+          })
+          .catch(() => {
+            mpRematchStarting = false;
+          });
+      }
       return;
     }
     if (mpCountdownTimer) {
       clearInterval(mpCountdownTimer);
       mpCountdownTimer = null;
     }
+    mpBigCountHide();
     if (room.state === 'finished') mpAutoStartStop();
     else mpAutoStartWatch(room);
     if (currentGeneric === 'pvp') renderMultiplayer();
@@ -996,6 +1932,12 @@ window.UI = (function () {
     else if (!mpAutoStuckSince) mpAutoStuckSince = mpNow();
     const el = document.getElementById('mpCount');
     if (el) el.textContent = mpAutoStartText(left, isHost, mpNow() - (mpAutoStuckSince || mpNow()));
+    const ringNum = document.getElementById('mpRingNum');
+    const ring = document.getElementById('mpRing');
+    const ringLbl = document.getElementById('mpRingLbl');
+    if (ringNum) ringNum.textContent = left > 0 ? String(Math.max(1, Math.ceil(left / 1000))) : '¡YA!';
+    if (ringLbl) ringLbl.textContent = left > 0 ? 'segundos' : 'salida';
+    if (ring) ring.style.setProperty('--p', String(1 - Math.max(0, left) / 10000));
     // Solo el anfitrión puede arrancar, y solo si sigue en la sala: si se fue
     // a otra pantalla no se le lanza una carrera por sorpresa.
     if (!isHost || left > 0 || currentGeneric !== 'pvp') return;
@@ -1028,36 +1970,58 @@ window.UI = (function () {
     mpAutoTimer = setInterval(mpAutoStartTick, 250);
   }
 
-  function mpShowCountdown(room) {
-    if (mpCountdownTimer) {
-      clearInterval(mpCountdownTimer);
-      mpCountdownTimer = null;
+  /* Cuenta atrás grande en pantalla (5…1 ¡YA!) para que los dos jugadores
+     arranquen a la vez. Se muestra encima de todo hasta que empieza la carrera. */
+  let mpBigLast = '';
+  function mpBigCount(text, ingame) {
+    let el = document.getElementById('mpBigCount');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'mpBigCount';
+      el.className = 'mp-bigcount' + (ingame ? ' ingame' : '');
+      el.innerHTML = '<div class="mp-bigcount-lbl">¡PREPÁRATE!</div><div class="mp-bigcount-num"></div>';
+      document.body.appendChild(el);
     }
-    const paint = () => {
-      const el = document.getElementById('mpCount');
-      if (!el) return;
-      const left = Math.max(0, Math.ceil((room.startAt - mpNow()) / 1000));
-      el.textContent = left > 0 ? '🕒 Empieza en ' + left + '…' : '🕒 ¡Ya!';
-    };
-    paint();
-    mpCountdownTimer = setInterval(() => {
-      if (!mpRoom || mpRoom.code !== room.code) {
-        clearInterval(mpCountdownTimer);
-        mpCountdownTimer = null;
-        return;
-      }
-      paint();
-      if (mpNow() >= room.startAt - 40) {
-        clearInterval(mpCountdownTimer);
-        mpCountdownTimer = null;
-        mpLaunch(room);
-      }
-    }, 150);
+    const num = el.querySelector('.mp-bigcount-num');
+    if (mpBigLast !== text) {
+      mpBigLast = text;
+      num.textContent = text;
+      num.classList.remove('pop');
+      void num.offsetWidth;
+      num.classList.add('pop');
+      try {
+        if (text === '¡YA!') SND.sfx.level();
+        else SND.sfx.click();
+      } catch (e) {}
+    }
+  }
+  // Cuenta atrás dentro del mapa (la llama game.js): n>0 número, 0 = ¡YA!, -1 oculta.
+  let mpYaTimer = null;
+  function pvpCountdown(n) {
+    if (mpYaTimer) {
+      clearTimeout(mpYaTimer);
+      mpYaTimer = null;
+    }
+    if (n > 0) mpBigCount(String(n), true);
+    else if (n === 0) {
+      mpBigCount('¡YA!', true);
+      mpYaTimer = setTimeout(mpBigCountHide, 700);
+    } else mpBigCountHide();
+  }
+  function mpBigCountHide() {
+    mpBigLast = '';
+    const el = document.getElementById('mpBigCount');
+    if (el) el.remove();
   }
 
   function mpLaunch(room) {
     if (mpLaunching || !room) return;
     mpLaunching = true;
+    mpBigCountHide();
+    mpWaitStop();
+    mpRematchAuto = false;
+    mpRematchStarting = false;
+    rematchWaitHide();
     if (mpCountdownTimer) {
       clearInterval(mpCountdownTimer);
       mpCountdownTimer = null;
@@ -1073,7 +2037,8 @@ window.UI = (function () {
     currentGeneric = null; // el juego toma el control de la pantalla
     // Si se cae la conexión durante la carrera, RTDB marcará la caída y el
     // rival podrá terminar sin esperar eternamente.
-    if (window.CLOUD && CLOUD.armDuelDisconnect) {
+    mpMultiStop();
+    if (!mpIsMulti(room) && window.CLOUD && CLOUD.armDuelDisconnect) {
       try {
         CLOUD.armDuelDisconnect(room.code);
       } catch (e) {}
@@ -1083,6 +2048,11 @@ window.UI = (function () {
   }
 
   function mpLeaveRoom() {
+    mpBigCountHide();
+    mpWaitStop();
+    mpRematchAuto = false;
+    mpRematchStarting = false;
+    rematchWaitHide();
     if (mpCountdownTimer) {
       clearInterval(mpCountdownTimer);
       mpCountdownTimer = null;
@@ -1094,14 +2064,21 @@ window.UI = (function () {
       } catch (e) {}
       mpStopWatch = null;
     }
+    mpMultiStop();
+    mpPubUnwatch();
     const code = mpRoom && mpRoom.code;
+    const wasMulti = mpIsMulti(mpRoom);
     mpRoom = null;
     if (window.CLOUD && CLOUD.disarmDuelDisconnect) {
       try {
         CLOUD.disarmDuelDisconnect();
       } catch (e) {}
     }
-    if (code && window.CLOUD && CLOUD.leaveDuel) {
+    if (code && wasMulti && window.CLOUD && CLOUD.leaveRoom) {
+      try {
+        CLOUD.leaveRoom(code);
+      } catch (e) {}
+    } else if (code && window.CLOUD && CLOUD.leaveDuel) {
       try {
         CLOUD.leaveDuel(code);
       } catch (e) {}
@@ -1197,30 +2174,896 @@ window.UI = (function () {
     body.appendChild(back);
   }
 
+  /* ====================================================================
+     MULTIJUGADOR · menú de salas (crear / unirse / sala en espera)
+     ==================================================================== */
+  let mpTab = 'arena'; // 'arena' | 'create' | 'join' | 'public'
+  let mpWaitTimer = null;
+  let mpRematchAuto = false; // la revancha arranca sola en cuanto entra el rival
+  let mpRematchStarting = false;
+  const MP_ROOM_LIFE_MS = 20 * 60 * 1000; // igual que DUEL_ABANDONED_MS de cloud.js
+  const MP_PRESETS = [
+    { id: 'survival', icon: '🛡️', name: 'Supervivencia', sub: 'Gana el último vivo', raw: { winBy: 'survival', time: 0 } },
+    { id: 'quick', icon: '⚡', name: 'Rápida', sub: 'Primero a 10 tubos', raw: { winBy: 'goal', pipes: 10, time: 0 } },
+    { id: 'marathon', icon: '🏁', name: 'Maratón', sub: 'Primero a 20 tubos', raw: { winBy: 'goal', pipes: 20, time: 0 } },
+    { id: 'score', icon: '🏆', name: 'Puntos 60 s', sub: 'Mejor marca en 1 min', raw: { winBy: 'score', time: 60 } },
+  ];
+
+  function mpRecentCodes() {
+    try {
+      const arr = JSON.parse(localStorage.getItem('pio.mp.recent') || '[]');
+      return Array.isArray(arr) ? arr.filter((c) => MP.isValidCode(c)).slice(0, 4) : [];
+    } catch (e) {
+      return [];
+    }
+  }
+  function mpRememberCode(code) {
+    if (!MP.isValidCode(code)) return;
+    try {
+      const list = [code].concat(mpRecentCodes().filter((c) => c !== code)).slice(0, 4);
+      localStorage.setItem('pio.mp.recent', JSON.stringify(list));
+    } catch (e) {}
+  }
+
+  function mpRuleChips(cfg) {
+    const mapName = DAT.getMap(cfg.map).name;
+    const diffName = DAT.getDiff(cfg.diff).name;
+    const win =
+      cfg.winBy === 'goal'
+        ? '🏁 Meta ' + (cfg.pipes > 0 ? cfg.pipes + ' tubos' : '')
+        : cfg.winBy === 'score'
+          ? '🏆 Puntuación'
+          : '🛡️ Supervivencia';
+    const chips = [
+      win,
+      cfg.time > 0 ? '⏱️ ' + cfg.time + ' s' : '⏱️ Sin límite',
+      '🗺️ ' + esc(mapName),
+      '🎚️ ' + esc(diffName),
+      cfg.tools ? '🛠 Herramientas' : '🚫 Sin herramientas',
+      cfg.enemies ? '👾 Enemigos' : '🚫 Sin enemigos',
+      cfg.powers ? '⚡ Power-ups' : '🚫 Sin power-ups',
+    ];
+    return chips.map((c) => '<span class="mpx-chip">' + c + '</span>').join('');
+  }
+
+  function mpFormRaw() {
+    const checked = (id) => !!(document.getElementById(id) && document.getElementById(id).checked);
+    const winBy = mpVal('mpWinBy') || 'survival';
+    return {
+      mode: winBy === 'goal' ? 'goal' : 'free',
+      winBy: winBy,
+      pipes: mpVal('mpPipes'),
+      time: mpVal('mpTime'),
+      map: mpVal('mpMap'),
+      diff: mpVal('mpDiff'),
+      tools: checked('mpTools'),
+      enemies: checked('mpEnemies'),
+      powers: checked('mpPowers'),
+      seedMode: mpVal('mpSeedMode') || 'daily',
+      seed: mpVal('mpSeed'),
+    };
+  }
+
+  function mpSharePrompt(code) {
+    const text = '🐤 ¡Te reto a una carrera en Pío Vuelo! Entra en Multijugador → Unirse con el código ' + code;
+    SND.sfx.click();
+    try {
+      if (navigator.share) {
+        navigator.share({ title: 'Pío Vuelo · Carrera 1v1', text: text }).catch(() => {});
+        return;
+      }
+    } catch (e) {}
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard
+          .writeText(text)
+          .then(() => toast('Invitación copiada, pégala en tu chat', 'good'))
+          .catch(() => toast(text, 'info'));
+        return;
+      }
+    } catch (e) {}
+    toast(text, 'info');
+  }
+
+
+  /* ---------- AMIGOS 👥 (v3.23) ---------- */
+  let friendsData = { friends: [], requests: [], invites: [] };
+  let friendsPanelUn = null;
+  let friendWatchOn = false;
+  const friendInviteSeen = {};
+
+  function friendsRoomInfo() {
+    if (!mpRoom || mpRoom.state === 'playing' || mpRoom.state === 'finished') return null;
+    return { code: mpRoom.code, kind: mpIsMulti(mpRoom) ? mpRoom.kind || 'squad' : 'duel' };
+  }
+  function updateFriendsBadge() {
+    const b = $('badgeFriends');
+    if (!b) return;
+    const n = (friendsData.requests || []).length + (friendsData.invites || []).length;
+    b.textContent = String(n);
+    b.classList.toggle('hidden', n === 0);
+  }
+  function mpJoinFromInvite(code) {
+    const go = (CLOUD.getRoom
+      ? CLOUD.getRoom(code).then((r) => (r ? CLOUD.joinRoom(code) : CLOUD.joinDuel(code)))
+      : CLOUD.joinDuel(code));
+    go.then((room) => {
+      SND.sfx.level();
+      mpRememberCode(room.code);
+      mpRoom = room;
+      mpWatch();
+      openGeneric('pvp');
+    }).catch((err) => toast('⚠️ ' + ((err && err.message) || 'La sala ya no está disponible'), 'warning'));
+  }
+  function onFriendsData(d) {
+    friendsData = d;
+    updateFriendsBadge();
+    if (currentGeneric === 'friends') {
+      paintFriendsList();
+      decoratePanel('friends');
+    }
+    // invitaciones nuevas: se muestran una sola vez y no durante una partida
+    d.invites.forEach((inv) => {
+      const key = inv.from + ':' + inv.code + ':' + inv.at;
+      if (friendInviteSeen[key]) return;
+      if (G.getState() === 'play') return;
+      friendInviteSeen[key] = true;
+      SND.sfx.level();
+      const what = inv.kind === 'arena' ? 'a la Arena' : inv.kind === 'squad' ? 'a su sala' : 'a una carrera 1v1';
+      confirm('👥 ' + inv.name + ' te invita', 'Quiere que te unas ' + what + '. ¿Entras ahora?', [
+        { label: 'Ahora no', cb: () => CLOUD.friendsDismissInvite(inv.from) },
+        {
+          label: '¡Unirme!',
+          style: 'btn-play',
+          cb: () => {
+            CLOUD.friendsDismissInvite(inv.from);
+            mpJoinFromInvite(inv.code);
+          },
+        },
+      ]);
+    });
+  }
+  function startFriendsWatch() {
+    if (friendWatchOn || !window.CLOUD || !CLOUD.friendsWatch) return;
+    friendWatchOn = true;
+    CLOUD.friendsWatch(onFriendsData);
+  }
+  function friendsSnapshot() {
+    return Promise.resolve(friendsData);
+  }
+  function friendsInvitePicker() {
+    const info = friendsRoomInfo();
+    if (!info) {
+      toast('Crea una sala primero para poder invitar', 'info');
+      return;
+    }
+    const online = (friendsData.friends || []).filter((f) => f.online).slice(0, 5);
+    if (!online.length) {
+      toast('Ningún amigo está conectado ahora. Usa 📤 Invitar para compartir el código.', 'info');
+      return;
+    }
+    confirm('👥 Invitar amigos', 'Elige a quién invitar a la sala ' + info.code + '.', online
+      .map((f) => ({
+        label: '🟢 ' + f.name,
+        cb: () =>
+          CLOUD.friendsInvite(f.uid, info.code, info.kind)
+            .then(() => toast('Invitación enviada a ' + f.name, 'good'))
+            .catch((e) => toast('⚠️ ' + ((e && e.message) || 'No se pudo invitar'), 'warning')),
+      }))
+      .concat([{ label: 'Cerrar', cb: () => {} }]));
+  }
+  /* Retar a un amigo conectado a un duelo 1 contra 1 */
+  function challengeFriend(f, btn) {
+    if (!window.CLOUD || !CLOUD.createDuel) return;
+    if (mpRoom) {
+      toast('Ya tienes una sala abierta. Usa Invitar.', 'info');
+      return;
+    }
+    if (btn) btn.disabled = true;
+    let cfg;
+    try {
+      cfg = MP.normalizeConfig({}, mpOpts());
+    } catch (e) {
+      cfg = undefined;
+    }
+    CLOUD.createDuel(cfg)
+      .then((room) => {
+        if (!room) throw new Error('No se pudo crear la sala');
+        return CLOUD.friendsInvite(f.uid, room.code, 'duel').then(() => room);
+      })
+      .then((room) => {
+        SND.sfx.level();
+        mpRememberCode(room.code);
+        mpRoom = room;
+        mpWatch();
+        openGeneric('pvp');
+        toast('⚔️ Reto enviado a ' + f.name, 'good');
+      })
+      .catch((e) => toast('⚠️ ' + ((e && e.message) || 'No se pudo retar'), 'warning'))
+      .then(() => btn && (btn.disabled = false));
+  }
+  function friendsStopPanel() {
+    friendsPanelUn = null;
+  }
+  function paintFriendsList() {
+    const box = document.getElementById('friendsList');
+    if (!box) return;
+    const d = friendsData;
+    box.innerHTML = '';
+    const room = friendsRoomInfo();
+    if (d.requests.length) {
+      const h = document.createElement('div');
+      h.className = 'shop-sec';
+      h.textContent = '📨 Solicitudes · ' + d.requests.length;
+      box.appendChild(h);
+      d.requests.forEach((q) => {
+        const row = document.createElement('div');
+        row.className = 'fr-row';
+        row.innerHTML = '<span class="fr-av">🙂</span><div class="fr-main"><b>' + esc(q.name) + '</b><small>quiere ser tu amigo</small></div>';
+        const ok = document.createElement('button');
+        ok.className = 'btn btn-small btn-play';
+        ok.textContent = 'Aceptar';
+        ok.onclick = () => {
+          ok.disabled = true;
+          CLOUD.friendsAccept(q.uid).then(() => toast('¡Ahora son amigos!', 'good')).catch((e) => toast('⚠️ ' + e.message, 'warning'));
+        };
+        const no = document.createElement('button');
+        no.className = 'btn btn-small btn-ghost';
+        no.textContent = 'Rechazar';
+        no.onclick = () => CLOUD.friendsDecline(q.uid);
+        row.append(ok, no);
+        box.appendChild(row);
+      });
+    }
+    const h2 = document.createElement('div');
+    h2.className = 'shop-sec';
+    const on = d.friends.filter((f) => f.online).length;
+    h2.textContent = '👥 Amigos · ' + on + ' conectados de ' + d.friends.length;
+    box.appendChild(h2);
+    if (!d.friends.length) {
+      const e = document.createElement('div');
+      e.className = 'panel-note';
+      e.textContent = 'Aún no tienes amigos. Comparte tu código o escribe el de un amigo arriba.';
+      box.appendChild(e);
+    }
+    d.friends.forEach((f) => {
+      const row = document.createElement('div');
+      row.className = 'fr-row' + (f.online ? ' on' : '');
+      row.innerHTML =
+        '<span class="fr-av">' + (f.online ? '🟢' : '⚪') + '</span><div class="fr-main"><b>' + esc(f.name) + '</b><small>Nv. ' + f.level +
+        (f.online ? ' · conectado' : f.lastSeen ? ' · visto ' + fmtAgo(f.lastSeen) : '') +
+        (SAVE.getH2H(f.uid) ? ' · 🆚 ' + SAVE.getH2H(f.uid).w + '-' + SAVE.getH2H(f.uid).l : '') + '</small></div>';
+      if (f.online && !room) {
+        const ch = document.createElement('button');
+        ch.className = 'btn btn-small btn-play';
+        ch.textContent = '⚔️ Retar';
+        ch.onclick = () => challengeFriend(f, ch);
+        row.appendChild(ch);
+      }
+      if (f.online && room) {
+        const inv = document.createElement('button');
+        inv.className = 'btn btn-small btn-play';
+        inv.textContent = 'Invitar';
+        inv.onclick = () => {
+          inv.disabled = true;
+          CLOUD.friendsInvite(f.uid, room.code, room.kind)
+            .then(() => toast('Invitación enviada a ' + f.name, 'good'))
+            .catch((e) => toast('⚠️ ' + ((e && e.message) || 'No se pudo invitar'), 'warning'))
+            .then(() => (inv.disabled = false));
+        };
+        row.appendChild(inv);
+      }
+      const rep = document.createElement('button');
+      rep.className = 'btn btn-small btn-ghost';
+      rep.textContent = '🚩';
+      rep.title = 'Reportar';
+      rep.onclick = () => reportPlayerUi(f.uid, f.name);
+      row.appendChild(rep);
+      const del = document.createElement('button');
+      del.className = 'btn btn-small btn-ghost';
+      del.textContent = '✕';
+      del.title = 'Quitar amigo';
+      del.onclick = () =>
+        confirmAction('Quitar amigo', '¿Quitar a ' + f.name + ' de tu lista?', () => CLOUD.friendsRemove(f.uid));
+      row.appendChild(del);
+      box.appendChild(row);
+    });
+  }
+  function fmtAgo(ms) {
+    const m = Math.max(1, Math.round((Date.now() - ms) / 60000));
+    if (m < 60) return 'hace ' + m + ' min';
+    if (m < 1440) return 'hace ' + Math.round(m / 60) + ' h';
+    return 'hace ' + Math.round(m / 1440) + ' d';
+  }
+  function renderFriends() {
+    const body = $('genBody');
+    body.innerHTML = '';
+    if (!window.CLOUD || !CLOUD.friendsWatch || !mpServerReady()) {
+      const n = document.createElement('div');
+      n.className = 'panel-note';
+      n.textContent = '🌐 Necesitas conexión y tu cuenta para usar la lista de amigos.';
+      body.appendChild(n);
+      return;
+    }
+    startFriendsWatch();
+    const me = document.createElement('div');
+    me.className = 'fr-me';
+    me.innerHTML = '<div class="fr-melbl">TU CÓDIGO DE AMIGO</div><div class="fr-code" id="frMyCode">······</div>';
+    const acts = document.createElement('div');
+    acts.className = 'mpx-row';
+    const cp = document.createElement('button');
+    cp.className = 'btn btn-small';
+    cp.textContent = '📋 Copiar';
+    const sh = document.createElement('button');
+    sh.className = 'btn btn-small';
+    sh.textContent = '📤 Compartir';
+    acts.append(cp, sh);
+    const cl = document.createElement('button');
+    cl.className = 'btn btn-small';
+    cl.textContent = '🛡️ Mi clan';
+    cl.onclick = () => {
+      SND.sfx.click();
+      openGeneric('clan');
+    };
+    acts.appendChild(cl);
+    me.appendChild(acts);
+    body.appendChild(me);
+    CLOUD.friendsMyCode()
+      .then((code) => {
+        const el = document.getElementById('frMyCode');
+        if (el) el.textContent = code;
+        const txt = '🐤 Agrégame en Pío Vuelo: Amigos → escribe mi código ' + code;
+        cp.onclick = () => {
+          SND.sfx.click();
+          try {
+            navigator.clipboard.writeText(code).then(() => toast('Código copiado: ' + code, 'good'));
+          } catch (e) {
+            toast('Tu código: ' + code, 'info');
+          }
+        };
+        sh.onclick = () => {
+          SND.sfx.click();
+          try {
+            if (navigator.share) return navigator.share({ title: 'Pío Vuelo', text: txt }).catch(() => {});
+            navigator.clipboard.writeText(txt).then(() => toast('Invitación copiada', 'good'));
+          } catch (e) {
+            toast(txt, 'info');
+          }
+        };
+      })
+      .catch((e) => toast('⚠️ ' + ((e && e.message) || 'No se pudo cargar tu código'), 'warning'));
+    const add = document.createElement('div');
+    add.className = 'fr-add';
+    add.innerHTML = '<input id="frAddCode" maxlength="6" placeholder="Código de tu amigo" autocomplete="off" autocapitalize="characters" /><button class="btn btn-play" id="frAddBtn">Agregar</button>';
+    body.appendChild(add);
+    const btn = add.querySelector('#frAddBtn');
+    const inp = add.querySelector('#frAddCode');
+    const doAdd = () => {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      CLOUD.friendsRequest(inp.value)
+        .then((r) => {
+          inp.value = '';
+          toast(r && r.accepted ? '¡Ahora son amigos!' : 'Solicitud enviada ✔', 'good');
+        })
+        .catch((e) => toast('⚠️ ' + ((e && e.message) || 'No se pudo enviar'), 'warning'))
+        .then(() => (btn.disabled = false));
+    };
+    btn.onclick = doAdd;
+    inp.onkeydown = (e) => {
+      if (e.key === 'Enter') doAdd();
+    };
+    const list = document.createElement('div');
+    list.id = 'friendsList';
+    body.appendChild(list);
+    paintFriendsList();
+  }
+
+
+  /* ---------- v3.26: ofertas del día, ave del mes ---------- */
+  function buildDealsBar() {
+    const wrap = document.createElement('div');
+    wrap.className = 'deals-bar';
+    const s = SAVE.get();
+    const dd = DAT.dailyDeals();
+    const ownedOf = (type) => (type === 'hat' ? s.hatsOwned : type === 'fx' ? s.fxOwned : s.skinsOwned);
+    const itemOf = (type, id) => (type === 'hat' ? DAT.getHat(id) : type === 'fx' ? DAT.getFx(id) : DAT.getSkin(id));
+    const catOf = (type) => (type === 'hat' ? 'hats' : type === 'fx' ? 'fx' : 'skins');
+    const mk = (d, flash) => {
+      const it = itemOf(d.type, d.id);
+      const own = SAVE.owns(ownedOf(d.type), d.id);
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'deal' + (flash ? ' flash' : '') + (own ? ' own' : '');
+      const live = flash ? d.active : true;
+      b.innerHTML =
+        '<span class="d-tag">' + (flash ? '⚡ -' + d.pct + '%' : '-' + d.pct + '%') + '</span>' +
+        '<span class="d-name"></span>' +
+        '<span class="d-price">' + (own ? '✔ Ya lo tienes' : live ? '<s>' + d.base + '</s> ' + d.price + ' 🪙' : '🕐 ' + d.hour + ':00') + '</span>';
+      b.querySelector('.d-name').textContent = (d.type === 'hat' ? '🎩 ' : d.type === 'fx' ? '💫 ' : '🐤 ') + d.name;
+      b.onclick = () => {
+        SND.sfx.click();
+        if (own) return toast('Ya tienes ' + d.name, 'info');
+        if (!live) return toast('⚡ La oferta relámpago empieza a las ' + d.hour + ':00 y dura 1 hora', 'info');
+        buyItem(catOf(d.type), Object.assign({}, it, { price: d.base }), ownedOf(d.type));
+      };
+      return b;
+    };
+    const head = document.createElement('div');
+    head.className = 'deals-head';
+    head.textContent = '🔥 Ofertas de hoy · cambian a medianoche';
+    wrap.appendChild(head);
+    const row = document.createElement('div');
+    row.className = 'deals-row';
+    dd.deals.forEach((d) => row.appendChild(mk(d, false)));
+    if (dd.flash) row.appendChild(mk(dd.flash, true));
+    wrap.appendChild(row);
+    const bom = DAT.birdOfMonth();
+    if (bom) {
+      const pk = DAT.skinPerk(bom.id);
+      const m = document.createElement('div');
+      m.className = 'bom';
+      m.textContent = '⭐ Ave del mes: ' + bom.name + (pk ? ' · pasiva doble (' + pk.text + ')' : '') + ' · -20% en la tienda';
+      wrap.appendChild(m);
+    }
+    return wrap;
+  }
+
+  /* ---------- v3.26: clanes ---------- */
+  let clanUn = null;
+  let clanSnap = undefined;
+  function clanGoal(n) {
+    return Math.max(2400, 1200 * n);
+  }
+  /* Tarjetas de la tienda/inventario que se inclinan hacia el dedo o el cursor (v3.30) */
+  (function initTilt() {
+    let cur = null;
+    const clear = (el) => {
+      if (!el) return;
+      el.classList.remove('tilting');
+      el.style.removeProperty('--rx');
+      el.style.removeProperty('--ry');
+    };
+    document.addEventListener(
+      'pointermove',
+      (e) => {
+        if (e.pointerType === 'touch' && !e.buttons) return;
+        let it = null;
+        try {
+          const st = SAVE.get().set;
+          if (st.reduced || (window.PERF && PERF.isLow())) {
+            clear(cur);
+            cur = null;
+            return;
+          }
+          it = e.target && e.target.closest ? e.target.closest('#genBody .item') : null;
+        } catch (err) {}
+        if (cur && cur !== it) clear(cur);
+        cur = it;
+        if (!it) return;
+        const r = it.getBoundingClientRect();
+        const px = (e.clientX - r.left) / Math.max(1, r.width) - 0.5;
+        const py = (e.clientY - r.top) / Math.max(1, r.height) - 0.5;
+        it.style.setProperty('--rx', (-py * 9).toFixed(2) + 'deg');
+        it.style.setProperty('--ry', (px * 11).toFixed(2) + 'deg');
+        it.classList.add('tilting');
+      },
+      { passive: true },
+    );
+    ['pointerup', 'pointercancel'].forEach((ev) =>
+      document.addEventListener(ev, () => {
+        clear(cur);
+        cur = null;
+      }),
+    );
+    document.addEventListener('pointerleave', () => {
+      clear(cur);
+      cur = null;
+    });
+  })();
+
+  /* ---------- Celebraciones (v3.30): confeti y sello sobre cualquier pantalla ---------- */
+  function celebrate(title, icon, big) {
+    try {
+      const st = SAVE.get().set;
+      if (st.reduced) {
+        toast((icon || '🎉') + ' ' + title, 'good');
+        return;
+      }
+      const low = window.PERF && PERF.isLow();
+      const root = document.createElement('div');
+      root.className = 'pv-celebrate';
+      const n = low ? 18 : big ? 70 : 42;
+      const cols = ['#ffd54f', '#ff7043', '#4fc3f7', '#69f0ae', '#f06292', '#b388ff', '#fff176'];
+      for (let i = 0; i < n; i++) {
+        const c = document.createElement('i');
+        c.className = 'pv-conf';
+        c.style.left = Math.random() * 100 + '%';
+        c.style.background = cols[i % cols.length];
+        c.style.setProperty('--d', 1.8 + Math.random() * 1.6 + 's');
+        c.style.setProperty('--dx', (Math.random() - 0.5) * 160 + 'px');
+        c.style.setProperty('--r', (Math.random() * 900 - 450).toFixed(0) + 'deg');
+        c.style.animationDelay = Math.random() * 0.5 + 's';
+        if (i % 3 === 0) c.style.borderRadius = '50%';
+        root.appendChild(c);
+      }
+      const stamp = document.createElement('div');
+      stamp.className = 'pv-stamp';
+      stamp.textContent = (icon || '🎉') + ' ' + title;
+      root.appendChild(stamp);
+      document.body.appendChild(root);
+      setTimeout(() => root.remove(), 3800);
+    } catch (e) {}
+  }
+  const ALBUM_NAMES = {};
+  function albumToast(id) {
+    try {
+      if (inFlight()) {
+        heldAlbum++;
+        waitLanding();
+        return;
+      }
+      if (!Object.keys(ALBUM_NAMES).length) {
+        DAT.albumSets().forEach((st) => st.items.forEach((it) => (ALBUM_NAMES[it.id] = it)));
+      }
+      const it = ALBUM_NAMES[id];
+      if (it) toast('📖 Álbum: ' + it.icon + ' ' + it.name + ' descubierto', 'good');
+    } catch (e) {}
+  }
+  function renderAlbum() {
+    const body = $('genBody');
+    body.innerHTML = '';
+    const sets = SAVE.albumInfo();
+    const have = sets.reduce((a, x) => a + x.have, 0);
+    const total = sets.reduce((a, x) => a + x.total, 0);
+    const hero = document.createElement('div');
+    hero.className = 'mpx-card album-hero';
+    hero.innerHTML =
+      '<h4>📖 Álbum de hallazgos</h4><p class="mpx-note">Descubre la fauna, el clima, las corrientes de aire, los mapas y las aves mientras vuelas. Cada colección completa da premio.</p>' +
+      '<div class="clan-bar"><i style="width:' + Math.round((have / Math.max(1, total)) * 100) + '%"></i></div>' +
+      '<div class="clan-goal"><b>' + have + '</b> / ' + total + ' hallazgos</div>';
+    body.appendChild(hero);
+    sets.forEach((st) => {
+      const card = document.createElement('div');
+      card.className = 'mpx-card album-set';
+      const head = document.createElement('h4');
+      head.textContent = st.icon + ' ' + st.name + ' · ' + st.have + '/' + st.total;
+      card.appendChild(head);
+      const grid = document.createElement('div');
+      grid.className = 'album-grid';
+      st.items.forEach((it) => {
+        const c = document.createElement('div');
+        c.className = 'album-item' + (it.found ? ' found' : '');
+        c.title = it.found ? it.name : it.hint;
+        c.innerHTML = '<span class="ai-ico"></span><span class="ai-name"></span>';
+        c.querySelector('.ai-ico').textContent = it.found ? it.icon : '❔';
+        c.querySelector('.ai-name').textContent = it.found ? it.name : '???';
+        grid.appendChild(c);
+      });
+      card.appendChild(grid);
+      const nextHint = st.items.find((it) => !it.found);
+      if (nextHint) {
+        const h = document.createElement('div');
+        h.className = 'mpx-note';
+        h.textContent = '💡 Pista: ' + nextHint.hint;
+        card.appendChild(h);
+      }
+      st.tiers.forEach((t) => {
+        const row = document.createElement('div');
+        row.className = 'mpx-row album-tier';
+        const lab = document.createElement('span');
+        lab.textContent = t.n + ' hallazgos → +' + t.coins + ' 🪙' + (t.parts ? ' +' + t.parts + ' 🔩' : '');
+        const b = document.createElement('button');
+        b.className = 'btn btn-small' + (t.done && !t.claimed ? ' btn-play' : '');
+        b.disabled = !t.done || t.claimed;
+        b.textContent = t.claimed ? '✓ Reclamado' : t.done ? 'Reclamar' : st.have + '/' + t.n;
+        b.onclick = () => {
+          const r = SAVE.albumClaim(st.id, t.key);
+          if (r) {
+            SND.sfx.level();
+            celebrate('¡Colección: ' + st.name + '!', st.icon, true);
+            toast('📖 +' + r.coins + ' 🪙' + (r.parts ? ' +' + r.parts + ' 🔩' : ''), 'good');
+            $('genCoins').textContent = SAVE.get().coins;
+            keepPlace(renderAlbum);
+          }
+        };
+        row.append(lab, b);
+        card.appendChild(row);
+      });
+      body.appendChild(card);
+    });
+  }
+
+  function renderClan() {
+    const body = $('genBody');
+    body.innerHTML = '';
+    if (!window.CLOUD || !CLOUD.clanWatch || !mpServerReady()) {
+      const n = document.createElement('div');
+      n.className = 'panel-note';
+      n.textContent = '🌐 Necesitas conexión y tu cuenta para usar los clanes.';
+      body.appendChild(n);
+      return;
+    }
+    const box = document.createElement('div');
+    box.id = 'clanBox';
+    box.innerHTML = '<div class="panel-note">Cargando tu clan…</div>';
+    body.appendChild(box);
+    if (clanUn) clanUn();
+    clanUn = CLOUD.clanWatch((snap) => {
+      if (currentGeneric !== 'clan') {
+        if (clanUn) clanUn();
+        clanUn = null;
+        return;
+      }
+      clanSnap = snap;
+      paintClan();
+    });
+    try {
+      const ci = SAVE.clanInfo();
+      CLOUD.clanSync(ci.wk, ci.coins, true);
+    } catch (e) {}
+  }
+  function paintClan() {
+    const box = document.getElementById('clanBox');
+    if (!box) return;
+    box.innerHTML = '';
+    const ci = SAVE.clanInfo();
+    const err = (e) => toast('⚠️ ' + ((e && e.message) || 'No se pudo completar'), 'warning');
+    if (!clanSnap) {
+      const c = document.createElement('div');
+      c.className = 'mpx-card';
+      c.innerHTML =
+        '<h4>🛡️ Crea tu clan</h4><p class="mpx-note">Hasta 20 jugadores suman monedas cada semana. Si llegan a la meta, todos cobran premio.</p>' +
+        '<div class="fr-add"><input id="clanName" maxlength="16" placeholder="Nombre del clan" autocomplete="off" /><button class="btn btn-play" id="clanCreate">Crear</button></div>';
+      const j = document.createElement('div');
+      j.className = 'mpx-card';
+      j.innerHTML =
+        '<h4>🔑 Unirme con un código</h4><div class="fr-add"><input id="clanCode" maxlength="6" placeholder="Código del clan" autocomplete="off" autocapitalize="characters" /><button class="btn btn-play" id="clanJoin">Unirme</button></div>';
+      box.append(c, j);
+      c.querySelector('#clanCreate').onclick = () =>
+        CLOUD.clanCreate(c.querySelector('#clanName').value, ci.wk, ci.coins)
+          .then(() => {
+            toast('🛡️ ¡Clan creado!', 'good');
+            SND.sfx.buy();
+          })
+          .catch(err);
+      j.querySelector('#clanJoin').onclick = () =>
+        CLOUD.clanJoin(j.querySelector('#clanCode').value, ci.wk, ci.coins)
+          .then(() => toast('🛡️ ¡Te uniste al clan!', 'good'))
+          .catch(err);
+      return;
+    }
+    const cs = clanSnap;
+    const week = cs.members.filter((m) => m.wk === ci.wk);
+    const total = week.reduce((a, m) => a + (Number(m.coins) || 0), 0);
+    const goal = clanGoal(cs.members.length);
+    const pct = Math.min(100, Math.round((total / goal) * 100));
+    const hero = document.createElement('div');
+    hero.className = 'mpx-card clan-hero';
+    hero.innerHTML =
+      '<h4></h4><div class="clan-code">Código: <b></b> · ' + cs.members.length + '/20 jugadores</div>' +
+      '<div class="clan-bar"><i style="width:' + pct + '%"></i></div>' +
+      '<div class="clan-goal">Meta de la semana: <b>' + total + '</b> / ' + goal + ' 🪙 (' + pct + '%)</div>';
+    hero.querySelector('h4').textContent = '🛡️ ' + cs.info.name;
+    hero.querySelector('.clan-code b').textContent = cs.id;
+    const acts = document.createElement('div');
+    acts.className = 'mpx-row';
+    const done = total >= goal;
+    const claim = document.createElement('button');
+    claim.className = 'btn btn-small ' + (done && !ci.claimed ? 'btn-play' : '');
+    claim.textContent = ci.claimed ? '✔ Premio cobrado' : done ? '🎁 Cobrar premio (+150 🪙 +1 🔩)' : '🔒 Faltan ' + (goal - total) + ' 🪙';
+    claim.disabled = !done || ci.claimed;
+    claim.onclick = () => {
+      const r = SAVE.claimClanReward(total, goal);
+      if (r) {
+        SND.sfx.buy();
+        FX.confetti(400, 150);
+        toast('🎁 ¡Premio del clan! +150 🪙 +1 🔩', 'good');
+        $('genCoins').textContent = SAVE.get().coins;
+        paintClan();
+      }
+    };
+    const cp = document.createElement('button');
+    cp.className = 'btn btn-small';
+    cp.textContent = '📤 Invitar';
+    cp.onclick = () => {
+      const txt = '🛡️ Únete a mi clan en Pío Vuelo: Amigos → Clan → código ' + cs.id;
+      try {
+        if (navigator.share) navigator.share({ text: txt });
+        else navigator.clipboard.writeText(txt).then(() => toast('Invitación copiada', 'good'));
+      } catch (e) {
+        toast(txt, 'info');
+      }
+    };
+    const lv = document.createElement('button');
+    lv.className = 'btn btn-small';
+    lv.textContent = '🚪 Salir';
+    lv.onclick = () =>
+      confirmAction('Salir del clan', '¿Seguro que quieres salir de ' + cs.info.name + '?', () =>
+        CLOUD.clanLeave().then(() => toast('Saliste del clan', 'info')).catch(err),
+      );
+    acts.append(claim, cp, lv);
+    hero.appendChild(acts);
+    box.appendChild(hero);
+    const lst = document.createElement('div');
+    lst.className = 'mpx-card';
+    lst.innerHTML = '<h4>👥 Aporte de esta semana</h4>';
+    cs.members
+      .slice()
+      .sort((a, b) => (b.wk === ci.wk ? b.coins : 0) - (a.wk === ci.wk ? a.coins : 0))
+      .forEach((m, i) => {
+        const r = document.createElement('div');
+        r.className = 'clan-row' + (m.uid === cs.info.owner ? ' owner' : '');
+        const nm = document.createElement('span');
+        nm.textContent = (i + 1) + '. ' + m.name + (m.uid === cs.info.owner ? ' 👑' : '');
+        const cn = document.createElement('b');
+        cn.textContent = (m.wk === ci.wk ? m.coins : 0) + ' 🪙';
+        r.append(nm, cn);
+        lst.appendChild(r);
+      });
+    box.appendChild(lst);
+  }
+
+  /* ---------- v3.26: soporte ---------- */
+  function renderSupport() {
+    const body = $('genBody');
+    body.innerHTML = '';
+    if (!window.CLOUD || !CLOUD.supportSend || !mpServerReady()) {
+      const n = document.createElement('div');
+      n.className = 'panel-note';
+      n.textContent = '🌐 Necesitas conexión y tu cuenta para escribir al equipo.';
+      body.appendChild(n);
+      return;
+    }
+    const card = document.createElement('div');
+    card.className = 'mpx-card';
+    card.innerHTML =
+      '<h4>💬 Cuéntanos</h4><p class="mpx-note">Envía una sugerencia o un problema. El equipo te responderá aquí mismo.</p>' +
+      '<div class="mpx-row" id="spKind"></div>' +
+      '<textarea id="spText" maxlength="300" rows="4" placeholder="Escribe tu mensaje (máx. 300 letras)" class="sp-text"></textarea>' +
+      '<button class="btn btn-play" id="spSend">Enviar</button>';
+    body.appendChild(card);
+    let kind = 'sugerencia';
+    const kinds = card.querySelector('#spKind');
+    [['sugerencia', '💡 Sugerencia'], ['problema', '🐞 Problema'], ['otro', '❓ Otro']].forEach((k) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mpx-tab' + (kind === k[0] ? ' on' : '');
+      b.textContent = k[1];
+      b.onclick = () => {
+        kind = k[0];
+        kinds.querySelectorAll('.mpx-tab').forEach((x) => x.classList.toggle('on', x === b));
+      };
+      kinds.appendChild(b);
+    });
+    const mine = document.createElement('div');
+    mine.id = 'spMine';
+    body.appendChild(mine);
+    const load = () =>
+      CLOUD.supportMine()
+        .then((list) => {
+          mine.innerHTML = '';
+          if (!list.length) return;
+          const c = document.createElement('div');
+          c.className = 'mpx-card';
+          c.innerHTML = '<h4>📨 Tus mensajes</h4>';
+          list.forEach((t) => {
+            const r = document.createElement('div');
+            r.className = 'sp-msg';
+            const q = document.createElement('div');
+            q.textContent = (t.kind === 'problema' ? '🐞 ' : t.kind === 'sugerencia' ? '💡 ' : '❓ ') + t.text;
+            r.appendChild(q);
+            const a = document.createElement('div');
+            a.className = 'sp-reply';
+            a.textContent = t.reply ? '💬 Equipo: ' + t.reply : '⏳ Pendiente de respuesta';
+            r.appendChild(a);
+            c.appendChild(r);
+          });
+          mine.appendChild(c);
+        })
+        .catch(() => {});
+    card.querySelector('#spSend').onclick = (ev) => {
+      const btn = ev.currentTarget;
+      if (btn.disabled) return;
+      btn.disabled = true;
+      CLOUD.supportSend(kind, card.querySelector('#spText').value)
+        .then(() => {
+          card.querySelector('#spText').value = '';
+          toast('📨 ¡Mensaje enviado! Gracias.', 'good');
+          return load();
+        })
+        .catch((e) => toast('⚠️ ' + ((e && e.message) || 'No se pudo enviar'), 'warning'))
+        .then(() => (btn.disabled = false));
+    };
+    load();
+  }
+
   function renderMultiplayer() {
+    mpWaitStop();
+    mpMultiStop();
+    mpPubUnwatch();
     const body = $('genBody');
     body.innerHTML = '';
     if (mpRoom) {
       mpRoomView();
       return;
     }
+    const online = mpServerReady();
 
-    const intro = document.createElement('div');
-    intro.className = 'prog-card';
-    intro.innerHTML =
-      '<h3>🌐 CARRERA ONLINE 1v1</h3>' +
-      '<div class="set-note">Crea una sala privada y comparte su código de 6 caracteres, o únete con el código de un amigo. Los dos volaréis con la misma semilla, mapa, dificultad y reglas. Elige <b>Libre</b> (sin meta) o <b>Con metas</b> (selector exacto de tubos).</div>';
-    body.appendChild(intro);
+    const hero = document.createElement('div');
+    hero.className = 'mpx-hero';
+    hero.innerHTML =
+      '<div class="mpx-hero-ico">🆚</div>' +
+      '<div class="mpx-hero-txt"><h3>MULTIJUGADOR ONLINE</h3>' +
+      '<p>Duelo 1v1, salas de hasta 4 amigos o la Arena de 15 jugadores sin códigos. Mismo mapa y mismas reglas para todos.</p></div>' +
+      '<span class="mpx-status ' +
+      (online ? 'on' : 'off') +
+      '">' +
+      (online ? '● En línea' : '● Sin conexión') +
+      '</span>';
+    body.appendChild(hero);
 
-    if (!mpServerReady()) {
+    if (!online) {
       const warn = document.createElement('div');
-      warn.className = 'prog-card';
+      warn.className = 'mpx-card';
       warn.innerHTML =
-        '<h3>⚠️ SIN CONEXIÓN</h3><div class="set-note">El multijugador necesita Firebase. Comprueba tu conexión y vuelve a intentarlo. La web y el APK se conectan solos al abrirse.</div>';
+        '<h4>⚠️ Sin conexión</h4><p class="mpx-note">El multijugador necesita Firebase. Comprueba tu conexión y vuelve a intentarlo.</p>';
       body.appendChild(warn);
       return;
     }
 
+    const tabs = document.createElement('div');
+    tabs.className = 'mpx-tabs';
+    [
+      ['arena', '⚔️ Arena'],
+      ['create', '➕ Crear'],
+      ['join', '🔑 Código'],
+      ['public', '🌐 Salas'],
+    ].forEach((t) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mpx-tab' + (mpTab === t[0] ? ' on' : '');
+      b.textContent = t[1];
+      b.onclick = () => {
+        SND.sfx.click();
+        mpTab = t[0];
+        renderMultiplayer();
+      };
+      tabs.appendChild(b);
+    });
+    body.appendChild(tabs);
+
+    if (mpTab === 'join') mpRenderJoin(body);
+    else if (mpTab === 'arena') mpRenderArena(body);
+    else if (mpTab === 'public') mpRenderPublic(body);
+    else mpRenderCreate(body);
+  }
+
+  function mpField(parent, label, el, wide) {
+    const row = document.createElement('label');
+    row.className = 'mpx-field' + (wide ? ' wide' : '');
+    const span = document.createElement('span');
+    span.textContent = label;
+    row.appendChild(span);
+    row.appendChild(el);
+    parent.appendChild(row);
+    return row;
+  }
+  function mpSelectEl(id, options, value) {
+    const sel = document.createElement('select');
+    sel.id = id;
+    sel.className = 'mpx-select';
+    options.forEach((o) => {
+      const opt = document.createElement('option');
+      opt.value = o[0];
+      opt.textContent = o[1];
+      if (String(o[0]) === String(value)) opt.selected = true;
+      sel.appendChild(opt);
+    });
+    return sel;
+  }
+
+  function mpRenderCreate(body) {
     const s = SAVE.get();
     const ownedMaps = DAT.MAPS.filter((m) => SAVE.owns(s.mapsOwned, m.id));
     const mapOpts = (ownedMaps.length ? ownedMaps : [DAT.getMap('day')]).map((m) => [
@@ -1244,127 +3087,630 @@ window.UI = (function () {
       mpOpts(),
     );
 
-    const create = document.createElement('div');
-    create.className = 'prog-card';
-    create.innerHTML =
-      '<h3>➕ CREAR SALA</h3>' +
-      '<div class="set-note">Solo aparecen los mapas que tienes desbloqueados. El invitado puede entrar aunque no tenga ese mapa: jugará en el escenario del anfitrión.</div>';
-    const ruleSel = mpSelect(
-      create,
-      'Regla de victoria',
+    const presets = document.createElement('div');
+    presets.className = 'mpx-card';
+    presets.innerHTML = '<h4>🎮 Tipo de carrera</h4>';
+    const grid = document.createElement('div');
+    grid.className = 'mpx-presets';
+    presets.appendChild(grid);
+    body.appendChild(presets);
+
+    const rules = document.createElement('div');
+    rules.className = 'mpx-card';
+    rules.innerHTML = '<h4>⚙️ Reglas</h4>';
+    const form = document.createElement('div');
+    form.className = 'mpx-form';
+    rules.appendChild(form);
+
+    const winSel = mpSelectEl(
       'mpWinBy',
       [
-        ['survival', 'Supervivencia · gana el último vivo'],
-        ['goal', 'Meta · cruza primero'],
-        ['score', 'Puntuación · mejor marca al terminar'],
+        ['survival', '🛡️ Supervivencia · gana el último vivo'],
+        ['goal', '🏁 Meta · cruza primero'],
+        ['score', '🏆 Puntuación · mejor marca'],
       ],
       def.winBy || 'survival',
     );
-    const pipesSel = mpSelect(
-      create,
-      'Meta de tubos',
-      'mpPipes',
-      MP.PIPE_GOALS.map((n) => [n, n + ' tubos']),
-      def.pipes,
+    const playersSel = mpSelectEl(
+      'mpPlayers',
+      [
+        ['2', '🆚 2 jugadores · duelo'],
+        ['3', '👥 3 jugadores'],
+        ['4', '👥 4 jugadores'],
+      ],
+      '2',
     );
-    const pipesRow = pipesSel.parentElement;
-    const syncMode = () => {
-      pipesRow.style.display = ruleSel.value === 'goal' ? '' : 'none';
-    };
-    ruleSel.onchange = syncMode;
-    syncMode();
-    mpSelect(
-      create,
-      'Duración / límite',
-      'mpTime',
-      MP.TIME_LIMITS.map((n) => [n, n ? n + ' s' : 'Sin límite']),
-      def.time,
-    );
-    mpSelect(create, 'Mapa', 'mpMap', mapOpts, def.map);
-    mpSelect(
-      create,
-      'Dificultad',
-      'mpDiff',
-      DAT.DIFFS.map((d) => [d.id, d.name]),
-      def.diff,
-    );
-    mpSelect(
-      create,
-      'Semilla',
+    mpField(form, 'Jugadores', playersSel, true);
+    const listedLab = document.createElement('label');
+    listedLab.className = 'mpx-switch';
+    listedLab.innerHTML =
+      '<input type="checkbox" id="mpListed"><span>🌐 Sala pública (aparece en la lista de cualquier dispositivo)</span>';
+    mpField(form, 'Visibilidad', listedLab, true);
+    mpField(form, 'Regla de victoria', winSel, true);
+    const pipesSel = mpSelectEl('mpPipes', MP.PIPE_GOALS.map((n) => [n, n + ' tubos']), def.pipes);
+    const pipesRow = mpField(form, 'Meta de tubos', pipesSel);
+    mpField(form, 'Duración', mpSelectEl('mpTime', MP.TIME_LIMITS.map((n) => [n, n ? n + ' s' : 'Sin límite']), def.time));
+    mpField(form, 'Mapa', mpSelectEl('mpMap', mapOpts, def.map));
+    mpField(form, 'Dificultad', mpSelectEl('mpDiff', DAT.DIFFS.map((d) => [d.id, d.name]), def.diff));
+    const seedSel = mpSelectEl(
       'mpSeedMode',
       [
-        ['daily', 'Del día (igual para ambos)'],
-        ['manual', 'Manual (texto o número)'],
+        ['daily', 'Del día'],
+        ['manual', 'Manual'],
       ],
       'daily',
     );
-
-    const seedRow = document.createElement('label');
-    seedRow.className = 'set-row mp-row';
-    const seedLbl = document.createElement('span');
-    seedLbl.textContent = 'Semilla manual';
+    mpField(form, 'Semilla', seedSel);
     const seedInput = document.createElement('input');
     seedInput.id = 'mpSeed';
-    seedInput.className = 'mp-input';
+    seedInput.className = 'mpx-select';
     seedInput.placeholder = 'p. ej. 2026';
     seedInput.maxLength = 24;
-    seedRow.appendChild(seedLbl);
-    seedRow.appendChild(seedInput);
-    create.appendChild(seedRow);
+    const seedRow = mpField(form, 'Semilla manual', seedInput);
 
-    const mpCheck = (id, label, on) => {
-      const row = document.createElement('label');
-      row.className = 'set-row mp-row';
-      const span = document.createElement('span');
-      span.textContent = label;
+    const toggles = document.createElement('div');
+    toggles.className = 'mpx-toggles';
+    [
+      ['mpTools', '🛠 Herramientas', def.tools],
+      ['mpEnemies', '👾 Enemigos', def.enemies],
+      ['mpPowers', '⚡ Power-ups', def.powers],
+    ].forEach((t) => {
+      const lab = document.createElement('label');
+      lab.className = 'mpx-switch';
       const input = document.createElement('input');
       input.type = 'checkbox';
-      input.id = id;
-      input.className = 'mp-check';
-      input.checked = on !== false;
-      row.appendChild(span);
-      row.appendChild(input);
-      create.appendChild(row);
-      return input;
-    };
-    mpCheck('mpTools', 'Permitir herramientas 🛠', def.tools);
-    mpCheck('mpEnemies', 'Enemigos 👾', def.enemies);
-    mpCheck('mpPowers', 'Power-ups ⚡', def.powers);
+      input.id = t[0];
+      input.checked = t[2] !== false;
+      const span = document.createElement('span');
+      span.textContent = t[1];
+      lab.appendChild(input);
+      lab.appendChild(span);
+      toggles.appendChild(lab);
+    });
+    rules.appendChild(toggles);
 
-    const seedSel = create.querySelector('#mpSeedMode');
-    const syncSeed = () => {
+    const sum = document.createElement('div');
+    sum.className = 'mpx-chips';
+    sum.id = 'mpSummary';
+    rules.appendChild(sum);
+    body.appendChild(rules);
+
+    const refresh = () => {
+      listedLab.style.display = playersSel.value === '2' ? 'none' : '';
+      pipesRow.style.display = winSel.value === 'goal' ? '' : 'none';
       seedRow.style.display = seedSel.value === 'manual' ? '' : 'none';
+      try {
+        sum.innerHTML = mpRuleChips(MP.normalizeConfig(mpFormRaw(), mpOpts()));
+      } catch (e) {}
     };
-    seedSel.onchange = syncSeed;
-    syncSeed();
+    const markPreset = (id) => {
+      grid.querySelectorAll('.mpx-preset').forEach((b) => b.classList.toggle('on', b.dataset.id === id));
+    };
+    const setVal = (id, v) => {
+      const el = document.getElementById(id);
+      if (el && v !== undefined) el.value = String(v);
+    };
+    MP_PRESETS.forEach((p) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mpx-preset';
+      b.dataset.id = p.id;
+      b.innerHTML = '<span class="ico">' + p.icon + '</span><b>' + p.name + '</b><small>' + p.sub + '</small>';
+      b.onclick = () => {
+        SND.sfx.click();
+        setVal('mpWinBy', p.raw.winBy);
+        setVal('mpPipes', p.raw.pipes !== undefined ? p.raw.pipes : def.pipes);
+        setVal('mpTime', p.raw.time);
+        markPreset(p.id);
+        refresh();
+      };
+      grid.appendChild(b);
+    });
+    markPreset('survival');
+    form.querySelectorAll('select,input').forEach((el) => {
+      el.addEventListener('change', () => {
+        markPreset('');
+        refresh();
+      });
+    });
+    toggles.querySelectorAll('input').forEach((el) => el.addEventListener('change', refresh));
+    refresh();
 
     const btnCreate = document.createElement('button');
-    btnCreate.className = 'btn btn-play';
+    btnCreate.className = 'btn btn-play mpx-cta';
     btnCreate.textContent = 'CREAR SALA';
     btnCreate.onclick = () => mpCreate(btnCreate);
-    create.appendChild(btnCreate);
-    body.appendChild(create);
+    playersSel.addEventListener('change', refresh);
+    body.appendChild(btnCreate);
+    const note = document.createElement('p');
+    note.className = 'mpx-note center';
+    note.textContent =
+      'Solo salen los mapas que tienes. Tu rival juega en el tuyo aunque no lo tenga desbloqueado.';
+    body.appendChild(note);
+  }
 
-    const join = document.createElement('div');
-    join.className = 'prog-card';
-    join.innerHTML =
-      '<h3>🔑 UNIRSE A UNA SALA</h3><div class="set-note">Escribe el código que te ha pasado el anfitrión.</div>';
+  function mpRenderJoin(body) {
+    const card = document.createElement('div');
+    card.className = 'mpx-card';
+    card.innerHTML = '<h4>🔑 Código de la sala</h4><p class="mpx-note">Escribe los 6 caracteres que te pasó el anfitrión.</p>';
     const codeInput = document.createElement('input');
     codeInput.id = 'mpJoinCode';
     codeInput.className = 'mp-code-input';
     codeInput.maxLength = 6;
     codeInput.placeholder = 'ABC234';
     codeInput.autocapitalize = 'characters';
+    codeInput.autocomplete = 'off';
     codeInput.oninput = () => {
       codeInput.value = MP.cleanCode(codeInput.value);
     };
-    join.appendChild(codeInput);
+    card.appendChild(codeInput);
+    const row = document.createElement('div');
+    row.className = 'mpx-row';
+    const paste = document.createElement('button');
+    paste.type = 'button';
+    paste.className = 'btn btn-small';
+    paste.textContent = '📋 Pegar';
+    paste.onclick = () => {
+      SND.sfx.click();
+      try {
+        navigator.clipboard
+          .readText()
+          .then((t) => {
+            codeInput.value = MP.cleanCode(t);
+          })
+          .catch(() => toast('Mantén pulsado el cuadro para pegar', 'info'));
+      } catch (e) {
+        toast('Mantén pulsado el cuadro para pegar', 'info');
+      }
+    };
+    row.appendChild(paste);
+    card.appendChild(row);
     const btnJoin = document.createElement('button');
-    btnJoin.className = 'btn';
+    btnJoin.className = 'btn btn-play mpx-cta';
     btnJoin.textContent = 'UNIRSE';
     btnJoin.onclick = () => mpJoin(btnJoin);
-    join.appendChild(btnJoin);
-    body.appendChild(join);
+    card.appendChild(btnJoin);
+    body.appendChild(card);
+
+    const recent = mpRecentCodes();
+    if (recent.length) {
+      const rc = document.createElement('div');
+      rc.className = 'mpx-card';
+      rc.innerHTML = '<h4>🕘 Salas recientes</h4>';
+      const chips = document.createElement('div');
+      chips.className = 'mpx-chips';
+      recent.forEach((c) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'mpx-chip btn-chip';
+        b.textContent = c;
+        b.onclick = () => {
+          SND.sfx.click();
+          codeInput.value = c;
+        };
+        chips.appendChild(b);
+      });
+      rc.appendChild(chips);
+      body.appendChild(rc);
+    }
+  }
+
+  /* ---------- Salas de 4 y Arena de 15 ---------- */
+  let mpMultiTimer = null;
+  let mpPubStop = null;
+  let mpArenaBusy = false;
+
+  function mpIsMulti(room) {
+    return !!(room && room.players && typeof room.players === 'object' && room.kind);
+  }
+
+  function mpMultiStop() {
+    if (mpMultiTimer) {
+      clearInterval(mpMultiTimer);
+      mpMultiTimer = null;
+    }
+  }
+
+  function mpPubUnwatch() {
+    if (mpPubStop) {
+      try {
+        mpPubStop();
+      } catch (e) {}
+      mpPubStop = null;
+    }
+  }
+
+  // Entrar a la Arena: sala pública con hueco o una nueva, sin escribir códigos.
+  function mpArenaGo(btn) {
+    if (mpArenaBusy) return;
+    mpArenaBusy = true;
+    SND.sfx.click();
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '🔎 BUSCANDO ARENA…';
+    }
+    CLOUD.quickArena()
+      .then((room) => {
+        mpArenaBusy = false;
+        if (!room) throw new Error('No se pudo entrar en la Arena');
+        SND.sfx.level();
+        mpPubUnwatch();
+        mpRoom = room;
+        mpWatch();
+        renderMultiplayer();
+      })
+      .catch((err) => {
+        mpArenaBusy = false;
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '⚔️ ENTRAR A LA ARENA';
+        }
+        toast('⚠️ ' + ((err && err.message) || 'No se pudo entrar en la Arena'), 'warning');
+      });
+  }
+
+  function mpJoinPublic(id, btn) {
+    if (btn && btn.disabled) return;
+    SND.sfx.click();
+    if (btn) btn.disabled = true;
+    CLOUD.joinRoom(id)
+      .then((room) => {
+        SND.sfx.level();
+        mpPubUnwatch();
+        mpRoom = room;
+        mpWatch();
+        renderMultiplayer();
+      })
+      .catch((err) => {
+        if (btn) btn.disabled = false;
+        toast('⚠️ ' + ((err && err.message) || 'No se pudo entrar'), 'warning');
+      });
+  }
+
+  function mpRenderArena(body) {
+    const set = window.CLOUD && CLOUD.arenaSettings ? CLOUD.arenaSettings() : { max: 15, min: 2, lobbySec: 25 };
+    const card = document.createElement('div');
+    card.className = 'mpx-arena';
+    card.innerHTML =
+      '<div class="mpx-arena-ico">⚔️</div><h3>ARENA · ÚLTIMO EN PIE</h3>' +
+      '<p>Hasta <b>' +
+      set.max +
+      ' jugadores</b> en el mismo mapa. Sin códigos: pulsa entrar y te metemos en una arena abierta de cualquier dispositivo. ' +
+      'Cae quien choca; gana el último que sigue volando.</p>' +
+      '<div class="mpx-arena-live" id="mpArenaLive">🔎 Buscando arenas abiertas…</div>';
+    const go = document.createElement('button');
+    go.className = 'btn btn-play mpx-cta';
+    go.textContent = '⚔️ ENTRAR A LA ARENA';
+    go.onclick = () => mpArenaGo(go);
+    card.appendChild(go);
+    body.appendChild(card);
+
+    const how = document.createElement('div');
+    how.className = 'mpx-card';
+    how.innerHTML =
+      '<h4>📋 Cómo funciona</h4><ul class="mpx-how">' +
+      '<li>Con <b>' +
+      set.min +
+      '</b> jugadores empieza la cuenta del lobby (' +
+      set.lobbySec +
+      ' s). Si se llena, sale en 5 s.</li>' +
+      '<li>Todos vuelan con la misma semilla: mismos tubos, mismos enemigos.</li>' +
+      '<li>Quien cae pasa a espectador. Premio mayor cuanto más aguantes y a más rivales superes.</li></ul>';
+    body.appendChild(how);
+
+    mpPubUnwatch();
+    if (window.CLOUD && CLOUD.watchPublicRooms)
+      mpPubStop = CLOUD.watchPublicRooms((list) => {
+        const el = document.getElementById('mpArenaLive');
+        if (!el) return;
+        const arenas = list.filter((r) => r.kind === 'arena');
+        const people = arenas.reduce((n, r) => n + r.count, 0);
+        el.textContent = arenas.length
+          ? '🟢 ' + arenas.length + (arenas.length === 1 ? ' arena abierta' : ' arenas abiertas') + ' · ' + people + ' jugando/esperando'
+          : '🌙 Ahora no hay arenas abiertas: serás el primero y esperamos a los demás.';
+      });
+  }
+
+  function mpRenderPublic(body) {
+    const card = document.createElement('div');
+    card.className = 'mpx-card';
+    card.innerHTML = '<h4>🌐 Salas públicas</h4><p class="mpx-note">Salas abiertas ahora mismo en cualquier dispositivo. Entra a la que quieras.</p>';
+    const box = document.createElement('div');
+    box.className = 'mpx-publist';
+    box.id = 'mpPubList';
+    box.innerHTML = '<div class="mpx-note center">Cargando…</div>';
+    card.appendChild(box);
+    body.appendChild(card);
+    mpPubUnwatch();
+    if (!window.CLOUD || !CLOUD.watchPublicRooms) return;
+    mpPubStop = CLOUD.watchPublicRooms((list) => {
+      const el = document.getElementById('mpPubList');
+      if (!el) return;
+      el.innerHTML = '';
+      if (!list.length) {
+        el.innerHTML = '<div class="mpx-note center">No hay salas públicas abiertas. Crea una (pestaña Crear → Sala pública) o entra a la Arena.</div>';
+        return;
+      }
+      list.forEach((r) => {
+        const row = document.createElement('div');
+        row.className = 'mpx-pubrow';
+        const cfg = r.config || {};
+        const rule = cfg.winBy === 'goal' ? '🏁 Meta ' + (cfg.pipes || '') : cfg.winBy === 'score' ? '🏆 Puntos' : '🛡️ Último en pie';
+        row.innerHTML =
+          '<div class="pub-ico">' +
+          (r.kind === 'arena' ? '⚔️' : '👥') +
+          '</div><div class="pub-txt"><b>' +
+          (r.kind === 'arena' ? 'Arena' : 'Sala de ' + esc(r.hostName || 'Jugador')) +
+          '</b><small>' +
+          rule +
+          ' · ' +
+          esc((window.DAT && DAT.getMap ? DAT.getMap(cfg.map).name : cfg.map) || '') +
+          '</small></div><div class="pub-cnt">' +
+          r.count +
+          '/' +
+          r.max +
+          '</div>';
+        const b = document.createElement('button');
+        b.className = 'btn btn-small btn-play';
+        b.textContent = r.count >= r.max ? 'Llena' : 'Entrar';
+        b.disabled = r.count >= r.max;
+        b.onclick = () => mpJoinPublic(r.id, b);
+        row.appendChild(b);
+        el.appendChild(row);
+      });
+    });
+  }
+
+  function mpMultiPaint(room) {
+    if (!mpRoom || mpRoom.code !== room.code) {
+      mpMultiStop();
+      return;
+    }
+    const r = mpRoom;
+    const players = MP.multiPlayers(r);
+    const n = players.length;
+    const max = r.max || 4;
+    const min = r.min || 2;
+    const left = MP.multiLobbyLeft(r, mpNow());
+    const ringNum = document.getElementById('mpRingNum');
+    const ringLbl = document.getElementById('mpRingLbl');
+    const ring = document.getElementById('mpRing');
+    const count = document.getElementById('mpCount');
+    const me = window.CLOUD && CLOUD.session ? CLOUD.session().uid || '' : '';
+    const isHost = r.host === me;
+    if (r.state === 'playing') {
+      if (ringNum) ringNum.textContent = '¡YA!';
+      if (ringLbl) ringLbl.textContent = 'entrando';
+      if (count) count.textContent = 'Entrando al mapa…';
+      return;
+    }
+    if (left > 0) {
+      const total = (r.lobbyEndsAt && r.lobbyMs ? r.lobbyMs : 25000);
+      if (ringNum) ringNum.textContent = String(Math.max(1, Math.ceil(left / 1000)));
+      if (ringLbl) ringLbl.textContent = 'segundos';
+      if (ring) ring.style.setProperty('--p', String(Math.max(0, Math.min(1, 1 - left / Math.max(5000, total)))));
+      if (count)
+        count.textContent =
+          '🕒 ' + n + '/' + max + ' jugadores · empieza en ' + Math.max(1, Math.ceil(left / 1000)) + ' s' + (n < max ? ' (entran más hasta entonces)' : '');
+    } else {
+      if (ringNum) ringNum.textContent = n + '/' + max;
+      if (ringLbl) ringLbl.textContent = 'jugadores';
+      if (ring) ring.style.setProperty('--p', String(n / max));
+      if (count)
+        count.textContent =
+          n < min
+            ? '⏳ Esperando jugadores… faltan ' + (min - n) + ' para empezar.'
+            : r.kind === 'arena'
+              ? '⏳ Preparando la salida…'
+              : isHost
+                ? 'Ya sois ' + n + '. Empieza cuando quieras o espera a que se llene.'
+                : 'Esperando al anfitrión (empieza solo si se llena).';
+    }
+  }
+
+  function mpMultiRoomView(room) {
+    const body = $('genBody');
+    const me = window.CLOUD && CLOUD.session ? CLOUD.session().uid || '' : '';
+    const isHost = room.host === me;
+    const cfg = MP.normalizeConfig(room.config, mpOpts());
+    const arena = room.kind === 'arena';
+    const max = room.max || 4;
+    const players = MP.multiPlayers(room);
+
+    const top = document.createElement('div');
+    top.className = 'mpx-codecard';
+    top.innerHTML = arena
+      ? '<div class="mpx-codelbl">ARENA PÚBLICA</div><div class="mp-code" id="mpRoomCode" style="font-size:22px;letter-spacing:2px">⚔️ ÚLTIMO EN PIE</div>'
+      : '<div class="mpx-codelbl">CÓDIGO DE LA SALA · ' +
+        max +
+        ' JUGADORES' +
+        (room.listed ? ' · 🌐 PÚBLICA' : '') +
+        '</div><div class="mp-code" id="mpRoomCode">' +
+        esc(room.code) +
+        '</div>';
+    if (!arena) {
+      const acts = document.createElement('div');
+      acts.className = 'mpx-row';
+      const copy = document.createElement('button');
+      copy.className = 'btn btn-small';
+      copy.textContent = '📋 Copiar';
+      copy.onclick = () => {
+        SND.sfx.click();
+        try {
+          navigator.clipboard.writeText(room.code).then(() => toast('Código copiado: ' + room.code, 'good'));
+        } catch (e) {
+          toast('Código de sala: ' + room.code, 'info');
+        }
+      };
+      const share = document.createElement('button');
+      share.className = 'btn btn-small';
+      share.textContent = '📤 Invitar';
+      share.onclick = () => mpSharePrompt(room.code);
+      const frb = document.createElement('button');
+      frb.className = 'btn btn-small';
+      frb.textContent = '👥 Amigos';
+      frb.onclick = () => {
+        SND.sfx.click();
+        friendsInvitePicker();
+      };
+      acts.appendChild(copy);
+      acts.appendChild(share);
+      acts.appendChild(frb);
+      top.appendChild(acts);
+    }
+    body.appendChild(top);
+
+    const mid = document.createElement('div');
+    mid.className = 'mpx-multi-mid';
+    mid.innerHTML =
+      '<div class="mpx-ring" id="mpRing" style="--p:0"><div class="mpx-ring-in"><b id="mpRingNum">' +
+      players.length +
+      '/' +
+      max +
+      '</b><small id="mpRingLbl">jugadores</small></div></div>';
+    body.appendChild(mid);
+    const status = document.createElement('div');
+    status.className = 'mpx-status-line';
+    status.innerHTML = '<span id="mpCount"></span>';
+    body.appendChild(status);
+
+    const grid = document.createElement('div');
+    grid.className = 'mpx-roster' + (max > 6 ? ' dense' : '');
+    for (let i = 0; i < max; i++) {
+      const p = players[i];
+      const slot = document.createElement('div');
+      slot.className = 'mpx-slot' + (p ? ' here' : ' empty') + (p && p.uid === me ? ' me' : '');
+      if (p) {
+        const initial = esc(String(p.name || '?').trim().charAt(0).toUpperCase() || '?');
+        slot.innerHTML =
+          '<div class="mpx-avatar">' +
+          initial +
+          '</div><div class="mpx-pname">' +
+          esc(p.name || 'Jugador') +
+          (p.uid === me ? ' <em>(tú)</em>' : '') +
+          '</div><div class="mpx-prole">' +
+          (p.uid === room.host && !arena ? '👑 Anfitrión' : '✅ Listo') +
+          '</div>';
+        if (p.uid !== me) {
+          const rp = document.createElement('button');
+          rp.className = 'mpx-report';
+          rp.type = 'button';
+          rp.title = 'Reportar jugador';
+          rp.textContent = '🚩';
+          rp.onclick = () => {
+            SND.sfx.click();
+            reportPlayerUi(p.uid, p.name);
+          };
+          slot.appendChild(rp);
+        }
+        if (isHost && !arena && p.uid !== me && room.state === 'waiting') {
+          const kick = document.createElement('button');
+          kick.className = 'mpx-kick';
+          kick.type = 'button';
+          kick.title = 'Echar de la sala';
+          kick.textContent = '✖';
+          kick.onclick = () => {
+            SND.sfx.click();
+            CLOUD.kickFromRoom(room.code, p.uid);
+          };
+          slot.appendChild(kick);
+        }
+      } else {
+        slot.innerHTML = '<div class="mpx-avatar">?</div><div class="mpx-pname">Libre</div>';
+      }
+      grid.appendChild(slot);
+    }
+    body.appendChild(grid);
+
+    const rules = document.createElement('div');
+    rules.className = 'mpx-card';
+    rules.innerHTML = '<h4>⚙️ Reglas</h4><div class="mpx-chips">' + mpRuleChips(cfg) + '</div>';
+    body.appendChild(rules);
+
+    if (isHost && !arena && room.state === 'waiting' && players.length >= 2) {
+      const start = document.createElement('button');
+      start.className = 'btn btn-play mpx-cta';
+      start.textContent = '▶ EMPEZAR AHORA (' + players.length + ')';
+      start.onclick = () => {
+        SND.sfx.click();
+        start.disabled = true;
+        CLOUD.startRoom(room.code).then((ok) => {
+          if (!ok) {
+            start.disabled = false;
+            toast('No se pudo empezar la partida', 'warning');
+          }
+        });
+      };
+      body.appendChild(start);
+    }
+    const leave = document.createElement('button');
+    leave.className = 'btn btn-danger';
+    leave.textContent = '✖ Salir de la sala';
+    leave.onclick = () => {
+      SND.sfx.click();
+      mpLeaveRoom();
+      renderMultiplayer();
+    };
+    body.appendChild(leave);
+
+    if (room.state === 'playing') {
+      setTimeout(() => {
+        if (mpRoom && mpRoom.code === room.code) mpLaunch(mpRoom);
+      }, 100);
+      return;
+    }
+    mpMultiStop();
+    mpMultiPaint(room);
+    mpMultiTimer = setInterval(() => mpMultiPaint(room), 250);
+  }
+
+  function mpWaitStop() {
+    if (mpWaitTimer) {
+      clearInterval(mpWaitTimer);
+      mpWaitTimer = null;
+    }
+  }
+  // Mientras no entra el rival: cuenta atrás de vida de la sala (mm:ss).
+  function mpWaitStart(room) {
+    mpWaitStop();
+    const paint = () => {
+      const num = document.getElementById('mpRingNum');
+      const ring = document.getElementById('mpRing');
+      const lbl = document.getElementById('mpRingLbl');
+      if (!mpRoom || mpRoom.code !== room.code || (mpRoom.guest && mpRoom.guest.uid)) {
+        mpWaitStop();
+        return;
+      }
+      const base = Number(mpRoom.updatedAt) || Number(mpRoom.createdAt) || mpNow();
+      const left = Math.max(0, MP_ROOM_LIFE_MS - (mpNow() - base));
+      const sec = Math.ceil(left / 1000);
+      if (num) num.textContent = Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2);
+      if (lbl) lbl.textContent = left > 0 ? 'sala abierta' : 'caducada';
+      if (ring) ring.style.setProperty('--p', String(1 - left / MP_ROOM_LIFE_MS));
+    };
+    paint();
+    mpWaitTimer = setInterval(paint, 1000);
+  }
+
+  function mpPlayerCard(side, p, me, isHostSide) {
+    const present = !!(p && p.uid);
+    const name = present ? p.name || 'Jugador' : 'Esperando rival…';
+    const initial = present ? esc(String(name).trim().charAt(0).toUpperCase() || '?') : '?';
+    return (
+      '<div class="mpx-player ' +
+      side +
+      (present ? ' here' : ' empty') +
+      '"><div class="mpx-avatar">' +
+      initial +
+      '</div><div class="mpx-pname">' +
+      esc(name) +
+      (present && p.uid === me ? ' <em>(tú)</em>' : '') +
+      '</div><div class="mpx-prole">' +
+      (isHostSide ? '👑 Anfitrión' : '🎯 Invitado') +
+      '</div><div class="mpx-pready">' +
+      (present ? '✅ Listo' : '⏳ …') +
+      '</div></div>'
+    );
   }
 
   function mpRoomView() {
@@ -1375,22 +3721,27 @@ window.UI = (function () {
       renderMultiplayer();
       return;
     }
+    if (mpIsMulti(room)) {
+      mpMultiRoomView(room);
+      return;
+    }
     const me = window.CLOUD && CLOUD.session ? CLOUD.session().uid || '' : '';
     const isHost = !!(room.host && room.host.uid === me);
     const cfg = MP.normalizeConfig(room.config, mpOpts());
     const full = !!(room.guest && room.guest.uid);
-    const started = room.state === 'playing' || room.state === 'finished';
 
-    const card = document.createElement('div');
-    card.className = 'prog-card mp-room';
-    card.innerHTML =
-      '<h3>🌐 SALA PRIVADA</h3><div class="mp-code" id="mpRoomCode">' +
+    // Código + compartir
+    const top = document.createElement('div');
+    top.className = 'mpx-codecard';
+    top.innerHTML =
+      '<div class="mpx-codelbl">CÓDIGO DE LA SALA</div><div class="mp-code" id="mpRoomCode">' +
       esc(room.code) +
-      '</div>' +
-      '<div class="set-note">Comparte este código. Ambos jugaréis exactamente la misma carrera.</div>';
+      '</div>';
+    const acts = document.createElement('div');
+    acts.className = 'mpx-row';
     const copy = document.createElement('button');
     copy.className = 'btn btn-small';
-    copy.textContent = '📋 COPIAR CÓDIGO';
+    copy.textContent = '📋 Copiar';
     copy.onclick = () => {
       SND.sfx.click();
       try {
@@ -1404,86 +3755,63 @@ window.UI = (function () {
         toast('Código de sala: ' + room.code, 'info');
       }
     };
-    card.appendChild(copy);
-    body.appendChild(card);
+    const share = document.createElement('button');
+    share.className = 'btn btn-small';
+    share.textContent = '📤 Invitar';
+    share.onclick = () => mpSharePrompt(room.code);
+    const frb = document.createElement('button');
+    frb.className = 'btn btn-small';
+    frb.textContent = '👥 Amigos';
+    frb.onclick = () => {
+      SND.sfx.click();
+      friendsInvitePicker();
+    };
+    acts.appendChild(copy);
+    acts.appendChild(share);
+    acts.appendChild(frb);
+    top.appendChild(acts);
+    body.appendChild(top);
 
-    const rules = document.createElement('div');
-    rules.className = 'prog-card';
-    const mapName = DAT.getMap(cfg.map).name;
-    const diffName = DAT.getDiff(cfg.diff).name;
-    const winTxt =
-      cfg.winBy === 'goal'
-        ? 'Meta · cruza primero 🏁'
-        : cfg.winBy === 'score'
-          ? 'Puntuación · mejor marca 🏆'
-          : 'Supervivencia · último vivo 🛡️';
-    rules.innerHTML =
-      '<h3>⚙️ REGLAS DE LA CARRERA</h3>' +
-      '<div class="stat-row"><span>Victoria</span><b>' +
-      winTxt +
-      '</b></div>' +
-      '<div class="stat-row"><span>Meta</span><b>' +
-      (cfg.mode === 'goal' && cfg.pipes > 0 ? cfg.pipes + ' tubos' : 'Sin meta') +
-      '</b></div>' +
-      '<div class="stat-row"><span>Tiempo</span><b>' +
-      (cfg.time > 0 ? cfg.time + ' s' : 'Sin límite') +
-      '</b></div>' +
-      '<div class="stat-row"><span>Mapa</span><b>' +
-      esc(mapName) +
-      (SAVE.owns(SAVE.get().mapsOwned, cfg.map) ? '' : ' · mapa del anfitrión') +
-      '</b></div>' +
-      '<div class="stat-row"><span>Dificultad</span><b>' +
-      esc(diffName) +
-      '</b></div>' +
-      '<div class="stat-row"><span>Herramientas</span><b>' +
-      (cfg.tools ? 'Sí' : 'No') +
-      '</b></div>' +
-      '<div class="stat-row"><span>Enemigos</span><b>' +
-      (cfg.enemies ? 'Sí' : 'No') +
-      '</b></div>' +
-      '<div class="stat-row"><span>Power-ups</span><b>' +
-      (cfg.powers ? 'Sí' : 'No') +
-      '</b></div>' +
-      '<div class="stat-row"><span>Semilla</span><b>' +
-      cfg.seed +
-      '</b></div>';
-    body.appendChild(rules);
+    // Jugadores + cuenta atrás central
+    const vs = document.createElement('div');
+    vs.className = 'mpx-vs';
+    vs.innerHTML =
+      mpPlayerCard('host', room.host, me, true) +
+      '<div class="mpx-mid"><div class="mpx-ring" id="mpRing" style="--p:0"><div class="mpx-ring-in"><b id="mpRingNum">' +
+      (full ? '…' : '–') +
+      '</b><small id="mpRingLbl">' +
+      (full ? 'listos' : 'espera') +
+      '</small></div></div><div class="mpx-vslbl">VS</div></div>' +
+      mpPlayerCard('guest', room.guest, me, false);
+    body.appendChild(vs);
 
-    const players = document.createElement('div');
-    players.className = 'prog-card';
-    const hostName = room.host ? room.host.name : '—';
-    const guestName = full ? room.guest.name : 'Esperando…';
-    players.innerHTML =
-      '<h3>👥 JUGADORES</h3>' +
-      '<div class="stat-row"><span>🟦 ' +
-      esc(hostName) +
-      (room.host && room.host.uid === me ? ' (tú)' : '') +
-      '</span><b>Anfitrión</b></div>' +
-      '<div class="stat-row"><span>🟥 ' +
-      esc(guestName) +
-      (full && room.guest.uid === me ? ' (tú)' : '') +
-      '</span><b>Invitado</b></div>';
-    body.appendChild(players);
-
-    const status = document.createElement('div');
-    status.className = 'prog-card';
     const statusText =
       room.state === 'finished'
         ? 'La carrera ya terminó.'
         : room.state === 'playing'
-          ? 'Preparando la salida…'
+          ? 'Entrando al mapa…'
           : full
             ? isHost
-              ? 'Rival listo. La carrera empieza sola en unos segundos; también puedes empezar ya.'
-              : 'Rival listo. La carrera empezará automáticamente en unos segundos.'
-            : 'Esperando a que entre un rival…';
-    status.innerHTML =
-      '<h3>⏳ ESTADO</h3><div id="mpCount" class="set-note">' + statusText + '</div>';
+              ? 'Rival listo. Empieza sola en unos segundos; también puedes empezar ya.'
+              : 'Rival listo. La carrera empezará automáticamente.'
+            : 'Comparte el código y espera a que entre tu rival.';
+    const status = document.createElement('div');
+    status.className = 'mpx-status-line';
+    status.innerHTML = '<span id="mpCount">' + statusText + '</span>';
     body.appendChild(status);
+
+    const rules = document.createElement('div');
+    rules.className = 'mpx-card';
+    rules.innerHTML =
+      '<h4>⚙️ Reglas de la carrera</h4><div class="mpx-chips">' +
+      mpRuleChips(cfg) +
+      (SAVE.owns(SAVE.get().mapsOwned, cfg.map) ? '' : '<span class="mpx-chip warn">Mapa del anfitrión</span>') +
+      '</div>';
+    body.appendChild(rules);
 
     if (isHost && full && room.state === 'waiting') {
       const start = document.createElement('button');
-      start.className = 'btn btn-play';
+      start.className = 'btn btn-play mpx-cta';
       start.textContent = '▶ EMPEZAR AHORA';
       start.onclick = () => {
         SND.sfx.click();
@@ -1505,7 +3833,7 @@ window.UI = (function () {
 
     const leave = document.createElement('button');
     leave.className = 'btn btn-danger';
-    leave.textContent = '✖ SALIR DE LA SALA';
+    leave.textContent = '✖ Salir de la sala';
     leave.onclick = () => {
       SND.sfx.click();
       mpLeaveRoom();
@@ -1514,13 +3842,11 @@ window.UI = (function () {
     body.appendChild(leave);
 
     if (room.state === 'playing') {
-      if (!room.startAt || mpNow() >= room.startAt) {
-        setTimeout(() => {
-          if (mpRoom && mpRoom.code === room.code) mpLaunch(room);
-        }, 200);
-      } else if (currentGeneric === 'pvp') {
-        mpShowCountdown(room);
-      }
+      setTimeout(() => {
+        if (mpRoom && mpRoom.code === room.code) mpLaunch(room);
+      }, 100);
+    } else if (!full) {
+      mpWaitStart(room);
     } else {
       mpAutoStartWatch(room);
     }
@@ -1581,17 +3907,8 @@ window.UI = (function () {
     if (!el) return;
     const info = SAVE.dailyInfo();
     if (info.ready) {
-      const bonus = info.streak % 7 === 0 ? 50 : 0;
       el.classList.remove('hidden');
-      el.textContent =
-        '🎁 Recompensa diaria: +' +
-        (20 + info.streak * 10 + bonus) +
-        ' 🪙' +
-        (bonus ? ' (+' + bonus + ' bono)' : '') +
-        ' · 🔥 ' +
-        info.streak +
-        ' día' +
-        (info.streak === 1 ? '' : 's');
+      el.textContent = '🎁 Racha de ' + info.streak + ' día' + (info.streak === 1 ? '' : 's') + ' · día ' + info.day + '/7: +' + info.reward.coins + ' 🪙' + (info.reward.shields ? ' + 🛡️' : '') + (info.graced ? ' (día perdonado)' : '');
     } else {
       el.classList.add('hidden');
     }
@@ -1665,20 +3982,6 @@ window.UI = (function () {
       return;
     }
     bar.classList.remove('hidden');
-    // Se coloca justo debajo de la fila superior real (pausa, puntos, monedas,
-    // escudos y racha). Así nunca se solapa aunque aparezcan más datos o cambie
-    // el tamaño de pantalla, en lugar de depender de una altura fija.
-    const topRow = document.querySelector('#hud .hud-top');
-    if (topRow) {
-      const r = topRow.getBoundingClientRect();
-      if (r.height > 0) {
-        const top = Math.round(r.bottom + 6);
-        if (bar._top !== top) {
-          bar.style.top = top + 'px';
-          bar._top = top;
-        }
-      }
-    }
     const sig = list.map((e) => e.key).join('|');
     if (sig !== effSig) {
       bar.innerHTML = '';
@@ -1686,14 +3989,12 @@ window.UI = (function () {
         const chip = document.createElement('div');
         chip.className = 'eff-chip';
         chip.dataset.key = e.key;
+        chip.title = e.label;
         chip.innerHTML =
           '<span class="eff-ico">' +
           e.icon +
           '</span>' +
-          '<span class="eff-lbl">' +
-          e.label +
-          '</span>' +
-          '<span class="eff-time">0.0s</span>' +
+          '<span class="eff-time">0s</span>' +
           '<span class="eff-bar"><i></i></span>';
         bar.appendChild(chip);
       });
@@ -1705,7 +4006,7 @@ window.UI = (function () {
       const e = list[i];
       if (!e) continue;
       const left = Math.max(0, e.left);
-      const shown = left >= 10 ? Math.ceil(left) + 's' : left.toFixed(1) + 's';
+      const shown = Math.ceil(left) + 's';
       if (chip._shown !== shown) {
         const tm = chip.querySelector('.eff-time');
         if (tm) tm.textContent = shown;
@@ -1784,6 +4085,8 @@ window.UI = (function () {
     const lu = document.getElementById('overLevelup');
     lu.classList.toggle('hidden', !(levelUps > 0));
     $('screen-over').classList.remove('hidden');
+    if (isRecord) celebrate('¡NUEVO RÉCORD!', '👑', true);
+    else if (levelUps > 0) celebrate('¡Subiste de nivel!', '⚡', false);
     ach.forEach((a) => popAch(a));
   }
 
@@ -1792,7 +4095,170 @@ window.UI = (function () {
     buildClear(o);
   }
 
+  /* ---------- Revancha del multijugador ---------- */
+  let clearRematch = null; // { code, cfg, rival, rivalUid, incoming }
+  let clearMulti = null; // { kind } tras una sala de 4 / Arena
+  let rematchUnsub = null;
+  let rematchTimer = null;
+  function rematchStop() {
+    if (rematchUnsub) {
+      try {
+        rematchUnsub();
+      } catch (e) {}
+      rematchUnsub = null;
+    }
+    if (rematchTimer) {
+      clearTimeout(rematchTimer);
+      rematchTimer = null;
+    }
+  }
+  function rematchPending() {
+    return !!clearRematch || !!clearMulti;
+  }
+  function rematchLabel() {
+    const next = document.getElementById('btnNextLevel');
+    if (!next || !clearRematch) return;
+    next.textContent = clearRematch.incoming ? '✅ ACEPTAR REVANCHA' : '🔁 REVANCHA';
+  }
+  function rematchWatchStart() {
+    rematchStop();
+    if (!clearRematch || !window.CLOUD || !CLOUD.watchRematch) return;
+    const me = CLOUD.session ? CLOUD.session().uid || '' : '';
+    rematchUnsub = CLOUD.watchRematch(clearRematch.code, (room) => {
+      if (!clearRematch) return;
+      const wasIncoming = clearRematch.incoming;
+      // El rival ya creó la sala de revancha y espera: aviso y botón de aceptar.
+      clearRematch.incoming = !!(
+        room &&
+        room.state === 'waiting' &&
+        room.host &&
+        room.host.uid !== me &&
+        !(room.guest && room.guest.uid)
+      );
+      rematchLabel();
+      if (clearRematch.incoming && !wasIncoming) {
+        SND.sfx.level();
+        toast('🔁 ' + (clearRematch.rival || 'Tu rival') + ' quiere la revancha', 'good');
+      }
+    });
+    // No se queda escuchando para siempre si nadie la pide.
+    rematchTimer = setTimeout(rematchStop, 10 * 60 * 1000);
+  }
+  function rematchGo() {
+    if (clearMulti && !clearRematch) {
+      const kind = clearMulti.kind;
+      clearMulti = null;
+      G.goMenu();
+      setTimeout(() => {
+        mpTab = kind === 'arena' ? 'arena' : 'create';
+        openMultiplayer();
+        if (kind === 'arena') {
+          const go = document.querySelector('.mpx-arena .mpx-cta');
+          mpArenaGo(go);
+        }
+      }, 60);
+      return;
+    }
+    const r = clearRematch;
+    const btn = document.getElementById('btnNextLevel');
+    if (!r || !window.CLOUD || !CLOUD.rematchDuel) return;
+    if (btn && btn.disabled) return;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '⏳ PREPARANDO…';
+    }
+    CLOUD.rematchDuel(r.code, r.cfg)
+      .then((room) => {
+        if (btn) btn.disabled = false;
+        if (!room) {
+          rematchLabel();
+          toast('No se pudo preparar la revancha', 'warning');
+          return;
+        }
+        rematchStop();
+        SND.sfx.level();
+        // Se queda en la pantalla de resultados y entra directo al mapa en
+        // cuanto los dos estén en la sala nueva (sin pasar por el menú de salas).
+        mpRematchAuto = true;
+        mpRematchStarting = false;
+        mpRoom = room;
+        mpWatch();
+        const me = window.CLOUD && CLOUD.session ? CLOUD.session().uid || '' : '';
+        const iAmHost = !!(room.host && room.host.uid === me);
+        rematchWaitShow(
+          iAmHost && !(room.guest && room.guest.uid)
+            ? '⏳ Esperando a que ' + (r.rival || 'tu rival') + ' acepte la revancha…'
+            : 'Entrando a la revancha…',
+        );
+        mpHandleRoom(room);
+      })
+      .catch((err) => {
+        if (btn) btn.disabled = false;
+        rematchLabel();
+        toast('⚠️ ' + ((err && err.message) || 'No se pudo preparar la revancha'), 'warning');
+      });
+  }
+
+  /* Panel de espera de la revancha (encima de los resultados). */
+  function rematchWaitShow(text) {
+    let el = document.getElementById('rematchWait');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'rematchWait';
+      el.className = 'mpx-wait';
+      el.innerHTML =
+        '<div class="mpx-wait-card"><div class="mpx-spin"></div><div class="mpx-wait-txt" id="rematchWaitTxt"></div>' +
+        '<button class="btn btn-danger" id="rematchWaitCancel" type="button">Cancelar</button></div>';
+      document.body.appendChild(el);
+      document.getElementById('rematchWaitCancel').onclick = () => {
+        SND.sfx.click();
+        mpLeaveRoom();
+        rematchWaitHide();
+        if (clearRematch) {
+          rematchLabel();
+          rematchWatchStart();
+        }
+      };
+    }
+    rematchWaitText(text);
+  }
+  function rematchWaitText(text) {
+    const t = document.getElementById('rematchWaitTxt');
+    if (t) t.textContent = text;
+  }
+  function rematchWaitHide() {
+    const el = document.getElementById('rematchWait');
+    if (el) el.remove();
+  }
+
   function buildClear(o) {
+    rematchStop();
+    clearRematch = o.rematch ? Object.assign({ incoming: false }, o.rematch) : null;
+    clearMulti = o.multi || null;
+    if (clearRematch) rematchWatchStart();
+    let boardEl = document.getElementById('clearBoard');
+    if (boardEl) boardEl.remove();
+    if (o.board && o.board.length) {
+      boardEl = document.createElement('div');
+      boardEl.id = 'clearBoard';
+      boardEl.className = 'clear-board';
+      o.board.forEach((r) => {
+        const row = document.createElement('div');
+        row.className = 'cb-row' + (r.me ? ' me' : '') + (r.alive === false ? ' dead' : '');
+        row.innerHTML =
+          '<span class="cb-rank">' +
+          (r.medal || '#' + r.rank) +
+          '</span><span class="cb-name">' +
+          esc(r.name) +
+          (r.me ? ' <em>(tú)</em>' : '') +
+          '</span><span class="cb-det">' +
+          esc(r.detail) +
+          '</span>';
+        boardEl.appendChild(row);
+      });
+      const stars = document.getElementById('clearStars');
+      if (stars && stars.parentNode) stars.parentNode.insertBefore(boardEl, stars.nextSibling);
+    }
     $('clearTitle').textContent = o.title;
     $('clearStars').textContent = o.stars;
     const lvL = document.getElementById('clearLbl');
@@ -1806,6 +4272,7 @@ window.UI = (function () {
     const lu = document.getElementById('clearLevelup');
     lu.classList.toggle('hidden', !(o.lvUps > 0));
     const next = $('btnNextLevel');
+    next.disabled = false;
     next.textContent = o.btn || '🔄 VOLVER A VOLAR';
     SND.sfx.achieve();
     hideAllScreens();
@@ -1828,6 +4295,10 @@ window.UI = (function () {
       return;
     }
     achBusy = true;
+    if (inFlight()) {
+      setTimeout(nextAch, 1000);
+      return;
+    }
     const a = achQueue.shift();
     const el = $('achPopup');
     const nm = el.querySelector('.ach-name');
@@ -1847,7 +4318,41 @@ window.UI = (function () {
 
   /* ---------- Toast ---------- */
   const MAX_TOASTS = 3; // máx. visibles para no llenar la pantalla
-  function toast(msg, type) {
+  // En pleno vuelo no se tapa la pantalla: los avisos de progreso (álbum,
+  // novedades, logros…) esperan a la pausa o al final de la partida. Solo
+  // salen al momento las advertencias y lo que se pide con `live`.
+  const heldToasts = [];
+  let heldAlbum = 0;
+  let heldTimer = 0;
+  function inFlight() {
+    return !!(window.G && G.isPlay && G.isPlay() && !G.isPaused());
+  }
+  function holdToast(msg, type) {
+    if (!heldToasts.some((h) => h.msg === msg)) heldToasts.push({ msg: msg, type: type });
+    if (heldToasts.length > MAX_TOASTS) heldToasts.shift();
+    waitLanding();
+  }
+  function waitLanding() {
+    if (!heldTimer) heldTimer = setInterval(releaseToasts, 600);
+  }
+  function releaseToasts() {
+    if (inFlight()) return;
+    clearInterval(heldTimer);
+    heldTimer = 0;
+    if (heldAlbum > 1) {
+      heldToasts.push({ msg: '📖 Álbum: ' + heldAlbum + ' hallazgos nuevos', type: 'good' });
+    } else if (heldAlbum === 1) {
+      heldToasts.push({ msg: '📖 Álbum: 1 hallazgo nuevo', type: 'good' });
+    }
+    heldAlbum = 0;
+    heldToasts.splice(0).slice(-MAX_TOASTS).forEach((h) => toast(h.msg, h.type));
+  }
+
+  function toast(msg, type, live) {
+    if (!live && type !== 'warning' && inFlight()) {
+      holdToast(msg, type);
+      return;
+    }
     // Notificaciones desactivadas: se silencian los avisos informativos,
     // pero nunca los errores/avisos críticos (good/warning/'').
     try {
@@ -1882,6 +4387,22 @@ window.UI = (function () {
   function confirmIfNeeded(title, text, cb) {
     if (SAVE.get().set.confirmBuy === true) confirmAction(title, text, cb);
     else cb();
+  }
+
+  /* Reportar a un jugador (trampas, insultos, abandono, otro) */
+  function reportPlayerUi(uid, name) {
+    if (!uid || !window.CLOUD || !CLOUD.reportPlayer) return;
+    const send = (reason) => () =>
+      CLOUD.reportPlayer(uid, name, reason, '')
+        .then(() => toast('🚩 Reporte enviado. ¡Gracias por cuidar la comunidad!', 'good'))
+        .catch((e) => toast('⚠️ ' + ((e && e.message) || 'No se pudo enviar el reporte'), 'warning'));
+    confirm('🚩 Reportar a ' + (name || 'jugador'), '¿Qué pasó? El equipo lo revisará.', [
+      { label: '🎮 Trampas', cb: send('trampas') },
+      { label: '🤬 Insultos', cb: send('insultos') },
+      { label: '🚪 Abandona partidas', cb: send('abandona') },
+      { label: '❓ Otro motivo', cb: send('otro') },
+      { label: 'Cancelar', cb: () => {} },
+    ]);
   }
 
   function confirm(title, text, actions) {
@@ -1953,6 +4474,46 @@ window.UI = (function () {
   }
 
   /* ---------- Navegación genérica ---------- */
+  // Pestaña abierta en cada panel (tienda, nido, inventario): permite volver a
+  // dibujarlo sin sacar al jugador de la sección en la que está.
+  const panelTab = {};
+
+  // Redibuja (parte de) el panel abierto conservando el desplazamiento y el
+  // texto del buscador.
+  function keepPlace(draw) {
+    const body = $('genBody');
+    const top = body.scrollTop;
+    draw();
+    const inp = $('genSearch');
+    const meta = PANEL_META[currentGeneric];
+    if (inp && inp.value && meta && meta.search) applyPanelFilter(inp.value, meta.search);
+    body.scrollTop = top;
+  }
+
+  // Actualiza el panel abierto con datos nuevos del servidor, en su sitio.
+  let refreshRetry = 0;
+  function refreshOpenPanel() {
+    const kind = currentGeneric;
+    if (!kind) return;
+    const el = document.activeElement;
+    const typing = el && $('genBody').contains(el) && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
+    if (typing) {
+      // Se está escribiendo: se espera para no borrar el texto.
+      clearTimeout(refreshRetry);
+      refreshRetry = setTimeout(refreshOpenPanel, 3000);
+      return;
+    }
+    const old = $('genSearch');
+    const query = old ? old.value : '';
+    const focused = !!old && el === old;
+    keepPlace(() => {
+      openGeneric(kind, panelTab[kind]);
+      const inp = $('genSearch');
+      if (inp && query) inp.value = query;
+      if (inp && focused) inp.focus({ preventScroll: true });
+    });
+  }
+
   function openGeneric(kind, tab) {
     // Secciones retiradas del juego: Estadísticas, Progreso y "con metas".
     // El multijugador ("pvp") se reactivó en v3.17.1.
@@ -1960,14 +4521,28 @@ window.UI = (function () {
       toast('Esa sección ya no está disponible', 'info');
       return;
     }
+    {
+      const ru = effectiveUi();
+      if (ru.sectionsOff && ru.sectionsOff[kind]) {
+        toast('🛠️ ' + (ru.sectionsMsg || 'Esta sección está en mantenimiento. Vuelve en un rato.'), 'info');
+        return;
+      }
+    }
     if (currentGeneric === 'records') {
       const oldCloud = $('genBody').querySelector('.lb-cloud');
       if (oldCloud && oldCloud.__stopCloud) oldCloud.__stopCloud();
+    }
+    if (kind !== 'clan' && clanUn) {
+      try {
+        clanUn();
+      } catch (e) {}
+      clanUn = null;
     }
     currentGeneric = kind;
     $('screen-generic').classList.remove('hidden');
     $('screen-generic').classList.toggle('is-shop', kind === 'shop');
     $('screen-generic').classList.toggle('is-pass', kind === 'pass');
+    $('screen-generic').setAttribute('data-panel', kind);
     // Que el admin pueda cambiar precios/objetos y se note al instante al
     // abrir la tienda, sin esperar al refresco periódico de fondo.
     if (kind === 'shop' || kind === 'maps')
@@ -1986,7 +4561,12 @@ window.UI = (function () {
       inventory: 'INVENTARIO',
       help: 'AYUDA',
       events: 'EVENTOS',
+      news: 'NOVEDADES',
       pvp: 'MULTIJUGADOR',
+      friends: 'AMIGOS',
+      clan: 'CLAN',
+      album: 'ÁLBUM',
+      support: 'SOPORTE',
     };
     $('genTitle').textContent = titles[kind] || '';
     $('genCoins').textContent = SAVE.get().coins;
@@ -2024,13 +4604,164 @@ window.UI = (function () {
       case 'events':
         renderEvents();
         break;
+      case 'news':
+        renderNews();
+        break;
       case 'pvp':
         renderMultiplayer();
+        break;
+      case 'friends':
+        renderFriends();
+        break;
+      case 'clan':
+        renderClan();
+        break;
+      case 'album':
+        renderAlbum();
+        break;
+      case 'support':
+        renderSupport();
         break;
       default:
         break;
     }
     $('genBody').scrollTop = 0;
+    decoratePanel(kind);
+  }
+
+
+  /* ---------- Cabecera moderna + buscador de los paneles (v3.22) ---------- */
+  const PANEL_META = {
+    shop: { ico: '🛒', t: 'Tienda', search: '.item, .shop-sec' },
+    maps: { ico: '🗺️', t: 'Mapas', search: '.item' },
+    settings: { ico: '⚙️', t: 'Ajustes', search: '.set-row, .set-group' },
+    missions: { ico: '📋', t: 'Misiones' },
+    pass: { ico: '🎫', t: 'Pase de vuelo' },
+    home: { ico: '🪺', t: 'Nido' },
+    records: { ico: '🏆', t: 'Récords' },
+    profile: { ico: '👤', t: 'Perfil' },
+    inventory: { ico: '🎒', t: 'Inventario', search: '.inv-card' },
+    help: { ico: '❓', t: 'Ayuda', search: '.help-sec' },
+    events: { ico: '🎉', t: 'Eventos' },
+    news: { ico: '🔔', t: 'Novedades', search: '.news-card' },
+    friends: { ico: '👥', t: 'Amigos' },
+    clan: { ico: '🛡️', t: 'Clan' },
+    album: { ico: '📖', t: 'Álbum', search: '.album-item' },
+    support: { ico: '💬', t: 'Soporte' },
+  };
+  let panelObs = null;
+  function panelSummary(kind) {
+    const s = SAVE.get();
+    const chips = [];
+    let sub = '';
+    try {
+      if (kind === 'shop') {
+        sub = 'Aves, sombreros, estelas y herramientas para volar con estilo.';
+        chips.push(['🐤', s.skinsOwned.length + ' aves'], ['🎩', s.hatsOwned.length + ' sombreros'], ['💫', s.fxOwned.length + ' estelas']);
+      } else if (kind === 'maps') {
+        sub = 'Elige dónde volar: cada mapa tiene su propio estilo.';
+        chips.push(['🗺️', (s.mapsOwned || []).length + ' desbloqueados']);
+      } else if (kind === 'settings') {
+        sub = 'Sonido, gráficos, controles y cuenta.';
+        chips.push(['🎚️', 'Calidad: ' + (s.set && s.set.gfx === 'low' ? 'baja' : s.set && s.set.gfx === 'medium' ? 'media' : 'alta')]);
+      } else if (kind === 'missions') {
+        const all = DAT.MISSIONS.filter((m) => !m.adminDisabled);
+        let ready = 0,
+          doneN = 0;
+        all.forEach((m) => {
+          if (SAVE.missionDoneToday(m)) doneN++;
+          else if (SAVE.missionProgress(m) >= m.target) ready++;
+        });
+        sub = 'Completa objetivos y reclama monedas, piezas y más.';
+        chips.push(['✅', doneN + '/' + all.length + ' reclamadas'], ['🎁', ready + ' listas']);
+      } else if (kind === 'pass') {
+        sub = 'Sube de nivel jugando y desbloquea recompensas de temporada.';
+      } else if (kind === 'home') {
+        const ni = DAT.nestInfo(s.stats.coinsGot || 0);
+        sub = 'Tu hogar crece con cada moneda que recoges en vuelo.';
+        chips.push(['🏠', ni.name], ['🧩', ni.objCount + ' objetos'], ['📈', ni.pct + '%']);
+      } else if (kind === 'records') {
+        sub = 'Tus mejores marcas y el ranking mundial.';
+        chips.push(['🏆', 'Récord ' + ((s.stats && s.stats.best) || 0)], ['🛫', ((s.stats && s.stats.flights) || 0) + ' vuelos']);
+      } else if (kind === 'profile') {
+        sub = 'Tu nombre, estadísticas y cuenta en la nube.';
+        chips.push(['🙂', SAVE.getProfile().name || 'Jugador']);
+      } else if (kind === 'inventory') {
+        sub = 'Tus herramientas, escudos y piezas listas para usar.';
+        chips.push(['🛡️', SAVE.shieldCount() + ' escudos'], ['🔩', (s.parts || 0) + ' piezas']);
+      } else if (kind === 'help') {
+        sub = 'Guía rápida: controles, modos y trucos.';
+      } else if (kind === 'events') {
+        sub = 'Eventos con premios por tiempo limitado.';
+      } else if (kind === 'friends') {
+        sub = 'Agrega amigos con su código e invítalos directo a tus salas.';
+        chips.push(['🟢', friendsData.friends.filter((f) => f.online).length + ' conectados'], ['👥', friendsData.friends.length + ' amigos']);
+      } else if (kind === 'news') {
+        sub = 'Lo último del juego: actualizaciones, avisos y eventos.';
+      }
+    } catch (e) {}
+    return { sub: sub, chips: chips };
+  }
+  function applyPanelFilter(q, sel) {
+    const body = $('genBody');
+    if (!body) return;
+    const needle = (q || '').trim().toLowerCase();
+    body.querySelectorAll(sel).forEach((el) => {
+      if (el.classList.contains('shop-sec') || el.classList.contains('set-group')) return;
+      const hit = !needle || el.textContent.toLowerCase().indexOf(needle) !== -1;
+      el.style.display = hit ? '' : 'none';
+    });
+  }
+  function decoratePanel(kind) {
+    const hero = $('genHero');
+    if (!hero) return;
+    if (panelObs) {
+      panelObs.disconnect();
+      panelObs = null;
+    }
+    const meta = PANEL_META[kind];
+    if (!meta) {
+      hero.classList.add('hidden');
+      hero.innerHTML = '';
+      return;
+    }
+    const sm = panelSummary(kind);
+    hero.classList.remove('hidden');
+    hero.innerHTML =
+      '<div class="gh-main"><div class="gh-ico">' +
+      meta.ico +
+      '</div><div class="gh-txt"><b>' +
+      meta.t +
+      '</b><span>' +
+      sm.sub +
+      '</span></div></div>' +
+      (sm.chips.length
+        ? '<div class="gh-chips">' +
+          sm.chips.map((c) => '<i><em>' + c[0] + '</em>' + c[1] + '</i>').join('') +
+          '</div>'
+        : '') +
+      (meta.search
+        ? '<label class="gh-search"><span>🔍</span><input type="search" id="genSearch" placeholder="Buscar en ' +
+          meta.t.toLowerCase() +
+          '…" autocomplete="off" /></label>'
+        : '');
+    const ru = effectiveUi();
+    if (ru.panelNotes && ru.panelNotes[kind]) {
+      const n = document.createElement('div');
+      n.className = 'gh-note';
+      n.textContent = '📣 ' + ru.panelNotes[kind];
+      hero.appendChild(n);
+    }
+    const inp = $('genSearch');
+    if (inp) {
+      const run = () => applyPanelFilter(inp.value, meta.search);
+      inp.addEventListener('input', run);
+      // al cambiar de pestaña el contenido se vuelve a dibujar: se reaplica el filtro
+      panelObs = new MutationObserver(() => {
+        if (inp.value) run();
+      });
+      panelObs.observe($('genBody'), { childList: true });
+    }
   }
 
   function closeGeneric() {
@@ -2095,6 +4826,7 @@ window.UI = (function () {
       ['box', '🥚', 'Cajas'],
     ];
     let activeCat = initialCat && cats.some((c) => c[0] === initialCat) ? initialCat : 'skins';
+    panelTab.shop = activeCat;
     const tabEls = [];
     cats.forEach((c) => {
       const b = document.createElement('button');
@@ -2119,7 +4851,7 @@ window.UI = (function () {
         '</span>';
       b.dataset.cat = c[0];
       b.onclick = () => {
-        activeCat = c[0];
+        activeCat = panelTab.shop = c[0];
         tabEls.forEach((x) => x.classList.toggle('active', x === b));
         drawShopPrev(activeCat, equippedFor(activeCat));
         drawShopItems(activeCat);
@@ -2141,7 +4873,7 @@ window.UI = (function () {
       c.innerHTML = '<span class="sl-ico">' + ico + '</span><span class="sl-name"></span>';
       c.dataset.cat = cat;
       c.onclick = () => {
-        activeCat = cat;
+        activeCat = panelTab.shop = cat;
         tabEls.forEach((x) => x.classList.toggle('active', x.dataset.cat === cat));
         drawShopPrev(activeCat, equippedFor(activeCat));
         drawShopItems(activeCat);
@@ -2163,6 +4895,7 @@ window.UI = (function () {
       nextWeekPreview() ||
       '📅 Hoy es la Semana ' + DAT.curWeek() + ' · cada semana se habilitan 2 ítems nuevos.';
     body.appendChild(info);
+    body.appendChild(buildDealsBar());
 
     const panel = document.createElement('div');
     panel.className = 'shop-prev';
@@ -2354,7 +5087,7 @@ window.UI = (function () {
     const ownedList = cat === 'skins' ? s.skinsOwned : cat === 'hats' ? s.hatsOwned : s.fxOwned;
     // Los exclusivos del Pase Prémium no se venden: solo aparecen si ya se poseen.
     const list = fullList.filter(
-      (i) => !i.adminDisabled && (!DAT.isExclusive(i) || SAVE.owns(ownedList, i.id)),
+      (i) => !i.adminDisabled && ((!DAT.isExclusive(i) && !i.theme) || SAVE.owns(ownedList, i.id)),
     );
     const equals = cat === 'skins' ? s.skin : cat === 'hats' ? s.hat : s.fx;
 
@@ -2386,6 +5119,8 @@ window.UI = (function () {
     // la anterior, para que la tienda se sienta viva en vez de estática.
     let animIdx = 0;
 
+    const vt0 = cat === 'hats' ? 'hat' : cat === 'fx' ? 'fx' : 'skin';
+    const bom = cat === 'skins' ? DAT.birdOfMonth() : null;
     function addItem(item) {
       const isEquipped = equals === item.id;
       const locked = lockedByWeek[item.week];
@@ -2398,7 +5133,7 @@ window.UI = (function () {
         (locked ? ' locked-week' : '') +
         (DAT.isExclusive(item) ? ' exclusive-item' : '') +
         (DAT.isNewThisWeek && DAT.isNewThisWeek(item) ? ' new-item' : '') +
-        (!SAVE.owns(ownedList, item.id) && s.coins < item.price ? ' cant-afford' : '');
+        (!SAVE.owns(ownedList, item.id) && s.coins < DAT.dealPrice(vt0, item) ? ' cant-afford' : '');
       div.style.animationDelay = Math.min(animIdx++, 14) * 0.035 + 's';
       const art = document.createElement('div');
       art.className = 'i-art';
@@ -2437,10 +5172,20 @@ window.UI = (function () {
           ? ' ⭐' + SAVE.skinStage(item.id)
           : '');
       div.appendChild(nm);
+      if (bom && bom.id === item.id) nm.textContent += ' ⭐';
       const rar = document.createElement('div');
       rar.className = 'i-rarity' + (DAT.isExclusive(item) ? ' excl' : '');
-      rar.textContent = DAT.rarityOf(item) + (DAT.isExclusive(item) ? ' · 🎫 Prémium' : '');
+      rar.textContent = DAT.rarityOf(item) + (item.theme ? ' · 🎭 Temporada' : DAT.isExclusive(item) ? ' · 🎫 Prémium' : '');
       div.appendChild(rar);
+      if (cat === 'skins') {
+        const pk = DAT.skinPerk(item.id);
+        if (pk) {
+          const pe = document.createElement('div');
+          pe.className = 'i-perk';
+          pe.textContent = pk.icon + ' ' + pk.text;
+          div.appendChild(pe);
+        }
+      }
       const pr = document.createElement('div');
       pr.className = 'i-price';
       if (locked) {
@@ -2452,8 +5197,12 @@ window.UI = (function () {
           toast('Se habilitará en la Semana ' + item.week, 'info');
         };
       } else if (!SAVE.owns(ownedList, item.id)) {
-        pr.innerHTML = '<div class="coin-ico"></div> ' + item.price + ' · Comprar';
-        if (s.coins < item.price) pr.style.color = '#ff8a80';
+        const dp = DAT.dealPrice(vt0, item);
+        pr.innerHTML =
+          '<div class="coin-ico"></div> ' +
+          (dp < item.price ? '<s class="old-price">' + item.price + '</s> ' + dp : dp) +
+          ' · Comprar';
+        if (s.coins < dp) pr.style.color = '#ff8a80';
         div.appendChild(pr);
         div.onclick = () => buyItem(cat, item, ownedList);
       } else if (isEquipped) {
@@ -2467,7 +5216,7 @@ window.UI = (function () {
         div.onclick = () => {
           SAVE.equip(cat === 'hats' ? 'hat' : cat === 'fx' ? 'fx' : 'skin', item.id);
           SND.sfx.click();
-          drawShopItems(cat);
+          keepPlace(() => drawShopItems(cat));
           drawShopPrev(cat, item);
           updateShopLoad();
           refreshHome();
@@ -2539,7 +5288,7 @@ window.UI = (function () {
             dv.onclick = () => {
               SAVE.equip('skin', g.id);
               SND.sfx.click();
-              drawShopItems(cat);
+              keepPlace(() => drawShopItems(cat));
               drawShopPrev('skins', g);
               updateShopLoad();
               refreshHome();
@@ -2634,9 +5383,10 @@ window.UI = (function () {
       const pfx = r.kind === 'skin' ? '🐤 ' : r.kind === 'hat' ? '🎩 ' : '💫 ';
       toast('🥚 ¡Conseguiste ' + pfx + r.item.name + '!', 'good');
     }
-    drawShopItems('box');
+    keepPlace(() => drawShopItems('box'));
     drawShopPrev('box', null);
     refreshHome();
+    $('genCoins').textContent = SAVE.get().coins;
     SAVE.checkAch().forEach((a) => popAch(a));
   }
 
@@ -2726,7 +5476,7 @@ window.UI = (function () {
       autoB.onclick = (ev) => {
         if (ev.stopPropagation) ev.stopPropagation();
         SAVE.setToolMode(tool.key, 'auto');
-        drawToolsItems();
+        keepPlace(drawToolsItems);
         refreshHome();
         SND.sfx.click();
         toast(tool.name + ': se activa sola al empezar', 'info');
@@ -2734,7 +5484,7 @@ window.UI = (function () {
       manB.onclick = (ev) => {
         if (ev.stopPropagation) ev.stopPropagation();
         SAVE.setToolMode(tool.key, 'manual');
-        drawToolsItems();
+        keepPlace(drawToolsItems);
         refreshHome();
         SND.sfx.click();
         toast(tool.name + ': la activas tú con el botón 🛠', 'info');
@@ -2775,7 +5525,7 @@ window.UI = (function () {
               }
               SND.sfx.buy();
               FX.confetti(400, 150);
-              drawToolsItems();
+              keepPlace(drawToolsItems);
               refreshHome();
               const gc = $('genCoins');
               if (gc) gc.textContent = SAVE.get().coins;
@@ -2852,7 +5602,7 @@ window.UI = (function () {
             }
             SND.sfx.buy();
             FX.confetti(400, 150);
-            drawToolsItems();
+            keepPlace(drawToolsItems);
             refreshHome();
             const gc = $('genCoins');
             if (gc) gc.textContent = SAVE.get().coins;
@@ -2933,7 +5683,7 @@ window.UI = (function () {
     if (res.ok) {
       SND.sfx.buy();
       FX.confetti(400, 150);
-      drawToolsItems();
+      keepPlace(drawToolsItems);
       drawShopPrev('tools', tool);
       refreshHome();
       const gc = $('genCoins');
@@ -2949,7 +5699,8 @@ window.UI = (function () {
   function buyItem(cat, item, ownedList, confirmed) {
     const s = SAVE.get();
     const vt = cat === 'hats' ? 'hat' : cat === 'fx' ? 'fx' : 'skin';
-    if (s.coins < item.price) {
+    const dprice = DAT.dealPrice(vt, item);
+    if (s.coins < dprice) {
       SND.sfx.deny();
       toast('No tienes suficientes monedas 💤', '');
       return;
@@ -2957,7 +5708,7 @@ window.UI = (function () {
     if (!confirmed && s.set.confirmBuy) {
       confirmAction(
         'Comprar ' + item.name,
-        'Precio: ' + item.price + ' 🪙 · Saldo: ' + s.coins + ' 🪙\nSe equipará automáticamente.',
+        'Precio: ' + dprice + ' 🪙' + (dprice < item.price ? ' (antes ' + item.price + ')' : '') + ' · Saldo: ' + s.coins + ' 🪙\nSe equipará automáticamente.',
         () => buyItem(cat, item, ownedList, true),
       );
       return;
@@ -2967,7 +5718,12 @@ window.UI = (function () {
       SAVE.equip(vt, item.id);
       SND.sfx.buy();
       FX.confetti(400, 150);
-      drawShopItems(cat);
+      keepPlace(() => {
+        // Una oferta puede ser de otra categoría: se queda la pestaña abierta.
+        drawShopItems(panelTab.shop || cat);
+        const deals = $('genBody').querySelector('.deals-bar');
+        if (deals) deals.replaceWith(buildDealsBar());
+      });
       updateShopLoad();
       refreshHome();
       $('genCoins').textContent = SAVE.get().coins;
@@ -3046,7 +5802,7 @@ window.UI = (function () {
             BG.reset();
             if (SND.setMapTheme) SND.setMapTheme(m.id);
             SND.sfx.click();
-            renderMaps();
+            keepPlace(renderMaps);
             toast('Mapa de evento: ' + m.name, 'info');
           };
         }
@@ -3096,7 +5852,7 @@ window.UI = (function () {
           BG.reset();
           if (SND.setMapTheme) SND.setMapTheme(m.id);
           SND.sfx.click();
-          renderMaps();
+          keepPlace(renderMaps);
           toast('Mapa: ' + m.name, 'info');
         };
       } else {
@@ -3130,7 +5886,7 @@ window.UI = (function () {
                 BG.reset();
                 if (SND.setMapTheme) SND.setMapTheme(m.id);
                 SND.sfx.buy();
-                renderMaps();
+                keepPlace(renderMaps);
                 $('genCoins').textContent = SAVE.get().coins;
                 toast('¡Mapa desbloqueado: ' + m.name + '!', 'good');
               } else {
@@ -4257,6 +7013,18 @@ window.UI = (function () {
       s.coins +
       '</b><span>🪙 Monedas</span></div>';
     body.appendChild(stats);
+    {
+      const ab = document.createElement('button');
+      ab.className = 'btn btn-play';
+      ab.style.cssText = 'width:100%;margin:6px 0 10px';
+      const ai = SAVE.albumInfo();
+      ab.textContent = '📖 Álbum de hallazgos (' + ai.reduce((a, x) => a + x.have, 0) + '/' + ai.reduce((a, x) => a + x.total, 0) + ')';
+      ab.onclick = () => {
+        SND.sfx.click();
+        openGeneric('album');
+      };
+      body.appendChild(ab);
+    }
 
     const sess =
       window.CLOUD && typeof CLOUD.session === 'function'
@@ -4356,6 +7124,108 @@ window.UI = (function () {
       '</b><span>escudos</span></div>';
     body.appendChild(head);
 
+    /* Panel "Tu equipo": vista grande del ave + 3 casillas de herramientas */
+    const loadout = document.createElement('div');
+    loadout.className = 'inv-loadout';
+    const lcv = document.createElement('canvas');
+    lcv.width = 220;
+    lcv.height = 130;
+    lcv.className = 'inv-lcv';
+    const ltxt = document.createElement('div');
+    ltxt.className = 'inv-ltxt';
+    const slotsBox = document.createElement('div');
+    slotsBox.className = 'inv-slots';
+    loadout.appendChild(lcv);
+    loadout.appendChild(ltxt);
+    loadout.appendChild(slotsBox);
+    body.appendChild(loadout);
+    let previewSel = null; // { skin?, hat?, fx? } lo que se está probando
+
+    function drawBirdPrev(c, w, h, o, r) {
+      const sk = o.skin ? DAT.getSkin(o.skin) : DAT.getSkin(s.skin);
+      const hatId = o.hat !== undefined ? o.hat : s.hat;
+      const fx = o.fx ? DAT.getFx(o.fx) : DAT.getFx(s.fx);
+      c.clearRect(0, 0, w, h);
+      if (fx && fx.color) {
+        c.fillStyle = fx.color;
+        for (let i = 1; i <= 5; i++) {
+          c.globalAlpha = 0.2;
+          c.beginPath();
+          c.arc(w / 2 - r * 0.6 - i * r * 0.62, h / 2 + (i % 2 ? 4 : -3), r * (0.95 - i * 0.14), 0, Math.PI * 2);
+          c.fill();
+        }
+        c.globalAlpha = 1;
+      }
+      ENTS.drawBird(c, w / 2 + r * 0.3, h / 2 + 2, {
+        skin: sk,
+        hat: hatId,
+        t: 1.2,
+        wingPhase: 1.1,
+        squash: 1,
+        rot: 0,
+        r: r,
+        stage: SAVE.skinStage(sk.id),
+        golden: !!sk.golden,
+      });
+    }
+
+    function pv(sel, r) {
+      const f = (c, w, h) => drawBirdPrev(c, w, h, Object.assign({ fx: 'fx-none' }, sel), r || 20);
+      f.pick = sel;
+      return f;
+    }
+
+    function drawLoadout() {
+      const c = lcv.getContext('2d');
+      drawBirdPrev(c, lcv.width, lcv.height, previewSel || {}, 30);
+      const sk = DAT.getSkin(previewSel && previewSel.skin ? previewSel.skin : s.skin);
+      const hid = previewSel && previewSel.hat !== undefined ? previewSel.hat : s.hat;
+      const ht = hid ? DAT.getHat(hid) : null;
+      const fxo = DAT.getFx(previewSel && previewSel.fx ? previewSel.fx : s.fx);
+      ltxt.innerHTML =
+        '<b>' + (previewSel ? '👀 Probando' : '✔ Tu equipo') + '</b>' +
+        '<span>🐤 ' + esc(sk.name) + '</span>' +
+        '<span>🎩 ' + esc(ht ? ht.name : 'Sin sombrero') + '</span>' +
+        '<span>💫 ' + esc(fxo ? fxo.name : 'Sin estela') + '</span>';
+      slotsBox.innerHTML = '';
+      const eq = SAVE.toolEquipList();
+      const maxT = SAVE.MAX_TOOL_EQUIP || 3;
+      const title = document.createElement('div');
+      title.className = 'inv-slots-t';
+      title.textContent = '🛠 Herramientas equipadas ' + eq.length + '/' + maxT;
+      slotsBox.appendChild(title);
+      const row = document.createElement('div');
+      row.className = 'inv-slot-row';
+      for (let i = 0; i < maxT; i++) {
+        const t = eq[i] ? DAT.TOOLS.find((x) => x.key === eq[i]) : null;
+        const b = document.createElement('button');
+        b.className = 'inv-slot' + (t ? ' full' : '');
+        if (t) {
+          const d = SAVE.toolDurInfo(t.key);
+          b.innerHTML =
+            '<span class="is-ico">' + t.icon + '</span><span class="is-n">' + esc(t.name) + '</span>' +
+            '<span class="td-bar inv-dur' + (d.broken ? ' broken' : d.pct <= 25 ? ' low' : '') + '"><i style="width:' + d.pct + '%"></i></span>';
+          b.onclick = () => {
+            SAVE.unequipTool(t.key);
+            SND.sfx.click();
+            toast(t.name + ' guardada en la bolsa', 'info');
+            drawLoadout();
+            drawGrid();
+          };
+        } else {
+          b.innerHTML = '<span class="is-ico">＋</span><span class="is-n">Libre</span>';
+          b.onclick = () => {
+            active = 'tools';
+            SND.sfx.click();
+            drawTabs();
+            drawGrid();
+          };
+        }
+        row.appendChild(b);
+      }
+      slotsBox.appendChild(row);
+    }
+
     const cats = [
       ['all', '📦', 'Todo'],
       ['skins', '🐤', 'Aves'],
@@ -4365,6 +7235,7 @@ window.UI = (function () {
       ['tools', '🛠', 'Herramientas'],
     ];
     let active = initialCat && cats.some((c) => c[0] === initialCat) ? initialCat : 'all';
+    panelTab.inventory = active;
     const tabs = document.createElement('div');
     tabs.className = 'tabs shop-tabs';
     const tabEls = [];
@@ -4382,7 +7253,7 @@ window.UI = (function () {
         b.innerHTML =
           '<span class="tab-ico">' + c[1] + '</span><span class="tab-t">' + c[2] + '</span>';
         b.onclick = () => {
-          active = c[0];
+          active = panelTab.inventory = c[0];
           SND.sfx.click();
           drawTabs();
           drawGrid();
@@ -4392,19 +7263,47 @@ window.UI = (function () {
       });
     }
 
-    function card(emoji, name, sub, equipped, actions) {
+    function card(emoji, name, sub, equipped, actions, opts) {
+      opts = opts || {};
       const d = document.createElement('div');
-      d.className = 'inv-card' + (equipped ? ' equipped' : '');
-      d.innerHTML =
-        '<div class="inv-ico">' +
-        emoji +
-        '</div>' +
-        '<div class="inv-txt"><b>' +
-        esc(name) +
-        '</b><span>' +
-        sub +
-        '</span></div>' +
-        (equipped ? '<span class="inv-eq">✔ En uso</span>' : '');
+      d.className = 'inv-card' + (equipped ? ' equipped' : '') + (opts.wide ? ' wide' : '');
+      let ico;
+      if (typeof emoji === 'function') {
+        if (emoji.pick && !opts.onPick)
+          opts.onPick = () => {
+            previewSel = emoji.pick;
+            drawLoadout();
+            lcv.scrollIntoView && lcv.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          };
+        ico = document.createElement('canvas');
+        ico.width = 112;
+        ico.height = 76;
+        ico.className = 'inv-pv';
+        emoji(ico.getContext('2d'), ico.width, ico.height);
+        if (opts.onPick) {
+          ico.title = 'Toca para ver cómo se ve';
+          ico.onclick = () => {
+            SND.sfx.click();
+            opts.onPick();
+          };
+        }
+        d.appendChild(ico);
+      } else {
+        const e = document.createElement('div');
+        e.className = 'inv-ico';
+        e.textContent = emoji;
+        d.appendChild(e);
+      }
+      const tx = document.createElement('div');
+      tx.className = 'inv-txt';
+      tx.innerHTML = '<b>' + esc(name) + '</b><span>' + sub + '</span>';
+      d.appendChild(tx);
+      if (equipped) {
+        const q = document.createElement('span');
+        q.className = 'inv-eq';
+        q.textContent = '✔ En uso';
+        d.appendChild(q);
+      }
       if (actions && actions.length) {
         const row = document.createElement('div');
         row.className = 'inv-actions';
@@ -4426,15 +7325,16 @@ window.UI = (function () {
     function drawGrid() {
       grid.innerHTML = '';
       let shown = 0;
+      drawLoadout();
       if (active === 'all' || active === 'skins') {
         const list = s.skinsOwned.map((o) => DAT.getSkin(o.id)).filter(Boolean);
         list.forEach((it) => {
           shown++;
           grid.appendChild(
             card(
-              '🐤',
+              pv({ skin: it.id, hat: null }),
               it.name,
-              it.desc + (it.golden ? ' ✨' : ''),
+              esc(it.desc || '') + (it.golden ? ' ✨' : ''),
               s.skin === it.id,
               s.skin === it.id
                 ? []
@@ -4462,7 +7362,7 @@ window.UI = (function () {
           shown++;
           grid.appendChild(
             card(
-              '🎩',
+              pv({ hat: it.id }),
               it.name,
               'Sombrero',
               s.hat === it.id,
@@ -4498,7 +7398,7 @@ window.UI = (function () {
           shown++;
           grid.appendChild(
             card(
-              '💫',
+              pv({ fx: it.id }),
               it.name,
               'Estela',
               s.fx === it.id,
@@ -4524,7 +7424,21 @@ window.UI = (function () {
           shown++;
           grid.appendChild(
             card(
-              it.icon || '🗺',
+              (c, w, h) => {
+                c.clearRect(0, 0, w, h);
+                const m = it.sky || it.colors || null;
+                const g = c.createLinearGradient(0, 0, 0, h);
+                const top = (it.bg && it.bg[0]) || (Array.isArray(m) && m[0]) || '#5aa9ff';
+                const bot = (it.bg && it.bg[1]) || (Array.isArray(m) && m[1]) || '#b6e3ff';
+                g.addColorStop(0, top);
+                g.addColorStop(1, bot);
+                c.fillStyle = g;
+                c.fillRect(0, 0, w, h);
+                c.font = '34px serif';
+                c.textAlign = 'center';
+                c.textBaseline = 'middle';
+                c.fillText(it.icon || '🗺', w / 2, h / 2 + 2);
+              },
               it.name,
               'Escenario',
               s.map === it.id,
@@ -4604,7 +7518,7 @@ window.UI = (function () {
                     ' 🪙',
                   'good',
                 );
-                renderInventory(active);
+                keepPlace(() => renderInventory(active));
                 refreshHome();
               },
             );
@@ -4653,7 +7567,7 @@ window.UI = (function () {
                     }
                     SND.sfx.buy();
                     toast('🔧 ' + t.name + ' reparada · -' + r.price + ' 🪙', 'good');
-                    renderInventory(active);
+                    keepPlace(() => renderInventory(active));
                     refreshHome();
                   },
                 ),
@@ -4712,7 +7626,7 @@ window.UI = (function () {
                         '⬆ ' + t.name + ' nivel ' + res.level + ' · durabilidad ' + res.max,
                         'good',
                       );
-                      renderInventory(active);
+                      keepPlace(() => renderInventory(active));
                       refreshHome();
                     },
                   );
@@ -4725,7 +7639,41 @@ window.UI = (function () {
               cb: () => openGeneric('shop', 'tools'),
             });
           }
-          const c = card(t.icon, t.name, sub, false, acts);
+          const eqd = SAVE.toolEquipped(t.key);
+          acts.unshift({
+            label: eqd ? '✖ Quitar del equipo' : '✔ Equipar',
+            style: eqd ? '' : 'chip-repair',
+            cb: () => {
+              if (eqd) {
+                SAVE.unequipTool(t.key);
+                toast(t.name + ' guardada en la bolsa', 'info');
+              } else {
+                const r = SAVE.equipTool(t.key);
+                if (!r.ok) {
+                  SND.sfx.deny();
+                  toast('Solo puedes llevar ' + SAVE.MAX_TOOL_EQUIP + ' herramientas distintas. Quita una primero.', 'warning');
+                  return;
+                }
+                SND.sfx.buy();
+                toast('✔ ' + t.name + ' equipada', 'good');
+              }
+              refreshHome();
+              drawGrid();
+            },
+          });
+          acts.push({
+            label: SAVE.toolModeVal(t.key) === 'manual' ? '🅰 Pasar a auto' : '👆 Pasar a manual',
+            cb: () => {
+              SAVE.setToolMode(t.key, SAVE.toolModeVal(t.key) === 'manual' ? 'auto' : 'manual');
+              drawGrid();
+            },
+          });
+          const c = card(t.icon, t.name, esc(t.desc || '') + '<br>' + sub, eqd, acts, { wide: true });
+          if (eqd) {
+            const q = c.querySelector('.inv-eq');
+            if (q) q.textContent = '✔ Equipada';
+          }
+          c.classList.add('inv-tool');
           const bar = document.createElement('div');
           bar.className = 'td-bar inv-dur' + (d.broken ? ' broken' : d.pct <= 25 ? ' low' : '');
           bar.innerHTML = '<i style="width:' + d.pct + '%"></i>';
@@ -4890,6 +7838,302 @@ window.UI = (function () {
     body.appendChild(note);
   }
 
+  /* ---------- NOVEDADES: noticias, información y eventos nuevos ----------
+     Mezcla tres fuentes: lo que publica el panel (announcements), los eventos
+     activos y el aviso global del panel, más las notas de versión locales. */
+  const RELEASE_NOTES = [
+    {
+      id: 'rel-3.32.0',
+      type: 'update',
+      icon: '🛠️',
+      title: 'Versión 3.32: ajustes del mundo desde el panel',
+      body: 'El equipo puede apagar clima, ciclo de día y noche, fauna o corrientes de aire en todos los dispositivos si hace falta. Mejoras internas y de estabilidad.',
+      createdAt: Date.UTC(2026, 11, 25),
+      link: '',
+    },
+    {
+      id: 'rel-3.31.0',
+      type: 'update',
+      icon: '🌙',
+      title: 'Versión 3.31: día y noche, estelas y más vida',
+      body: 'Ciclo de día y noche mientras vuelas (atardecer, luna, luciérnagas), estelas distintas por efecto (hojas, burbujas, polvo, brasas), muerte con plumas y cámara lenta, halo al revivir, golpes de zoom y jefes más dramáticos.',
+      createdAt: Date.UTC(2026, 11, 25),
+      link: '',
+    },
+    {
+      id: 'rel-3.30.0',
+      type: 'update',
+      icon: '🌦️',
+      title: 'Versión 3.30: clima, fauna y álbum',
+      body: 'Clima dinámico (lluvia, tormenta, niebla, nieve), 4 capas de fondo, tubos que envejecen, aves con plumaje, fauna que huye de ti, corrientes de aire, álbum de hallazgos, celebraciones, sonido ambiente por mapa y modo ahorro.',
+      createdAt: Date.UTC(2026, 11, 25),
+      link: '',
+    },
+    {
+      id: 'rel-3.29.0',
+      type: 'update',
+      icon: '🪺',
+      title: 'Nido renovado y nueva mecánica: Roce',
+      body: 'El nido ahora cambia con la hora real (amanecer, día, atardecer y noche con luna, estrellas y luciérnagas), con rayos de luz, mariposa, hierba que se mece, resplandor bajo el nido y un marco dorado. Nueva mecánica 😮 Roce: cruza los tubos rozando el borde para ganar monedas extra en racha. Además, revisión general de errores.',
+      createdAt: Date.UTC(2026, 11, 25, 8),
+      link: 'home',
+    },
+    {
+      id: 'rel-3.28.0',
+      type: 'update',
+      icon: '🎨',
+      title: 'Nuevas texturas y más animación',
+      body: 'Tubos de ladrillo, bambú o rayas según el mapa, con musgo, remaches y hojas que se mecen. Enemigos con aura pulsante y mirada brillante. Estrellas con destellos y estrellas fugaces de noche, florecitas en el suelo, colinas con borde de luz, chispas al recoger monedas y un "toca para volar" que late.',
+      createdAt: Date.UTC(2026, 11, 25, 7),
+      link: 'news',
+    },
+    {
+      id: 'rel-3.27.0',
+      type: 'update',
+      icon: '✨',
+      title: 'Más vida y color en el juego',
+      body: 'Aves renovadas: cola de plumas, brillo, plumas en el ala, parpadeo y mirada que sigue el vuelo. Monedas con destello y chispas, poderes con anillo giratorio y estrellitas, tubos con luz que los recorre, nubes que flotan con sombra, bandadas lejanas, hierba que se mece y plumitas al aletear.',
+      createdAt: Date.UTC(2026, 11, 25, 6),
+      link: 'news',
+    },
+    {
+      id: 'rel-3.26.1',
+      type: 'update',
+      icon: '❓',
+      title: 'Ayuda renovada',
+      body: 'La ayuda ahora explica todo el juego en secciones desplegables: modos, multijugador y retos, amigos, clanes, racha, pasivas, ofertas, temporadas, cuenta e idioma, con accesos directos a cada panel.',
+      createdAt: Date.UTC(2026, 11, 25, 5),
+      link: 'help',
+    },
+    {
+      id: 'rel-3.26.0',
+      type: 'update',
+      icon: '🛡️',
+      title: 'Clanes, ofertas del día y ave del mes',
+      body: 'Crea o únete a un clan de hasta 20 jugadores: sumáis monedas cada semana y, si llegáis a la meta, todos cobran premio (Amigos → Mi clan). La tienda estrena 3 ofertas del día con 25% menos y una oferta relámpago de 1 hora al 40%. Cada mes hay un Ave del mes con la pasiva al doble y 20% de descuento. Y en Ajustes puedes escribir al equipo con sugerencias o problemas y recibir respuesta.',
+      createdAt: Date.UTC(2026, 11, 25, 4),
+      link: 'shop',
+    },
+    {
+      id: 'rel-3.25.0',
+      type: 'update',
+      icon: '🔥',
+      title: 'Racha de 7 días, retos a amigos e idiomas',
+      body: 'La racha diaria ahora es un ciclo de 7 días con premio creciente (el día 7 trae escudo y piezas) y te perdona un día fallado por semana. Puedes retar a un amigo conectado a un duelo con un toque y ver vuestro marcador. Y ya puedes cambiar el idioma a English o Português en Ajustes (menús y textos principales).',
+      createdAt: Date.UTC(2026, 11, 25, 3),
+      link: 'friends',
+    },
+    {
+      id: 'rel-3.24.0',
+      type: 'update',
+      icon: '🎄',
+      title: 'Eventos de temporada, pasivas y tutorial jugable',
+      body: 'Navidad, Halloween y San Valentín traen aves, sombreros, estelas y piezas del nido propias, con premios por monedas recogidas. Cada ave tiene ahora una pequeña pasiva (monedas, XP, poderes o alcance). Y el nuevo tutorial se juega de verdad: pulsa Practicar ahora. Ya puedes reportar jugadores desde las salas.',
+      createdAt: Date.UTC(2026, 11, 25, 1),
+      link: 'events',
+    },
+    {
+      id: 'rel-3.23.0',
+      type: 'update',
+      icon: '👥',
+      title: 'Lista de amigos e invitaciones',
+      body: 'Nuevo panel Amigos: comparte tu código, agrega amigos, mira quién está conectado e invítalo directo a tu sala o a la Arena con un toque. Les llega un aviso para unirse al instante.',
+      createdAt: Date.UTC(2026, 11, 24, 23, 30),
+      link: 'friends',
+    },
+    {
+      id: 'rel-3.22.0',
+      type: 'update',
+      icon: '🎨',
+      title: 'Paneles con diseño nuevo',
+      body: 'Nido, tienda, inventario, misiones, pase, mapas, récords, eventos, novedades, ayuda, perfil y ajustes estrenan cabecera con color propio y resumen. Nuevo buscador en tienda, mapas, inventario, ajustes, ayuda y novedades, y botón para reclamar todas las misiones a la vez.',
+      createdAt: Date.UTC(2026, 11, 24, 23),
+      link: 'shop',
+    },
+    {
+      id: 'rel-3.21.0',
+      type: 'update',
+      icon: '🪺',
+      title: 'Nido renovado y portada nueva',
+      body: 'El nido ahora es un hogar vivo: ramitas tejidas, colinas, nubes y estrellas animadas, techo, árbol y torres según su nivel. Nuevas plantas, adornos y luces para decorarlo, y 2 niveles más. La portada web estrena diseño en dos columnas con saludo según la hora.',
+      createdAt: Date.UTC(2026, 11, 24, 21),
+      link: 'home',
+    },
+    {
+      id: 'rel-3.20.0',
+      type: 'update',
+      icon: '✨',
+      title: 'Menús renovados y más fluidez',
+      body: 'Diseño moderno en inicio y paneles, botón JUGAR siempre visible, tarjetas más claras y listas largas más ligeras. El juego ajusta solo los efectos si tu dispositivo va justo.',
+      createdAt: Date.UTC(2026, 11, 24, 18),
+      link: 'settings',
+    },
+    {
+      id: 'rel-3.19.0',
+      type: 'update',
+      icon: '⚔️',
+      title: 'Arena de 15 y salas de 4',
+      body: 'Nuevo en Multijugador: la Arena de hasta 15 jugadores (sin códigos, entra desde cualquier dispositivo y gana el último en pie), salas de 3 o 4 amigos y una lista de salas públicas.',
+      createdAt: Date.UTC(2026, 11, 24, 12),
+      link: 'pvp',
+    },
+    {
+      id: 'rel-3.18.2',
+      type: 'update',
+      icon: '🔁',
+      title: 'Multijugador: cuenta atrás y revancha',
+      body: 'Menú de salas renovado: tipos de carrera listos, invitar por código y sala con cuenta atrás. Al entrar al mapa corre la cuenta atrás (5…1) y los dos salen a la vez. Con REVANCHA seguís en el mapa, sin pasar por la sala.',
+      createdAt: Date.UTC(2026, 11, 24),
+      link: 'pvp',
+    },
+    {
+      id: 'rel-3.18.0',
+      type: 'update',
+      icon: '✨',
+      title: 'Novedades 3.18.0',
+      body: 'Estrenamos la bandeja de Novedades: noticias, información y eventos nuevos en un solo lugar. Además, los Pases de temporada traen más niveles y recompensas.',
+      createdAt: Date.UTC(2026, 11, 23),
+      link: 'pass',
+    },
+  ];
+  const NEWS_TYPE_LABEL = {
+    news: 'Noticia',
+    info: 'Información',
+    event: 'Evento',
+    update: 'Actualización',
+  };
+  const NEWS_TYPE_ICON = { news: '📰', info: 'ℹ️', event: '🎪', update: '✨' };
+  const NEWS_LINK_LABEL = {
+    events: 'Ver eventos',
+    pass: 'Ver el pase',
+    shop: 'Ir a la tienda',
+    missions: 'Ver misiones',
+    maps: 'Ver mapas',
+    records: 'Ver récords',
+    profile: 'Abrir perfil',
+    pvp: 'Ir al multijugador',
+  };
+  const NEWS_SEEN_KEY = 'pio.news.seen';
+  function newsSeenSet() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(NEWS_SEEN_KEY) || '[]');
+      return new Set(Array.isArray(raw) ? raw : []);
+    } catch (e) {
+      return new Set();
+    }
+  }
+  function newsMarkSeen(ids) {
+    try {
+      const seen = newsSeenSet();
+      ids.forEach((id) => seen.add(id));
+      localStorage.setItem(NEWS_SEEN_KEY, JSON.stringify(Array.from(seen).slice(-200)));
+    } catch (e) {}
+  }
+  function newsHash(str) {
+    let h = 0;
+    for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0;
+    return Math.abs(h).toString(36);
+  }
+  function newsFeed() {
+    const out = [];
+    const notice = remoteConfig && remoteConfig.notice ? String(remoteConfig.notice).trim() : '';
+    if (notice)
+      out.push({
+        id: 'notice-' + newsHash(notice),
+        type: 'info',
+        icon: '📢',
+        title: 'Aviso del equipo',
+        body: notice.slice(0, 300),
+        pinned: true,
+        createdAt: Date.now(),
+        link: '',
+      });
+    remoteNews.forEach((n) => out.push(n));
+    activeRemoteEvents().forEach((ev) => {
+      const bits = [];
+      if (ev.coins) bits.push('+' + ev.coins + ' monedas');
+      if (ev.xp) bits.push('+' + ev.xp + ' XP');
+      if (Number(ev.mult) > 1) bits.push('x' + Number(ev.mult) + ' monedas en partidas');
+      out.push({
+        id: 'ev-' + ev.id,
+        type: 'event',
+        icon: ev.icon || '🎪',
+        title: ev.name || 'Evento',
+        body: String(ev.desc || ev.description || '') || (bits.length ? bits.join(' · ') : 'Evento activo ahora.'),
+        pinned: false,
+        createdAt: Number(ev.start) || Number(ev.startsAt) || 0,
+        link: 'events',
+      });
+    });
+    RELEASE_NOTES.forEach((n) => out.push(n));
+    out.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.createdAt - a.createdAt);
+    return out;
+  }
+  function newsUnreadCount() {
+    const seen = newsSeenSet();
+    return newsFeed().filter((n) => !seen.has(n.id)).length;
+  }
+  function updateNewsBadge() {
+    const el = document.getElementById('badgeNews');
+    if (!el) return;
+    const n = newsUnreadCount();
+    el.textContent = n > 99 ? '99+' : String(n);
+    el.classList.toggle('hidden', !n);
+  }
+  function newsDateLabel(ms) {
+    if (!ms) return '';
+    const d = new Date(ms);
+    const diff = Math.floor((Date.now() - ms) / 864e5);
+    if (diff <= 0 && ms <= Date.now()) return 'Hoy';
+    if (diff === 1) return 'Ayer';
+    if (diff > 1 && diff < 7) return 'Hace ' + diff + ' días';
+    return d.toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+  function renderNews() {
+    const body = $('genBody');
+    body.innerHTML = '';
+    const feed = newsFeed();
+    const seen = newsSeenSet();
+    const wrap = document.createElement('div');
+    wrap.className = 'news-list';
+    if (!feed.length) {
+      wrap.innerHTML = '<div class="set-note">Todavía no hay novedades. Vuelve pronto.</div>';
+    }
+    feed.forEach((n) => {
+      const unread = !seen.has(n.id);
+      const card = document.createElement('article');
+      card.className = 'news-card news-' + n.type + (unread ? ' is-new' : '') + (n.pinned ? ' is-pinned' : '');
+      const label = NEWS_TYPE_LABEL[n.type] || 'Noticia';
+      const date = newsDateLabel(n.createdAt);
+      card.innerHTML =
+        '<div class="news-ico">' + esc(n.icon || NEWS_TYPE_ICON[n.type] || '📰') + '</div>' +
+        '<div class="news-main">' +
+        '<div class="news-meta"><span class="news-chip">' + esc(label) + '</span>' +
+        (n.pinned ? '<span class="news-pin">📌 Fijada</span>' : '') +
+        (unread ? '<span class="news-new">Nuevo</span>' : '') +
+        (date ? '<span class="news-date">' + esc(date) + '</span>' : '') +
+        '</div>' +
+        '<h3 class="news-title">' + esc(n.title) + '</h3>' +
+        (n.body ? '<p class="news-body">' + esc(n.body) + '</p>' : '') +
+        (n.link && NEWS_LINK_LABEL[n.link]
+          ? '<button class="btn btn-small news-go" data-go="' + esc(n.link) + '">' + esc(NEWS_LINK_LABEL[n.link]) + '</button>'
+          : '') +
+        '</div>';
+      wrap.appendChild(card);
+    });
+    body.appendChild(wrap);
+    body.querySelectorAll('.news-go').forEach((b) => {
+      b.onclick = () => {
+        SND.sfx.click();
+        openGeneric(b.getAttribute('data-go'));
+      };
+    });
+    // Se marcan como leídas al abrir; el distintivo "Nuevo" de esta vista se queda.
+    newsMarkSeen(feed.map((n) => n.id));
+    updateNewsBadge();
+    if (refreshHome) refreshHome();
+  }
+
   /* ---------- AYUDA ---------- */
   function renderEvents() {
     const body = $('genBody');
@@ -4901,6 +8145,9 @@ window.UI = (function () {
     const maint = remoteConfig && remoteConfig.maintenance;
     const ban = remoteBan && remoteBan.active;
     let h = '<h3>🎪 EVENTOS Y AVISOS</h3>';
+    try {
+      body.appendChild(themeCard());
+    } catch (e) {}
     if (!eventsEnabled())
       h +=
         '<div class="set-note" style="border-left:4px solid #f59e0b">Los eventos están desactivados temporalmente.</div>';
@@ -5021,7 +8268,7 @@ window.UI = (function () {
         if (r.xp) parts.push('+' + r.xp + ' XP');
         if (Array.isArray(r.items)) parts.push.apply(parts, r.items);
         toast('🎉 ' + (parts.join(' · ') || 'Recompensa reclamada'));
-        renderEvents();
+        keepPlace(renderEvents);
         refreshHome();
       };
     });
@@ -5111,7 +8358,7 @@ window.UI = (function () {
               }
               SND.sfx.coin && SND.sfx.coin();
               toast('🤝 ¡Recompensa de la comunidad reclamada!', 'good');
-              renderEvents();
+              keepPlace(renderEvents);
               refreshHome();
             };
           });
@@ -5122,10 +8369,22 @@ window.UI = (function () {
   function renderHelp() {
     const body = $('genBody');
     body.innerHTML = '';
-    const sec = (title, html) => {
-      const d = document.createElement('div');
+    const ver = window.PIO_VERSION || '';
+    const sec = (title, html, go, goLabel, open) => {
+      const d = document.createElement('details');
       d.className = 'help-sec';
-      d.innerHTML = '<h3>' + title + '</h3>' + html;
+      if (open) d.open = true;
+      d.innerHTML = '<summary><h3>' + title + '</h3></summary><div class="help-in">' + html + '</div>';
+      if (go) {
+        const bt = document.createElement('button');
+        bt.className = 'btn btn-small';
+        bt.textContent = goLabel || 'Abrir';
+        bt.onclick = () => {
+          SND.sfx.click();
+          openGeneric(go);
+        };
+        d.querySelector('.help-in').appendChild(bt);
+      }
       body.appendChild(d);
     };
     sec(
@@ -5134,18 +8393,101 @@ window.UI = (function () {
         '<li>Toca la pantalla o pulsa <kbd>Espacio</kbd> / <kbd>↑</kbd> para aletear.</li>' +
         '<li>Pasa entre los tubos: cada uno suma puntos y distancia.</li>' +
         '<li>Recoge monedas 🪙 y poderes; esquiva enemigos y obstáculos.</li>' +
+        '<li>😮 <b>Roce</b>: si cruzas un tubo rozando el borde (casi sin espacio) ganas monedas extra, y cada roce seguido paga más (hasta +5).</li>' +
         '<li>Al chocar termina el vuelo y se guardan monedas, XP, piezas y récord.</li>' +
+        '<li>¿Primera vez? Repite el <b>tutorial jugable</b> desde Ajustes cuando quieras.</li>' +
+        '</ul>',
+      null,
+      null,
+      true,
+    );
+    sec(
+      '🎮 Modos de juego',
+      '<ul>' +
+        '<li><b>Libre</b>: el clásico, sin límite de tiempo.</li>' +
+        '<li><b>Rompe récords</b>: ve a por tu mejor marca y a eliminaciones récord.</li>' +
+        '<li><b>Duelo</b>: compite contra la marca de otro jugador.</li>' +
+        '<li><b>Desafío diario</b>: una partida especial al día con premio.</li>' +
+        '<li><b>Zen</b>: sin monedas ni presión, solo tu mejor distancia.</li>' +
+        '<li><b>Jefe</b> y <b>Viento</b>: variantes con enemigos grandes y corrientes de aire.</li>' +
+        '<li><b>Multijugador</b>: duelo 1v1, salas de hasta 4 amigos y la Arena de 15 jugadores. Mismo mapa y mismas reglas para todos.</li>' +
+        '</ul>',
+      'pvp',
+      '🆚 Ir al multijugador',
+    );
+    sec(
+      '🆚 Multijugador y retos',
+      '<ul>' +
+        '<li>Crea una sala, comparte el <b>código</b> o entra a una pública. Hay cuenta atrás y revancha al terminar.</li>' +
+        '<li>Desde la lista de amigos pulsa <b>⚔️ Retar</b> a un amigo conectado: se abre un duelo y se guarda vuestro marcador 🆚.</li>' +
+        '<li>En las partidas online las pasivas de las aves no se aplican: es justo para todos.</li>' +
+        '<li>Si alguien hace trampas o insulta, usa 🚩 para reportarlo; el equipo lo revisa.</li>' +
         '</ul>',
     );
     sec(
-      '🎮 Modos',
+      '👥 Amigos',
       '<ul>' +
-        '<li><b>Libre</b>: el clásico sin límite de tiempo.</li>' +
-        '<li><b>Duelo</b>: compite contra la marca de otro jugador.</li>' +
-        '<li><b>Desafío diario</b>: una partida especial al día.</li>' +
-        '<li><b>Zen</b>: sin monedas, solo tu mejor distancia.</li>' +
-        '<li><b>Jefe</b> y <b>Viento</b>: variantes con enemigos y corrientes.</li>' +
+        '<li>Comparte tu <b>código de amigo</b> (📋 Copiar / 📤 Compartir) o escribe el de otro jugador.</li>' +
+        '<li>Verás quién está conectado, podrás invitarlo a tu sala y retarlo a un duelo.</li>' +
+        '<li>Necesitas conexión y tu cuenta vinculada.</li>' +
         '</ul>',
+      'friends',
+      '👥 Abrir amigos',
+    );
+    sec(
+      '🛡️ Clanes',
+      '<ul>' +
+        '<li>Crea un clan o únete con su código (desde Amigos → <b>Mi clan</b>). Hasta 20 jugadores.</li>' +
+        '<li>Cada semana todos suman las monedas que ganan jugando. La barra muestra la meta común.</li>' +
+        '<li>Meta: 1200 🪙 por miembro (mínimo 2400). Al cumplirla cada uno cobra <b>150 🪙 y 1 pieza</b>, una vez por semana.</li>' +
+        '<li>La semana empieza el lunes. Puedes salir del clan cuando quieras.</li>' +
+        '</ul>',
+      'clan',
+      '🛡️ Abrir clan',
+    );
+    sec(
+      '📖 Álbum, clima y corrientes',
+      '<ul>' +
+        '<li>El cielo cambia mientras vuelas: lluvia, tormenta con rayos, niebla y nieve en mapas fríos. Con nieve, los tubos se cubren de blanco.</li>' +
+        '<li>Los tubos envejecen con tu puntuación: aparecen musgo, grietas y enredaderas. Cada ~180 de puntuación pasa un día entero: atardecer, noche con luna y luciérnagas, y amanecer.</li>' +
+        '<li>Las <b>corrientes de aire</b> son columnas con flechas: las azules te empujan hacia arriba y las naranjas hacia abajo. No salen en Zen ni en multijugador.</li>' +
+        '<li>Mariposas, libélulas, luciérnagas y peces huyen si te acercas. Cada hallazgo, mapa y ave que pruebas se anota en el <b>Álbum</b> (Perfil → Álbum); completar colecciones da monedas y piezas.</li>' +
+        '<li>Toca al ave en el menú: se acicala, mira alrededor y salta. El sonido ambiente cambia con el mapa y el clima, y la música acelera con el nivel.</li>' +
+        '<li><b>Modo ahorro</b> (Ajustes): apaga clima, fauna y texturas finas. En Auto se activa solo si el equipo va justo o tiene poca batería.</li>' +
+        '</ul>',
+      'album',
+      '📖 Abrir álbum',
+    );
+    sec(
+      '🔥 Racha diaria',
+      '<ul>' +
+        '<li>Entra cada día y reclama el premio: crece durante 7 días y el día 7 trae escudo y piezas.</li>' +
+        '<li>Cada semana completa suma +10% a los premios (hasta +50%).</li>' +
+        '<li>Si fallas un día, se te perdona una vez cada 7 días. Si faltas más, la racha vuelve a empezar.</li>' +
+        '</ul>',
+    );
+    sec(
+      '🐦 Aves y pasivas',
+      '<ul>' +
+        '<li>Cada ave tiene una <b>pasiva</b>: más monedas, más XP, poderes más largos o más alcance. La ves en su tarjeta de la tienda.</li>' +
+        '<li>Las aves doradas mejoran su pasiva (×1.5) y las de temporada tienen la mejor.</li>' +
+        '<li>⭐ <b>Ave del mes</b>: cada mes rota un ave comprable; su pasiva vale el doble y cuesta 20% menos.</li>' +
+        '<li>Las pasivas no actúan en el tutorial ni en las partidas online.</li>' +
+        '</ul>',
+      'shop',
+      '🛒 Ir a la tienda',
+    );
+    sec(
+      '🛒 Tienda y ofertas',
+      '<ul>' +
+        '<li>Aves, sombreros, estelas, herramientas y cajas sorpresa. Cada semana se habilitan ítems nuevos.</li>' +
+        '<li>🔥 <b>Ofertas de hoy</b>: 3 artículos con 25% menos que cambian a medianoche.</li>' +
+        '<li>⚡ <b>Relámpago</b>: un artículo al 40% menos durante 1 hora al día (la hora aparece en su tarjeta).</li>' +
+        '<li>Los ítems del Pase Prémium y de temporada no se venden: se consiguen jugando.</li>' +
+        '<li>Puedes activar la <b>confirmación de compras</b> en Ajustes.</li>' +
+        '</ul>',
+      'shop',
+      '🛒 Abrir tienda',
     );
     sec(
       '🛠 Herramientas y durabilidad',
@@ -5155,9 +8497,11 @@ window.UI = (function () {
         '<li>Si llega a 0 queda <b>rota</b>: no se gasta ni se pierde, pero no funciona hasta repararla.</li>' +
         '<li><b>Mejorar</b> sube la durabilidad máxima y reduce el desgaste; los niveles altos piden piezas 🔩.</li>' +
         '</ul>',
+      'inventory',
+      '📦 Abrir inventario',
     );
     sec(
-      '🔩 Piezas y economía',
+      '🔩 Piezas, monedas y economía',
       '<ul>' +
         '<li>Ganas 1 pieza por vuelo, +1 al llegar a 20 puntos y +1 si bates tu récord.</li>' +
         '<li>Los precios de la tienda ya incluyen el reequilibrio de la Temporada 2026.</li>' +
@@ -5165,16 +8509,74 @@ window.UI = (function () {
         '</ul>',
     );
     sec(
-      '⚙️ Ajustes',
+      '🏡 Nido',
+      '<ul>' +
+        '<li>Tu nido se decora con fondos y objetos que compras o ganas en eventos.</li>' +
+        '<li>Los fondos de temporada solo se pueden comprar mientras dura su evento.</li>' +
+        '</ul>',
+      'home',
+      '🏡 Ir al nido',
+    );
+    sec(
+      '🎭 Eventos y temporadas',
+      '<ul>' +
+        '<li>🎄 <b>Navidad</b> (1 dic – 6 ene), 🎃 <b>Halloween</b> (15 oct – 2 nov) y 💘 <b>San Valentín</b> (1 – 16 feb) cambian la interfaz y traen aves, sombreros, estelas y decoración propios.</li>' +
+        '<li>Junta monedas durante la temporada para reclamar los niveles de premio.</li>' +
+        '<li>El equipo también lanza eventos con premio por tiempo limitado: míralos en <b>Eventos</b>.</li>' +
+        '</ul>',
+      'events',
+      '🎪 Ver eventos',
+    );
+    sec(
+      '🎯 Misiones, pase y logros',
+      '<ul>' +
+        '<li><b>Misiones</b>: objetivos diarios y semanales que dan monedas, XP y piezas.</li>' +
+        '<li><b>Pase de vuelo</b>: sube de nivel jugando y reclama recompensas; el Prémium añade ítems exclusivos.</li>' +
+        '<li><b>Logros</b> y <b>Récords</b>: tu mejor marca y el ranking de la comunidad.</li>' +
+        '</ul>',
+      'missions',
+      '🎯 Ver misiones',
+    );
+    sec(
+      '📰 Novedades y avisos',
+      '<ul>' +
+        '<li>En <b>Novedades</b> verás las actualizaciones y los avisos del equipo.</li>' +
+        '<li>Si hay mantenimiento, la sección afectada muestra un aviso y vuelve sola al terminar.</li>' +
+        '</ul>',
+      'news',
+      '📰 Abrir novedades',
+    );
+    sec(
+      '👤 Cuenta y guardado',
+      '<ul>' +
+        '<li>Tu progreso se guarda en este dispositivo al instante.</li>' +
+        '<li>Vincula tu <b>cuenta</b> para guardarlo en la nube, jugar online, usar amigos, clanes y récords, y recuperarlo en otro dispositivo.</li>' +
+        '<li>Si borras los datos del sitio o usas modo incógnito sin cuenta vinculada, el progreso local se pierde.</li>' +
+        '</ul>',
+      'profile',
+      '👤 Abrir perfil',
+    );
+    sec(
+      '⚙️ Ajustes e idioma',
       '<ul>' +
         '<li>Volumen general, efectos y música; sensibilidad, límite de FPS y pantalla completa.</li>' +
         '<li>Notificaciones, animaciones de interfaz y confirmación de compras.</li>' +
-        '<li>Todo se guarda al instante en este dispositivo.</li>' +
+        '<li><b>Idioma</b>: Español, English o Português (menús y textos principales).</li>' +
         '</ul>',
+      'settings',
+      '⚙️ Abrir ajustes',
     );
     sec(
-      '💾 Guardado',
-      '<p>El progreso se guarda en <b>localStorage</b> de este navegador. Si borras los datos del sitio o usas modo incógnito, se pierde. No hay cuentas ni servidores.</p>',
+      '💬 Soporte y reportes',
+      '<ul>' +
+        '<li>¿Tienes una idea o un problema? En Ajustes → <b>Escribir al equipo</b> envía tu mensaje y verás la respuesta ahí mismo.</li>' +
+        '<li>Para reportar a un jugador usa el botón 🚩 en las salas o en la lista de amigos.</li>' +
+        '<li>Si algo falla, indica en tu mensaje qué estabas haciendo' +
+        (ver ? ' y la versión (' + ver + ')' : '') +
+        '.</li>' +
+        '</ul>',
+      'support',
+      '💬 Escribir al equipo',
     );
 
     const actions = document.createElement('div');
@@ -5188,10 +8590,10 @@ window.UI = (function () {
     };
     const b2 = document.createElement('button');
     b2.className = 'btn';
-    b2.textContent = '⚙️ Ajustes';
+    b2.textContent = '🎓 Repetir tutorial';
     b2.onclick = () => {
       SND.sfx.click();
-      openGeneric('settings');
+      if (window.UI && UI.startTutorialPlay) UI.startTutorialPlay();
     };
     actions.appendChild(b1);
     actions.appendChild(b2);
@@ -5378,6 +8780,32 @@ window.UI = (function () {
     gfxRow.appendChild(pick2);
     gGame.appendChild(gfxRow);
 
+    // Modo ahorro: apaga adornos pesados (clima, fauna, texturas finas)
+    const lpRow = document.createElement('div');
+    lpRow.className = 'set-row';
+    lpRow.innerHTML = '<span>🔋 Modo ahorro</span>';
+    const lpPick = document.createElement('div');
+    lpPick.className = 'set-pick';
+    [
+      ['auto', 'Auto'],
+      ['on', 'Siempre'],
+      ['off', 'Nunca'],
+    ].forEach((g) => {
+      const b = document.createElement('button');
+      b.textContent = g[1];
+      b.className = (s.set.lowpower || 'auto') === g[0] ? 'active' : '';
+      b.onclick = () => {
+        SAVE.setSetting('lowpower', g[0]);
+        if (window.PERF) PERF.setMode(g[0]);
+        renderSettings();
+        SND.sfx.click();
+        toast('Modo ahorro: ' + g[1], 'info');
+      };
+      lpPick.appendChild(b);
+    });
+    lpRow.appendChild(lpPick);
+    gGame.appendChild(lpRow);
+
     // Estilo artístico del ave/escenario: vectorial clásico o retro pixel-art HD
     const styleRow = document.createElement('div');
     styleRow.className = 'set-row';
@@ -5470,17 +8898,36 @@ window.UI = (function () {
 
     // Idioma: solo español por ahora (se muestra deshabilitado, sin simularlo)
     const langRow = document.createElement('div');
-    langRow.className = 'set-row disabled';
+    langRow.className = 'set-row';
     langRow.innerHTML = '<span>🌐 Idioma</span>';
     const langWrap = document.createElement('div');
     langWrap.className = 'set-pick';
-    const langBtn = document.createElement('button');
-    langBtn.textContent = 'Español (único)';
-    langBtn.disabled = true;
-    langBtn.className = 'active';
-    langWrap.appendChild(langBtn);
+    [['es', 'Español'], ['en', 'English'], ['pt', 'Português']].forEach((l) => {
+      const lb = document.createElement('button');
+      lb.textContent = l[1];
+      lb.setAttribute('data-noi18n', '1');
+      lb.className = window.I18N && I18N.lang === l[0] ? 'active' : '';
+      lb.onclick = () => {
+        if (window.I18N) I18N.set(l[0]);
+        SND.sfx.click();
+        renderSettings();
+      };
+      langWrap.appendChild(lb);
+    });
     langRow.appendChild(langWrap);
     gGame.appendChild(langRow);
+    const supRow = document.createElement('div');
+    supRow.className = 'set-row';
+    supRow.innerHTML = '<span>💬 Soporte y sugerencias</span>';
+    const supBtn = document.createElement('button');
+    supBtn.className = 'btn btn-small';
+    supBtn.textContent = 'Escribir al equipo';
+    supBtn.onclick = () => {
+      SND.sfx.click();
+      openGeneric('support');
+    };
+    supRow.appendChild(supBtn);
+    gGame.appendChild(supRow);
     const langNote = document.createElement('div');
     langNote.className = 'set-note';
     langNote.textContent =
@@ -5869,6 +9316,31 @@ window.UI = (function () {
       '<h3>MISIONES DIARIAS, SEMANALES Y ESPECIALES</h3><div style="font-size:13px;color:#dbe7ff">Completa misiones y reclama recompensas 🪙. <b>Hechas: ' +
       done +
       '</b></div>';
+    const readyList = DAT.MISSIONS.filter(
+      (m) => !m.adminDisabled && !SAVE.missionDoneToday(m) && SAVE.missionProgress(m) >= m.target,
+    );
+    if (readyList.length) {
+      const all = document.createElement('button');
+      all.className = 'btn btn-play';
+      all.style.marginTop = '8px';
+      all.textContent = '🎁 Reclamar todo (' + readyList.length + ')';
+      all.onclick = () => {
+        let n = 0;
+        readyList.forEach((m) => {
+          if (SAVE.claimMission(m)) n++;
+        });
+        if (n) {
+          toast('¡' + n + ' misiones reclamadas!', 'good');
+          SND.sfx.level();
+          celebrate('¡' + n + ' misiones!', '📋', n > 2);
+          SAVE.checkAch().forEach((a) => popAch(a));
+          refreshHome();
+          keepPlace(renderMissions);
+          decoratePanel('missions');
+        }
+      };
+      head.appendChild(all);
+    }
     body.appendChild(head);
 
     const groups = [
@@ -5932,7 +9404,8 @@ window.UI = (function () {
           if (r) {
             toast('¡Misión completada! ' + missionRewardText(r.reward), 'good');
             SND.sfx.level();
-            renderMissions();
+            celebrate('¡Misión cumplida!', '✅', false);
+            keepPlace(renderMissions);
             refreshHome();
           }
           SAVE.checkAch().forEach((a) => popAch(a));
@@ -6006,7 +9479,7 @@ window.UI = (function () {
         if (n) {
           SND.sfx.level();
           toast('+' + n + ' recompensas reclamadas', 'good');
-          renderPass();
+          keepPlace(renderPass);
           refreshHome();
         }
         SAVE.checkAch().forEach((a) => popAch(a));
@@ -6079,7 +9552,7 @@ window.UI = (function () {
             'good',
           );
           SND.sfx.level();
-          renderPass();
+          keepPlace(renderPass);
           refreshHome();
         }
         SAVE.checkAch().forEach((a) => popAch(a));
@@ -6179,7 +9652,7 @@ window.UI = (function () {
           if (res.ok) {
             SND.sfx.buy();
             toast('¡Pase Prémium desbloqueado! 💎', 'good');
-            renderPass();
+            keepPlace(renderPass);
             refreshHome();
             $('genCoins').textContent = SAVE.get().coins;
           } else if (res.msg === 'no_money') {
@@ -6241,6 +9714,7 @@ window.UI = (function () {
   /* ---------- HOGAR: nido, incubadora y decoración ---------- */
   function renderHome(initialTab) {
     const body = $('genBody');
+    body.innerHTML = ''; // re-entradas (comprar/equipar) no duplican las pestañas
     const tabs = document.createElement('div');
     tabs.className = 'tabs shop-tabs';
     const cats = [
@@ -6249,6 +9723,7 @@ window.UI = (function () {
       ['decor', '🎨', 'Decoración'],
     ];
     let activeTab = initialTab && cats.some((c) => c[0] === initialTab) ? initialTab : 'nest';
+    panelTab.home = activeTab;
     const mkTabs = () => {
       tabs.innerHTML = '';
       cats.forEach((c) => {
@@ -6257,7 +9732,7 @@ window.UI = (function () {
         b.innerHTML =
           '<span class="tab-ico">' + c[1] + '</span><span class="tab-t">' + c[2] + '</span>';
         b.onclick = () => {
-          activeTab = c[0];
+          activeTab = panelTab.home = c[0];
           SND.sfx.click();
           mkTabs();
           drawTab();
@@ -6284,12 +9759,19 @@ window.UI = (function () {
     const s = SAVE.get();
     const ni = DAT.nestInfo(s.stats.coinsGot || 0);
     const cv = document.createElement('canvas');
-    cv.width = 360;
-    cv.height = 240;
-    cv.style.cssText = 'width:100%;max-width:360px;margin:0 auto;display:block;border-radius:16px;';
+    cv.width = 720;
+    cv.height = 480;
+    cv.style.cssText =
+      'width:100%;max-width:540px;height:auto;margin:0 auto;display:block;border-radius:22px;border:3px solid rgba(255,255,255,.85);box-shadow:0 12px 30px rgba(8,20,60,.45),0 0 0 4px rgba(255,214,102,.25),0 0 28px rgba(255,214,102,.25);';
     const c = cv.getContext('2d');
-    drawNestScene(c, cv.width, cv.height, Date.now());
+    drawNestScene(c, 2, performance.now());
     tb.appendChild(cv);
+    const loop = (t) => {
+      if (!cv.isConnected) return;
+      drawNestScene(c, 2, t);
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
 
     const info = document.createElement('div');
     info.className = 'panel-note';
@@ -6370,7 +9852,7 @@ window.UI = (function () {
       b.onclick = () => {
         SND.sfx.click();
         hatchEggAction(parseInt(b.getAttribute('data-hatch'), 10));
-        renderHome('eggs');
+        keepPlace(() => renderHome('eggs'));
       };
     });
     tb.appendChild(incub);
@@ -6416,7 +9898,9 @@ window.UI = (function () {
               '🥚 ' + e.name + ' incubando (' + e.mins + ' min) — vuelve luego para eclosionarlo',
               'good',
             );
-            renderHome('eggs');
+            keepPlace(() => renderHome('eggs'));
+            refreshHome();
+            $('genCoins').textContent = SAVE.get().coins;
           } else {
             SND.sfx.deny();
             toast(r.msg === 'no_money' ? 'No tienes suficientes monedas 💤' : r.msg, '');
@@ -6453,6 +9937,9 @@ window.UI = (function () {
       ['floor', '🧺 Suelo'],
       ['poster', '🪧 Póster'],
       ['rug', '🧵 Alfombra'],
+      ['plant', '🪴 Plantas'],
+      ['prop', '🏡 Adornos'],
+      ['light', '💡 Luces'],
     ];
     cats.forEach((cat) => {
       const sec = document.createElement('div');
@@ -6462,7 +9949,7 @@ window.UI = (function () {
       const grid = document.createElement('div');
       grid.className = 'items';
       DAT.decorsByCat(cat[0])
-        .filter((d) => !d.adminDisabled)
+        .filter((d) => !d.adminDisabled && (!d.theme || SAVE.isDecorOwned(d.id) || DAT.themeActive(d.theme)))
         .forEach((d) => {
           const owned = SAVE.isDecorOwned(d.id);
           const equipped = s.nest.decor[cat[0]] === d.id;
@@ -6510,7 +9997,8 @@ window.UI = (function () {
               }
               SAVE.equipDecor(cat[0], d.id);
               refreshHome();
-              renderHome('decor');
+              keepPlace(() => renderHome('decor'));
+              $('genCoins').textContent = SAVE.get().coins;
             };
             if (!owned && d.price > 0 && s.set.confirmBuy) {
               confirmAction(
@@ -6531,6 +10019,9 @@ window.UI = (function () {
     showLoading,
     showHome,
     refreshHome,
+    startTutorialPlay,
+    openDailyStreak,
+    applyThemeLook,
     setHudVisible,
     showStartHint,
     setPaused,
@@ -6539,9 +10030,16 @@ window.UI = (function () {
     updateEffectTimers,
     showGameOver,
     showModeClear,
+    rematchPending,
+    rematchGo,
+    rematchStop,
+    pvpCountdown,
     toast,
+    celebrate,
+    albumToast,
     confirm,
     openGeneric,
+    refreshOpenPanel,
     closeGeneric,
     showModePick,
     closeModePick,

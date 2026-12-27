@@ -1,6 +1,7 @@
 /* Progreso persistente: monedas, XP, niveles, logros, tienda, ajustes */
 window.SAVE = (function () {
   'use strict';
+  const MAX_TOOL_EQUIP = 3; // herramientas equipadas a la vez
 
   const KEY = 'piovuelo_v1';
   const DEFAULT_PERKS = { coins: 80 };
@@ -197,6 +198,8 @@ window.SAVE = (function () {
       },
       toolUp: {}, // nivel de mejora por herramienta (0..8)
       toolMode: {}, // 'auto' | 'manual' por herramienta (default auto)
+      toolSeen: null, // herramientas ya consideradas para equipar solas
+      toolEquip: null, // herramientas equipadas (máx. 3 tipos); null = sin migrar
       toolDur: {}, // durabilidad actual por herramienta
       dailyC: { date: '', best: 0, played: false },
       dailyH: {},
@@ -234,8 +237,12 @@ window.SAVE = (function () {
         goalPipes: 12,
         radar: radarDefaults(),
         artStyle: 'classic', // 'classic' (vectorial) o 'pixel' (retro pixel-art HD)
+        lowpower: 'auto', // modo ahorro: auto | on | off
       },
       tutorialDone: false,
+      clan: { wk: '', coins: 0, claimed: '' }, // monedas de la semana para el clan
+      album: { found: {}, claimed: {} }, // álbum de hallazgos (fauna, clima, corrientes, mapas, aves)
+      theme: { key: '', coins: 0, claimed: [] }, // progreso de la temporada temática activa
       registrationPrompted: false, // ya se ofreció crear cuenta en el primer vuelo
       history: [], // últimas compras/mejoras/reparaciones (máx. 30)
       dailyM: { date: '', claimed: [] },
@@ -252,6 +259,8 @@ window.SAVE = (function () {
       passPremiumClaimed: [],
       seasonClaimed: [],
       lastDaily: '',
+      graceUsed: '',
+      h2h: {},
       dailyStreak: 0,
       firstRun: true,
       // Identidad local + ranking de este dispositivo (no hay servidor)
@@ -268,8 +277,19 @@ window.SAVE = (function () {
           floor: 'fl-pasto',
           poster: 'po-estrella',
           rug: 'rug-nada',
+          plant: 'pl-nada',
+          light: 'li-nada',
+          prop: 'pr-nada',
         },
-        decorOwned: ['bg-cielo', 'fl-pasto', 'po-estrella', 'rug-nada'],
+        decorOwned: [
+          'bg-cielo',
+          'fl-pasto',
+          'po-estrella',
+          'rug-nada',
+          'pl-nada',
+          'li-nada',
+          'pr-nada',
+        ],
         eggs: [],
       },
     };
@@ -552,6 +572,23 @@ window.SAVE = (function () {
           data.stats.toolsRepaired = 0;
         if (typeof data.toolUp !== 'object' || !data.toolUp) data.toolUp = {};
         if (typeof data.toolMode !== 'object' || !data.toolMode) data.toolMode = {};
+        // Equipadas: máximo 3 tipos distintos. Partidas antiguas: se equipan las 3 primeras que tenga.
+        if (!Array.isArray(data.toolEquip)) {
+          data.toolEquip = [];
+          DAT.TOOLS.forEach((t) => {
+            if (data.toolEquip.length < MAX_TOOL_EQUIP && (data.items[t.key] || 0) > 0)
+              data.toolEquip.push(t.key);
+          });
+        }
+        if (!Array.isArray(data.toolSeen)) {
+          data.toolSeen = [];
+          DAT.TOOLS.forEach((t) => {
+            if ((data.items[t.key] || 0) > 0) data.toolSeen.push(t.key);
+          });
+        }
+        data.toolEquip = data.toolEquip
+          .filter((k, i, a) => a.indexOf(k) === i && DAT.TOOLS.some((t) => t.key === k))
+          .slice(0, MAX_TOOL_EQUIP);
         if (typeof data.toolDur !== 'object' || !data.toolDur) data.toolDur = {};
         // valida niveles y durabilidad; las herramientas nuevas arrancan al máximo
         DAT.TOOLS.forEach((t) => {
@@ -600,6 +637,27 @@ window.SAVE = (function () {
           .filter((h) => h && typeof h === 'object' && typeof h.k === 'string')
           .slice(0, 30);
         data.tutorialDone = data.tutorialDone === true;
+        if (!data.theme || typeof data.theme !== 'object') data.theme = { key: '', coins: 0, claimed: [] };
+        data.theme.key = String(data.theme.key || '');
+        data.theme.coins = Math.max(0, Math.floor(num(data.theme.coins)));
+        if (!Array.isArray(data.theme.claimed)) data.theme.claimed = [];
+        if (!data.clan || typeof data.clan !== 'object') data.clan = { wk: '', coins: 0, claimed: '' };
+        data.clan.wk = String(data.clan.wk || '').slice(0, 10);
+        data.clan.coins = Math.max(0, Math.min(1000000, Math.floor(num(data.clan.coins))));
+        data.clan.claimed = String(data.clan.claimed || '').slice(0, 10);
+        if (!data.album || typeof data.album !== 'object' || Array.isArray(data.album)) data.album = { found: {}, claimed: {} };
+        ['found', 'claimed'].forEach((k) => {
+          const src = data.album[k];
+          const out = {};
+          if (src && typeof src === 'object' && !Array.isArray(src)) {
+            Object.keys(src)
+              .slice(0, 300)
+              .forEach((id) => {
+                if (/^[a-z]_?[A-Za-z0-9_]{1,40}$/.test(id) || /^[a-z]+:\d{1,3}$/.test(id)) out[id] = Math.floor(num(src[id])) || 1;
+              });
+          }
+          data.album[k] = out;
+        });
         data.registrationPrompted = data.registrationPrompted === true;
         if (!Array.isArray(data.history)) data.history = [];
         if (!data.dailyC || typeof data.dailyC !== 'object')
@@ -616,6 +674,8 @@ window.SAVE = (function () {
         if (!Array.isArray(data.best3)) data.best3 = [];
         data.best3 = data.best3.filter((e) => e && typeof e.s === 'number').slice(0, 3);
         if (typeof data.lastDaily !== 'string') data.lastDaily = '';
+        if (typeof data.graceUsed !== 'string') data.graceUsed = '';
+        if (!data.h2h || typeof data.h2h !== 'object' || Array.isArray(data.h2h)) data.h2h = {};
         if (typeof data.dailyStreak !== 'number') data.dailyStreak = 0;
         if (!data.set) data.set = defaults().set;
         [
@@ -640,6 +700,7 @@ window.SAVE = (function () {
           'confirmBuy',
           'goalPipes',
           'radar',
+          'lowpower',
         ].forEach((k) => {
           if (data.set[k] === undefined) data.set[k] = defaults().set[k];
         });
@@ -698,8 +759,8 @@ window.SAVE = (function () {
           if (!data.nest.decor || typeof data.nest.decor !== 'object')
             data.nest.decor = defaults().nest.decor;
           else {
-            ['bg', 'floor', 'poster', 'rug'].forEach((cat) => {
-              if (!data.nest.decor[cat] || !DAT.getDecor(data.nest.decor[cat]).cat)
+            ['bg', 'floor', 'poster', 'rug', 'plant', 'light', 'prop'].forEach((cat) => {
+              if (!data.nest.decor[cat] || DAT.getDecor(data.nest.decor[cat]).cat !== cat)
                 data.nest.decor[cat] = defaults().nest.decor[cat];
             });
           }
@@ -1037,6 +1098,9 @@ window.SAVE = (function () {
   /* --- Stats --- */
   function endRun(score, pipesPassed, coinsGot, timeSec, distMeters, modeName, meta) {
     data.stats.flights += 1;
+    try {
+      if (window.CLOUD && CLOUD.clanSync) CLOUD.clanSync(clanState().wk, clanState().coins, true);
+    } catch (e) {}
     data.stats.pipes += pipesPassed;
     data.stats.timePlayed += Math.floor(timeSec);
     data.stats.coinsGot += coinsGot;
@@ -1401,13 +1465,15 @@ window.SAVE = (function () {
     if (!item) return { ok: false, msg: 'No existe' };
     if (item.adminDisabled) return { ok: false, msg: 'No disponible' };
     if (DAT.isExclusive && DAT.isExclusive(item)) return { ok: false, msg: 'exclusivo' };
+    if (item.theme) return { ok: false, msg: 'Solo en el evento de temporada' };
     if (item.week && !DAT.isUnlocked(item))
       return { ok: false, msg: 'Se habilitará en la ' + DAT.weekLabel(item) };
-    if (data.coins < item.price) return { ok: false, msg: 'no_money' };
-    data.coins -= item.price;
-    data.stats.spent = (data.stats.spent || 0) + item.price;
+    const price = type === 'map' || !DAT.dealPrice ? item.price : DAT.dealPrice(type, item);
+    if (data.coins < price) return { ok: false, msg: 'no_money' };
+    data.coins -= price;
+    data.stats.spent = (data.stats.spent || 0) + price;
     data[cat.list].push({ id });
-    pushHistory('compra', item.name, item.price + ' 🪙');
+    pushHistory('compra', item.name, price + ' 🪙');
     save();
     if (window.CLOUD && typeof CLOUD.recordPurchase === 'function')
       CLOUD.recordPurchase(type, item.id, item.price);
@@ -1465,7 +1531,7 @@ window.SAVE = (function () {
     // skin cualquiera (el patrón rng de spawnMega). 5% por defecto.
     if (Math.random() * 100 < goldenChancePct) {
       // Las skins exclusivas del Pase no pueden salir en dorado ni en la caja.
-      const goldPool = DAT.SKINS.filter((s) => !DAT.isExclusive(s));
+      const goldPool = DAT.SKINS.filter((s) => !DAT.isExclusive(s) && !s.theme);
       const base = goldPool[Math.floor(Math.random() * goldPool.length)];
       const gold = DAT.getSkin(base.id + '-gold');
       if (!owns(data.skinsOwned, gold.id)) data.skinsOwned.push({ id: gold.id });
@@ -1475,13 +1541,13 @@ window.SAVE = (function () {
     }
     const pool = [];
     DAT.SKINS.forEach((s) => {
-      if (!DAT.isExclusive(s) && !owns(data.skinsOwned, s.id)) pool.push({ kind: 'skin', item: s });
+      if (!DAT.isExclusive(s) && !s.theme && !owns(data.skinsOwned, s.id)) pool.push({ kind: 'skin', item: s });
     });
     DAT.HATS.forEach((h) => {
-      if (!DAT.isExclusive(h) && !owns(data.hatsOwned, h.id)) pool.push({ kind: 'hat', item: h });
+      if (!DAT.isExclusive(h) && !h.theme && !owns(data.hatsOwned, h.id)) pool.push({ kind: 'hat', item: h });
     });
     DAT.EFFECTS.forEach((f) => {
-      if (!DAT.isExclusive(f) && !owns(data.fxOwned, f.id)) pool.push({ kind: 'fx', item: f });
+      if (!DAT.isExclusive(f) && !f.theme && !owns(data.fxOwned, f.id)) pool.push({ kind: 'fx', item: f });
     });
     if (pool.length === 0) {
       data.coins += 100; // consolación: ya lo tienes todo
@@ -1526,6 +1592,7 @@ window.SAVE = (function () {
     data.stats.spent = (data.stats.spent || 0) + tool.price;
     data.stats.toolsBought = (data.stats.toolsBought || 0) + 1;
     data.items[tool.key] = (data.items[tool.key] || 0) + 1;
+    if (Array.isArray(data.toolEquip) && data.toolEquip.length < MAX_TOOL_EQUIP && data.toolEquip.indexOf(tool.key) === -1) data.toolEquip.push(tool.key);
     // comprar también deja la herramienta un poco más entera (nunca pasa del máximo)
     const max = DAT.toolMaxDur(tool.key, toolLevel(tool.key));
     data.toolDur[tool.key] = Math.min(max, toolDur(tool.key) + 1);
@@ -1642,6 +1709,51 @@ window.SAVE = (function () {
       max: newMax,
       wear: toolWear(key),
     };
+  }
+  // Una herramienta que llega por primera vez (compra, pase, regalo) se equipa
+  // sola si hay casilla libre; si el jugador la quita, no vuelve sola.
+  function autoEquipNew(key) {
+    if (!Array.isArray(data.toolEquip)) data.toolEquip = [];
+    if (!Array.isArray(data.toolSeen)) data.toolSeen = [];
+    if ((data.items[key] || 0) <= 0) {
+      // sin existencias: libera la casilla y, al volver a tenerla, se equipa de nuevo
+      const i = data.toolEquip.indexOf(key);
+      if (i !== -1) data.toolEquip.splice(i, 1);
+      const j = data.toolSeen.indexOf(key);
+      if (j !== -1) data.toolSeen.splice(j, 1);
+      return;
+    }
+    if (data.toolSeen.indexOf(key) !== -1) return;
+    data.toolSeen.push(key);
+    if (data.toolEquip.length < MAX_TOOL_EQUIP && data.toolEquip.indexOf(key) === -1)
+      data.toolEquip.push(key);
+  }
+  function toolEquipped(key) {
+    autoEquipNew(key);
+    return data.toolEquip.indexOf(key) !== -1;
+  }
+  function toolEquipList() {
+    DAT.TOOLS.forEach((t) => autoEquipNew(t.key));
+    return data.toolEquip.slice();
+  }
+  function equipTool(key) {
+    if (!DAT.TOOLS.some((t) => t.key === key)) return { ok: false, msg: 'No existe' };
+    if (!Array.isArray(data.toolEquip)) data.toolEquip = [];
+    if (!Array.isArray(data.toolSeen)) data.toolSeen = [];
+    if (data.toolSeen.indexOf(key) === -1) data.toolSeen.push(key);
+    if (data.toolEquip.indexOf(key) !== -1) return { ok: true, list: toolEquipList() };
+    if (data.toolEquip.length >= MAX_TOOL_EQUIP) return { ok: false, msg: 'full', list: toolEquipList() };
+    data.toolEquip.push(key);
+    save();
+    return { ok: true, list: toolEquipList() };
+  }
+  function unequipTool(key) {
+    if (!Array.isArray(data.toolEquip)) data.toolEquip = [];
+    if (!Array.isArray(data.toolSeen)) data.toolSeen = [];
+    if (data.toolSeen.indexOf(key) === -1) data.toolSeen.push(key);
+    data.toolEquip = data.toolEquip.filter((k) => k !== key);
+    save();
+    return toolEquipList();
   }
   function toolModeVal(key) {
     return data.toolMode[key] === 'manual' ? 'manual' : 'auto';
@@ -1762,6 +1874,165 @@ window.SAVE = (function () {
     save();
     return data.set;
   }
+
+  /* --- Temporadas temáticas (Navidad, Halloween, San Valentín) --- */
+  function themeState() {
+    const a = DAT.activeTheme();
+    if (!a) return null;
+    if (data.theme.key !== a.key) data.theme = { key: a.key, coins: 0, claimed: [] };
+    return a;
+  }
+
+  // ---- Clanes (v3.26): monedas ganadas esta semana + premio semanal ----
+  function weekKeyOf(now) {
+    const d = new Date(now || Date.now());
+    const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    const dn = t.getUTCDay() || 7;
+    t.setUTCDate(t.getUTCDate() + 4 - dn);
+    const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
+    const w = Math.ceil(((t - y0) / 86400000 + 1) / 7);
+    return t.getUTCFullYear() + '-W' + (w < 10 ? '0' : '') + w;
+  }
+  function clanState(now) {
+    const wk = weekKeyOf(now);
+    if (data.clan.wk !== wk) data.clan = { wk: wk, coins: 0, claimed: data.clan.claimed || '' };
+    return data.clan;
+  }
+  function clanAddCoins(n) {
+    const c = clanState();
+    c.coins = Math.min(1000000, c.coins + Math.max(0, Math.floor(num(n))));
+    scheduleSave();
+  }
+  function clanInfo(now) {
+    const c = clanState(now);
+    return { wk: c.wk, coins: c.coins, claimed: c.claimed === c.wk };
+  }
+  // ---- Álbum de hallazgos (v3.30) ----
+  function albumFind(id) {
+    if (typeof id !== 'string' || !/^[a-z]_[A-Za-z0-9_]{1,40}$/.test(id)) return false;
+    if (!data.album) data.album = { found: {}, claimed: {} };
+    if (data.album.found[id]) return false;
+    data.album.found[id] = Date.now();
+    scheduleSave();
+    try {
+      if (window.UI && UI.albumToast) UI.albumToast(id);
+    } catch (e) {}
+    return true;
+  }
+  function albumInfo() {
+    const f = (data.album && data.album.found) || {};
+    const c = (data.album && data.album.claimed) || {};
+    return DAT.albumSets().map((st) => {
+      const have = st.items.filter((it) => f[it.id]).length;
+      return {
+        id: st.id,
+        name: st.name,
+        icon: st.icon,
+        have: have,
+        total: st.items.length,
+        items: st.items.map((it) => Object.assign({ found: !!f[it.id] }, it)),
+        tiers: st.tiers.map((t) => ({ key: st.id + ':' + t.n, n: Math.min(t.n, st.items.length), coins: t.coins, parts: t.parts, done: have >= Math.min(t.n, st.items.length), claimed: !!c[st.id + ':' + t.n] })),
+      };
+    });
+  }
+  function albumClaim(setId, key) {
+    const st = albumInfo().find((x) => x.id === setId);
+    if (!st) return null;
+    const t = st.tiers.find((x) => x.key === key);
+    if (!t || !t.done || data.album.claimed[key]) return null;
+    data.album.claimed[key] = Date.now();
+    if (t.coins) addCoins(t.coins);
+    if (t.parts) data.parts = (data.parts || 0) + t.parts;
+    pushHistory('recompensa', 'Álbum: ' + st.name, '+' + t.coins + ' 🪙' + (t.parts ? ' +' + t.parts + ' 🔩' : ''));
+    save();
+    return { coins: t.coins, parts: t.parts };
+  }
+  // Premio: 150 monedas + 1 pieza, una vez por semana, cuando la meta del clan se cumple.
+  function claimClanReward(totalCoins, goal) {
+    const c = clanState();
+    if (c.claimed === c.wk || !(goal > 0) || totalCoins < goal) return null;
+    c.claimed = c.wk;
+    addCoins(150);
+    data.parts = (data.parts || 0) + 1;
+    pushHistory('recompensa', 'Meta semanal del clan', '+150 🪙 +1 🔩');
+    save();
+    return { coins: 150, parts: 1 };
+  }
+  function themeAddCoins(n) {
+    const a = themeState();
+    if (!a) return;
+    data.theme.coins += Math.max(0, Math.floor(num(n)));
+    scheduleSave();
+  }
+  function themeInfo() {
+    const a = themeState();
+    if (!a) return null;
+    return { active: a, coins: data.theme.coins, claimed: data.theme.claimed.slice() };
+  }
+  function claimThemeTier(i) {
+    const a = themeState();
+    if (!a) return null;
+    const t = a.theme.tiers[i];
+    if (!t || data.theme.coins < t.need || data.theme.claimed.indexOf(i) !== -1) return null;
+    data.theme.claimed.push(i);
+    grantReward(t);
+    if (t.skin) {
+      // las aves temáticas son exclusivas: se entregan directamente
+      if (!owns(data.skinsOwned, t.skin)) data.skinsOwned.push({ id: t.skin });
+    }
+    if (t.decor && !owns(data.nest.decorOwned, t.decor)) data.nest.decorOwned.push(t.decor);
+    pushHistory('recompensa', a.theme.name, 'nivel ' + (i + 1));
+    save();
+    return t;
+  }
+  function buyTheme(type, id) {
+    const a = themeState();
+    if (maintenanceShop) return { ok: false, msg: maintMsg('La tienda está en mantenimiento.') };
+    if (type === 'decor') {
+      const d = DAT.getDecor(id);
+      if (!d || !d.theme) return { ok: false, msg: 'No existe' };
+      if (!a || a.theme.id !== d.theme) return { ok: false, msg: 'Fuera de temporada' };
+      return buyDecor(id);
+    }
+    const lists = { skin: ['skinsOwned', DAT.SKINS], hat: ['hatsOwned', DAT.HATS], fx: ['fxOwned', DAT.EFFECTS] };
+    const L = lists[type];
+    if (!L) return { ok: false, msg: 'Error' };
+    const item = L[1].find((i) => i.id === id);
+    if (!item || !item.theme) return { ok: false, msg: 'No existe' };
+    if (!a || a.theme.id !== item.theme) return { ok: false, msg: 'Fuera de temporada' };
+    if (owns(data[L[0]], id)) return { ok: false, msg: 'Ya lo tienes' };
+    if (data.coins < item.price) return { ok: false, msg: 'no_money' };
+    data.coins -= item.price;
+    data.stats.spent = (data.stats.spent || 0) + item.price;
+    data[L[0]].push({ id });
+    pushHistory('compra', item.name, item.price + ' 🪙');
+    save();
+    if (window.CLOUD && typeof CLOUD.recordPurchase === 'function')
+      CLOUD.recordPurchase(type, item.id, item.price);
+    return { ok: true, item };
+  }
+  /* Marcador cara a cara con amigos (solo duelos 1 contra 1 online) */
+  function recordH2H(uid, name, result) {
+    uid = String(uid || '');
+    if (!uid) return;
+    if (!data.h2h || typeof data.h2h !== 'object') data.h2h = {};
+    const e = data.h2h[uid] || { w: 0, l: 0, d: 0, name: '', at: 0 };
+    if (result === 'win') e.w++;
+    else if (result === 'lose') e.l++;
+    else e.d++;
+    e.name = String(name || e.name || 'Jugador').slice(0, 16);
+    e.at = Date.now();
+    data.h2h[uid] = e;
+    const ks = Object.keys(data.h2h);
+    if (ks.length > 40) {
+      ks.sort((a, b) => data.h2h[a].at - data.h2h[b].at);
+      delete data.h2h[ks[0]];
+    }
+    save();
+  }
+  function getH2H(uid) {
+    return (data.h2h && data.h2h[uid]) || null;
+  }
   function finishTutorial() {
     data.tutorialDone = true;
     save();
@@ -1780,27 +2051,59 @@ window.SAVE = (function () {
   function todayStr(d) {
     return d.getFullYear() + '-' + padN(d.getMonth() + 1) + '-' + padN(d.getDate());
   }
+  /* Ciclo de 7 días: el premio crece y el día 7 trae escudo y piezas.
+     Cada ciclo completado suma +10 % (máx. +50 %). Si fallas UN día se perdona
+     (como máximo una vez cada 7 días) para que la racha no duela tanto. */
+  const DAILY_CYCLE = [
+    { coins: 40 },
+    { coins: 60 },
+    { coins: 80 },
+    { coins: 100 },
+    { coins: 130 },
+    { coins: 160 },
+    { coins: 250, shields: 1, parts: 2 },
+  ];
+  function daysBetween(a, b) {
+    const pa = String(a || '').split('-').map(Number);
+    const pb = String(b || '').split('-').map(Number);
+    if (pa.length !== 3 || pb.length !== 3) return 999;
+    return Math.round((Date.UTC(pb[0], pb[1] - 1, pb[2]) - Date.UTC(pa[0], pa[1] - 1, pa[2])) / 86400000);
+  }
+  function dailyReward(streak) {
+    const day = ((streak - 1) % 7) + 1;
+    const base = DAILY_CYCLE[day - 1];
+    const cycles = Math.floor((streak - 1) / 7);
+    const mult = 1 + Math.min(5, cycles) * 0.1;
+    const r = { coins: Math.round(base.coins * mult) };
+    if (base.shields) r.shields = base.shields;
+    if (base.parts) r.parts = base.parts;
+    return { day: day, reward: r };
+  }
   function dailyInfo() {
-    const now = new Date();
-    const today = todayStr(now);
-    if (data.lastDaily === today) return { ready: false, streak: data.dailyStreak || 1 };
-    const y = new Date(now);
-    y.setDate(now.getDate() - 1);
-    const yesterday = todayStr(y);
-    const streak = data.lastDaily === yesterday ? (data.dailyStreak || 0) + 1 : 1;
-    return { ready: true, streak: streak };
+    const today = todayStr(new Date());
+    const last = data.lastDaily;
+    if (last === today) return { ready: false, streak: data.dailyStreak || 1, day: (((data.dailyStreak || 1) - 1) % 7) + 1 };
+    const gap = last ? daysBetween(last, today) : 999;
+    let streak = 1;
+    let graced = false;
+    if (gap === 1) streak = (data.dailyStreak || 0) + 1;
+    else if (gap === 2 && (data.dailyStreak || 0) > 0 && daysBetween(data.graceUsed || '2000-01-01', today) >= 7) {
+      streak = (data.dailyStreak || 0) + 1;
+      graced = true;
+    }
+    const dr = dailyReward(streak);
+    return { ready: true, streak: streak, day: dr.day, reward: dr.reward, graced: graced };
   }
   function claimDaily() {
     const info = dailyInfo();
     if (!info.ready) return null;
-    const bonus = info.streak % 7 === 0 ? 50 : 0;
-    const reward = 20 + info.streak * 10 + bonus;
     data.lastDaily = todayStr(new Date());
     data.dailyStreak = info.streak;
+    if (info.graced) data.graceUsed = data.lastDaily;
     data.stats.dailyClaimed = (data.stats.dailyClaimed || 0) + 1;
-    addCoins(reward);
+    grantReward(info.reward);
     save();
-    return { streak: info.streak, reward: reward, bonus: bonus };
+    return { streak: info.streak, day: info.day, reward: info.reward.coins, full: info.reward, graced: info.graced, bonus: info.reward.shields ? 1 : 0 };
   }
   /* Eventos publicados desde el panel admin (colección adminEvents).
      Antes solo se mostraban como aviso: la recompensa nunca se entregaba.
@@ -2459,6 +2762,8 @@ window.SAVE = (function () {
     const d = DAT.getDecor(id);
     if (!d) return { ok: false, msg: 'No existe' };
     if (d.adminDisabled) return { ok: false, msg: 'No disponible' };
+    if (d.theme && !DAT.themeActive(d.theme))
+      return { ok: false, msg: 'Fuera de temporada' };
     if (owns(data.nest.decorOwned, id)) return { ok: false, msg: 'Ya lo tienes' };
     if (data.coins < d.price) return { ok: false, msg: 'no_money' };
     data.coins -= d.price;
@@ -2606,6 +2911,11 @@ window.SAVE = (function () {
     toolUpParts,
     upToolLevel,
     toolModeVal,
+    toolEquipped,
+    toolEquipList,
+    equipTool,
+    unequipTool,
+    MAX_TOOL_EQUIP,
     setToolMode,
     noteToolUse,
     toolMaxDur,
@@ -2637,6 +2947,7 @@ window.SAVE = (function () {
     addEvent,
     getEvents,
     dailyInfo,
+    dailyReward,
     claimDaily,
     claimEvent,
     applyCouponResult,
@@ -2690,6 +3001,19 @@ window.SAVE = (function () {
     nestDecor,
     isDecorOwned,
     buyDecor,
+    themeInfo,
+    recordH2H,
+    getH2H,
+    themeAddCoins,
+    weekKeyOf,
+    clanAddCoins,
+    clanInfo,
+    albumFind,
+    albumInfo,
+    albumClaim,
+    claimClanReward,
+    claimThemeTier,
+    buyTheme,
     equipDecor,
     eggSlotsFree,
     eggIncubating,

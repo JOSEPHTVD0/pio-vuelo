@@ -1052,7 +1052,7 @@ window.UI = (function () {
         if (SAVE.claimThemeTier(i)) {
           SND.sfx.power();
           toast('🎁 ¡Recompensa reclamada!', 'good');
-          renderEvents();
+          keepPlace(renderEvents);
           refreshHome();
         }
       };
@@ -1093,7 +1093,7 @@ window.UI = (function () {
           if (r.ok) {
             SND.sfx.buy && SND.sfx.buy();
             toast('🎉 ¡' + item.name + ' es tuyo!', 'good');
-            renderEvents();
+            keepPlace(renderEvents);
             refreshHome();
           } else toast(r.msg === 'no_money' ? 'Te faltan monedas' : r.msg, 'warn');
         };
@@ -2561,7 +2561,7 @@ window.UI = (function () {
 
 
   /* ---------- v3.26: ofertas del día, ave del mes ---------- */
-  function buildDealsBar(refresh) {
+  function buildDealsBar() {
     const wrap = document.createElement('div');
     wrap.className = 'deals-bar';
     const s = SAVE.get();
@@ -2586,7 +2586,6 @@ window.UI = (function () {
         if (own) return toast('Ya tienes ' + d.name, 'info');
         if (!live) return toast('⚡ La oferta relámpago empieza a las ' + d.hour + ':00 y dura 1 hora', 'info');
         buyItem(catOf(d.type), Object.assign({}, it, { price: d.base }), ownedOf(d.type));
-        if (refresh) setTimeout(refresh, 60);
       };
       return b;
     };
@@ -2699,6 +2698,11 @@ window.UI = (function () {
   const ALBUM_NAMES = {};
   function albumToast(id) {
     try {
+      if (inFlight()) {
+        heldAlbum++;
+        waitLanding();
+        return;
+      }
       if (!Object.keys(ALBUM_NAMES).length) {
         DAT.albumSets().forEach((st) => st.items.forEach((it) => (ALBUM_NAMES[it.id] = it)));
       }
@@ -2760,7 +2764,7 @@ window.UI = (function () {
             celebrate('¡Colección: ' + st.name + '!', st.icon, true);
             toast('📖 +' + r.coins + ' 🪙' + (r.parts ? ' +' + r.parts + ' 🔩' : ''), 'good');
             $('genCoins').textContent = SAVE.get().coins;
-            renderAlbum();
+            keepPlace(renderAlbum);
           }
         };
         row.append(lab, b);
@@ -3978,20 +3982,6 @@ window.UI = (function () {
       return;
     }
     bar.classList.remove('hidden');
-    // Se coloca justo debajo de la fila superior real (pausa, puntos, monedas,
-    // escudos y racha). Así nunca se solapa aunque aparezcan más datos o cambie
-    // el tamaño de pantalla, en lugar de depender de una altura fija.
-    const topRow = document.querySelector('#hud .hud-top');
-    if (topRow) {
-      const r = topRow.getBoundingClientRect();
-      if (r.height > 0) {
-        const top = Math.round(r.bottom + 6);
-        if (bar._top !== top) {
-          bar.style.top = top + 'px';
-          bar._top = top;
-        }
-      }
-    }
     const sig = list.map((e) => e.key).join('|');
     if (sig !== effSig) {
       bar.innerHTML = '';
@@ -3999,14 +3989,12 @@ window.UI = (function () {
         const chip = document.createElement('div');
         chip.className = 'eff-chip';
         chip.dataset.key = e.key;
+        chip.title = e.label;
         chip.innerHTML =
           '<span class="eff-ico">' +
           e.icon +
           '</span>' +
-          '<span class="eff-lbl">' +
-          e.label +
-          '</span>' +
-          '<span class="eff-time">0.0s</span>' +
+          '<span class="eff-time">0s</span>' +
           '<span class="eff-bar"><i></i></span>';
         bar.appendChild(chip);
       });
@@ -4018,7 +4006,7 @@ window.UI = (function () {
       const e = list[i];
       if (!e) continue;
       const left = Math.max(0, e.left);
-      const shown = left >= 10 ? Math.ceil(left) + 's' : left.toFixed(1) + 's';
+      const shown = Math.ceil(left) + 's';
       if (chip._shown !== shown) {
         const tm = chip.querySelector('.eff-time');
         if (tm) tm.textContent = shown;
@@ -4307,6 +4295,10 @@ window.UI = (function () {
       return;
     }
     achBusy = true;
+    if (inFlight()) {
+      setTimeout(nextAch, 1000);
+      return;
+    }
     const a = achQueue.shift();
     const el = $('achPopup');
     const nm = el.querySelector('.ach-name');
@@ -4326,7 +4318,41 @@ window.UI = (function () {
 
   /* ---------- Toast ---------- */
   const MAX_TOASTS = 3; // máx. visibles para no llenar la pantalla
-  function toast(msg, type) {
+  // En pleno vuelo no se tapa la pantalla: los avisos de progreso (álbum,
+  // novedades, logros…) esperan a la pausa o al final de la partida. Solo
+  // salen al momento las advertencias y lo que se pide con `live`.
+  const heldToasts = [];
+  let heldAlbum = 0;
+  let heldTimer = 0;
+  function inFlight() {
+    return !!(window.G && G.isPlay && G.isPlay() && !G.isPaused());
+  }
+  function holdToast(msg, type) {
+    if (!heldToasts.some((h) => h.msg === msg)) heldToasts.push({ msg: msg, type: type });
+    if (heldToasts.length > MAX_TOASTS) heldToasts.shift();
+    waitLanding();
+  }
+  function waitLanding() {
+    if (!heldTimer) heldTimer = setInterval(releaseToasts, 600);
+  }
+  function releaseToasts() {
+    if (inFlight()) return;
+    clearInterval(heldTimer);
+    heldTimer = 0;
+    if (heldAlbum > 1) {
+      heldToasts.push({ msg: '📖 Álbum: ' + heldAlbum + ' hallazgos nuevos', type: 'good' });
+    } else if (heldAlbum === 1) {
+      heldToasts.push({ msg: '📖 Álbum: 1 hallazgo nuevo', type: 'good' });
+    }
+    heldAlbum = 0;
+    heldToasts.splice(0).slice(-MAX_TOASTS).forEach((h) => toast(h.msg, h.type));
+  }
+
+  function toast(msg, type, live) {
+    if (!live && type !== 'warning' && inFlight()) {
+      holdToast(msg, type);
+      return;
+    }
     // Notificaciones desactivadas: se silencian los avisos informativos,
     // pero nunca los errores/avisos críticos (good/warning/'').
     try {
@@ -4448,6 +4474,46 @@ window.UI = (function () {
   }
 
   /* ---------- Navegación genérica ---------- */
+  // Pestaña abierta en cada panel (tienda, nido, inventario): permite volver a
+  // dibujarlo sin sacar al jugador de la sección en la que está.
+  const panelTab = {};
+
+  // Redibuja (parte de) el panel abierto conservando el desplazamiento y el
+  // texto del buscador.
+  function keepPlace(draw) {
+    const body = $('genBody');
+    const top = body.scrollTop;
+    draw();
+    const inp = $('genSearch');
+    const meta = PANEL_META[currentGeneric];
+    if (inp && inp.value && meta && meta.search) applyPanelFilter(inp.value, meta.search);
+    body.scrollTop = top;
+  }
+
+  // Actualiza el panel abierto con datos nuevos del servidor, en su sitio.
+  let refreshRetry = 0;
+  function refreshOpenPanel() {
+    const kind = currentGeneric;
+    if (!kind) return;
+    const el = document.activeElement;
+    const typing = el && $('genBody').contains(el) && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
+    if (typing) {
+      // Se está escribiendo: se espera para no borrar el texto.
+      clearTimeout(refreshRetry);
+      refreshRetry = setTimeout(refreshOpenPanel, 3000);
+      return;
+    }
+    const old = $('genSearch');
+    const query = old ? old.value : '';
+    const focused = !!old && el === old;
+    keepPlace(() => {
+      openGeneric(kind, panelTab[kind]);
+      const inp = $('genSearch');
+      if (inp && query) inp.value = query;
+      if (inp && focused) inp.focus({ preventScroll: true });
+    });
+  }
+
   function openGeneric(kind, tab) {
     // Secciones retiradas del juego: Estadísticas, Progreso y "con metas".
     // El multijugador ("pvp") se reactivó en v3.17.1.
@@ -4760,6 +4826,7 @@ window.UI = (function () {
       ['box', '🥚', 'Cajas'],
     ];
     let activeCat = initialCat && cats.some((c) => c[0] === initialCat) ? initialCat : 'skins';
+    panelTab.shop = activeCat;
     const tabEls = [];
     cats.forEach((c) => {
       const b = document.createElement('button');
@@ -4784,7 +4851,7 @@ window.UI = (function () {
         '</span>';
       b.dataset.cat = c[0];
       b.onclick = () => {
-        activeCat = c[0];
+        activeCat = panelTab.shop = c[0];
         tabEls.forEach((x) => x.classList.toggle('active', x === b));
         drawShopPrev(activeCat, equippedFor(activeCat));
         drawShopItems(activeCat);
@@ -4806,7 +4873,7 @@ window.UI = (function () {
       c.innerHTML = '<span class="sl-ico">' + ico + '</span><span class="sl-name"></span>';
       c.dataset.cat = cat;
       c.onclick = () => {
-        activeCat = cat;
+        activeCat = panelTab.shop = cat;
         tabEls.forEach((x) => x.classList.toggle('active', x.dataset.cat === cat));
         drawShopPrev(activeCat, equippedFor(activeCat));
         drawShopItems(activeCat);
@@ -4828,10 +4895,7 @@ window.UI = (function () {
       nextWeekPreview() ||
       '📅 Hoy es la Semana ' + DAT.curWeek() + ' · cada semana se habilitan 2 ítems nuevos.';
     body.appendChild(info);
-    body.appendChild(buildDealsBar(() => {
-      activeCat = activeCat || 'skins';
-      drawShopItems(activeCat);
-    }));
+    body.appendChild(buildDealsBar());
 
     const panel = document.createElement('div');
     panel.className = 'shop-prev';
@@ -5152,7 +5216,7 @@ window.UI = (function () {
         div.onclick = () => {
           SAVE.equip(cat === 'hats' ? 'hat' : cat === 'fx' ? 'fx' : 'skin', item.id);
           SND.sfx.click();
-          drawShopItems(cat);
+          keepPlace(() => drawShopItems(cat));
           drawShopPrev(cat, item);
           updateShopLoad();
           refreshHome();
@@ -5224,7 +5288,7 @@ window.UI = (function () {
             dv.onclick = () => {
               SAVE.equip('skin', g.id);
               SND.sfx.click();
-              drawShopItems(cat);
+              keepPlace(() => drawShopItems(cat));
               drawShopPrev('skins', g);
               updateShopLoad();
               refreshHome();
@@ -5319,9 +5383,10 @@ window.UI = (function () {
       const pfx = r.kind === 'skin' ? '🐤 ' : r.kind === 'hat' ? '🎩 ' : '💫 ';
       toast('🥚 ¡Conseguiste ' + pfx + r.item.name + '!', 'good');
     }
-    drawShopItems('box');
+    keepPlace(() => drawShopItems('box'));
     drawShopPrev('box', null);
     refreshHome();
+    $('genCoins').textContent = SAVE.get().coins;
     SAVE.checkAch().forEach((a) => popAch(a));
   }
 
@@ -5411,7 +5476,7 @@ window.UI = (function () {
       autoB.onclick = (ev) => {
         if (ev.stopPropagation) ev.stopPropagation();
         SAVE.setToolMode(tool.key, 'auto');
-        drawToolsItems();
+        keepPlace(drawToolsItems);
         refreshHome();
         SND.sfx.click();
         toast(tool.name + ': se activa sola al empezar', 'info');
@@ -5419,7 +5484,7 @@ window.UI = (function () {
       manB.onclick = (ev) => {
         if (ev.stopPropagation) ev.stopPropagation();
         SAVE.setToolMode(tool.key, 'manual');
-        drawToolsItems();
+        keepPlace(drawToolsItems);
         refreshHome();
         SND.sfx.click();
         toast(tool.name + ': la activas tú con el botón 🛠', 'info');
@@ -5460,7 +5525,7 @@ window.UI = (function () {
               }
               SND.sfx.buy();
               FX.confetti(400, 150);
-              drawToolsItems();
+              keepPlace(drawToolsItems);
               refreshHome();
               const gc = $('genCoins');
               if (gc) gc.textContent = SAVE.get().coins;
@@ -5537,7 +5602,7 @@ window.UI = (function () {
             }
             SND.sfx.buy();
             FX.confetti(400, 150);
-            drawToolsItems();
+            keepPlace(drawToolsItems);
             refreshHome();
             const gc = $('genCoins');
             if (gc) gc.textContent = SAVE.get().coins;
@@ -5618,7 +5683,7 @@ window.UI = (function () {
     if (res.ok) {
       SND.sfx.buy();
       FX.confetti(400, 150);
-      drawToolsItems();
+      keepPlace(drawToolsItems);
       drawShopPrev('tools', tool);
       refreshHome();
       const gc = $('genCoins');
@@ -5653,7 +5718,12 @@ window.UI = (function () {
       SAVE.equip(vt, item.id);
       SND.sfx.buy();
       FX.confetti(400, 150);
-      drawShopItems(cat);
+      keepPlace(() => {
+        // Una oferta puede ser de otra categoría: se queda la pestaña abierta.
+        drawShopItems(panelTab.shop || cat);
+        const deals = $('genBody').querySelector('.deals-bar');
+        if (deals) deals.replaceWith(buildDealsBar());
+      });
       updateShopLoad();
       refreshHome();
       $('genCoins').textContent = SAVE.get().coins;
@@ -5732,7 +5802,7 @@ window.UI = (function () {
             BG.reset();
             if (SND.setMapTheme) SND.setMapTheme(m.id);
             SND.sfx.click();
-            renderMaps();
+            keepPlace(renderMaps);
             toast('Mapa de evento: ' + m.name, 'info');
           };
         }
@@ -5782,7 +5852,7 @@ window.UI = (function () {
           BG.reset();
           if (SND.setMapTheme) SND.setMapTheme(m.id);
           SND.sfx.click();
-          renderMaps();
+          keepPlace(renderMaps);
           toast('Mapa: ' + m.name, 'info');
         };
       } else {
@@ -5816,7 +5886,7 @@ window.UI = (function () {
                 BG.reset();
                 if (SND.setMapTheme) SND.setMapTheme(m.id);
                 SND.sfx.buy();
-                renderMaps();
+                keepPlace(renderMaps);
                 $('genCoins').textContent = SAVE.get().coins;
                 toast('¡Mapa desbloqueado: ' + m.name + '!', 'good');
               } else {
@@ -7165,6 +7235,7 @@ window.UI = (function () {
       ['tools', '🛠', 'Herramientas'],
     ];
     let active = initialCat && cats.some((c) => c[0] === initialCat) ? initialCat : 'all';
+    panelTab.inventory = active;
     const tabs = document.createElement('div');
     tabs.className = 'tabs shop-tabs';
     const tabEls = [];
@@ -7182,7 +7253,7 @@ window.UI = (function () {
         b.innerHTML =
           '<span class="tab-ico">' + c[1] + '</span><span class="tab-t">' + c[2] + '</span>';
         b.onclick = () => {
-          active = c[0];
+          active = panelTab.inventory = c[0];
           SND.sfx.click();
           drawTabs();
           drawGrid();
@@ -7447,7 +7518,7 @@ window.UI = (function () {
                     ' 🪙',
                   'good',
                 );
-                renderInventory(active);
+                keepPlace(() => renderInventory(active));
                 refreshHome();
               },
             );
@@ -7496,7 +7567,7 @@ window.UI = (function () {
                     }
                     SND.sfx.buy();
                     toast('🔧 ' + t.name + ' reparada · -' + r.price + ' 🪙', 'good');
-                    renderInventory(active);
+                    keepPlace(() => renderInventory(active));
                     refreshHome();
                   },
                 ),
@@ -7555,7 +7626,7 @@ window.UI = (function () {
                         '⬆ ' + t.name + ' nivel ' + res.level + ' · durabilidad ' + res.max,
                         'good',
                       );
-                      renderInventory(active);
+                      keepPlace(() => renderInventory(active));
                       refreshHome();
                     },
                   );
@@ -8197,7 +8268,7 @@ window.UI = (function () {
         if (r.xp) parts.push('+' + r.xp + ' XP');
         if (Array.isArray(r.items)) parts.push.apply(parts, r.items);
         toast('🎉 ' + (parts.join(' · ') || 'Recompensa reclamada'));
-        renderEvents();
+        keepPlace(renderEvents);
         refreshHome();
       };
     });
@@ -8287,7 +8358,7 @@ window.UI = (function () {
               }
               SND.sfx.coin && SND.sfx.coin();
               toast('🤝 ¡Recompensa de la comunidad reclamada!', 'good');
-              renderEvents();
+              keepPlace(renderEvents);
               refreshHome();
             };
           });
@@ -9264,7 +9335,7 @@ window.UI = (function () {
           celebrate('¡' + n + ' misiones!', '📋', n > 2);
           SAVE.checkAch().forEach((a) => popAch(a));
           refreshHome();
-          renderMissions();
+          keepPlace(renderMissions);
           decoratePanel('missions');
         }
       };
@@ -9334,7 +9405,7 @@ window.UI = (function () {
             toast('¡Misión completada! ' + missionRewardText(r.reward), 'good');
             SND.sfx.level();
             celebrate('¡Misión cumplida!', '✅', false);
-            renderMissions();
+            keepPlace(renderMissions);
             refreshHome();
           }
           SAVE.checkAch().forEach((a) => popAch(a));
@@ -9408,7 +9479,7 @@ window.UI = (function () {
         if (n) {
           SND.sfx.level();
           toast('+' + n + ' recompensas reclamadas', 'good');
-          renderPass();
+          keepPlace(renderPass);
           refreshHome();
         }
         SAVE.checkAch().forEach((a) => popAch(a));
@@ -9481,7 +9552,7 @@ window.UI = (function () {
             'good',
           );
           SND.sfx.level();
-          renderPass();
+          keepPlace(renderPass);
           refreshHome();
         }
         SAVE.checkAch().forEach((a) => popAch(a));
@@ -9581,7 +9652,7 @@ window.UI = (function () {
           if (res.ok) {
             SND.sfx.buy();
             toast('¡Pase Prémium desbloqueado! 💎', 'good');
-            renderPass();
+            keepPlace(renderPass);
             refreshHome();
             $('genCoins').textContent = SAVE.get().coins;
           } else if (res.msg === 'no_money') {
@@ -9643,6 +9714,7 @@ window.UI = (function () {
   /* ---------- HOGAR: nido, incubadora y decoración ---------- */
   function renderHome(initialTab) {
     const body = $('genBody');
+    body.innerHTML = ''; // re-entradas (comprar/equipar) no duplican las pestañas
     const tabs = document.createElement('div');
     tabs.className = 'tabs shop-tabs';
     const cats = [
@@ -9651,6 +9723,7 @@ window.UI = (function () {
       ['decor', '🎨', 'Decoración'],
     ];
     let activeTab = initialTab && cats.some((c) => c[0] === initialTab) ? initialTab : 'nest';
+    panelTab.home = activeTab;
     const mkTabs = () => {
       tabs.innerHTML = '';
       cats.forEach((c) => {
@@ -9659,7 +9732,7 @@ window.UI = (function () {
         b.innerHTML =
           '<span class="tab-ico">' + c[1] + '</span><span class="tab-t">' + c[2] + '</span>';
         b.onclick = () => {
-          activeTab = c[0];
+          activeTab = panelTab.home = c[0];
           SND.sfx.click();
           mkTabs();
           drawTab();
@@ -9779,7 +9852,7 @@ window.UI = (function () {
       b.onclick = () => {
         SND.sfx.click();
         hatchEggAction(parseInt(b.getAttribute('data-hatch'), 10));
-        renderHome('eggs');
+        keepPlace(() => renderHome('eggs'));
       };
     });
     tb.appendChild(incub);
@@ -9825,7 +9898,9 @@ window.UI = (function () {
               '🥚 ' + e.name + ' incubando (' + e.mins + ' min) — vuelve luego para eclosionarlo',
               'good',
             );
-            renderHome('eggs');
+            keepPlace(() => renderHome('eggs'));
+            refreshHome();
+            $('genCoins').textContent = SAVE.get().coins;
           } else {
             SND.sfx.deny();
             toast(r.msg === 'no_money' ? 'No tienes suficientes monedas 💤' : r.msg, '');
@@ -9922,7 +9997,8 @@ window.UI = (function () {
               }
               SAVE.equipDecor(cat[0], d.id);
               refreshHome();
-              renderHome('decor');
+              keepPlace(() => renderHome('decor'));
+              $('genCoins').textContent = SAVE.get().coins;
             };
             if (!owned && d.price > 0 && s.set.confirmBuy) {
               confirmAction(
@@ -9963,6 +10039,7 @@ window.UI = (function () {
     albumToast,
     confirm,
     openGeneric,
+    refreshOpenPanel,
     closeGeneric,
     showModePick,
     closeModePick,

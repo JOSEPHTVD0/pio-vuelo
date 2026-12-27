@@ -55,6 +55,7 @@ window.SND = (function () {
         .catch(() => {});
     }
     started = true;
+    startAmbience();
   }
 
   const SFX_BOOST = 1.9; // amplificador de efectos (el motor usa volúmenes bajos)
@@ -362,13 +363,128 @@ window.SND = (function () {
     nextStep += STEP_LEN;
   }
 
+
+  /* ---------- Ambiente por bioma + clima (v3.30) ----------
+   * Ruido filtrado en bucle (viento, lluvia, agua, brasas) y ruiditos
+   * puntuales (pájaros, grillos, truenos). Respeta el interruptor de sonido. */
+  const AMB = {
+    day: { f: 520, q: 0.5, g: 0.05, bird: 1 },
+    forest: { f: 650, q: 0.6, g: 0.055, bird: 2 },
+    water: { f: 900, q: 1.2, g: 0.06, drip: 1 },
+    ice: { f: 1400, q: 0.4, g: 0.07 },
+    fire: { f: 220, q: 0.7, g: 0.07, crackle: 1 },
+    night: { f: 380, q: 0.6, g: 0.035, cricket: 1 },
+    space: { f: 110, q: 0.8, g: 0.04 },
+    candy: { f: 700, q: 0.5, g: 0.035, bird: 1 },
+    synth: { f: 300, q: 0.5, g: 0.02 },
+  };
+  let ambSrc = null,
+    ambFilt = null,
+    ambGainN = null,
+    rainFilt = null,
+    rainGainN = null,
+    ambTimer = null,
+    ambBolt = false,
+    ambNextBlip = 0;
+  function ensureAmb() {
+    if (!ctx || ambSrc) return;
+    const len = ctx.sampleRate * 2;
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      // ruido marrón suave (menos áspero que el blanco)
+      last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02;
+      d[i] = last * 3.2;
+    }
+    ambSrc = ctx.createBufferSource();
+    ambSrc.buffer = buf;
+    ambSrc.loop = true;
+    ambFilt = ctx.createBiquadFilter();
+    ambFilt.type = 'lowpass';
+    ambGainN = ctx.createGain();
+    ambGainN.gain.value = 0;
+    ambSrc.connect(ambFilt).connect(ambGainN).connect(master);
+    // capa de lluvia: ruido blanco filtrado en agudos
+    const wb = ctx.createBuffer(1, len, ctx.sampleRate);
+    const wd = wb.getChannelData(0);
+    for (let i = 0; i < len; i++) wd[i] = Math.random() * 2 - 1;
+    const rs = ctx.createBufferSource();
+    rs.buffer = wb;
+    rs.loop = true;
+    rainFilt = ctx.createBiquadFilter();
+    rainFilt.type = 'highpass';
+    rainFilt.frequency.value = 2400;
+    rainGainN = ctx.createGain();
+    rainGainN.gain.value = 0;
+    rs.connect(rainFilt).connect(rainGainN).connect(master);
+    ambSrc.start();
+    rs.start();
+  }
+  function ambTick() {
+    if (!ctx || ctx.state !== 'running' || document.hidden) return;
+    ensureAmb();
+    const now = ctx.currentTime;
+    const on = sfxOn && started;
+    let mapId = 'day';
+    let wi = { kind: 'clear', k: 0, bolt: false };
+    try {
+      mapId = BG.getMap().id;
+      wi = BG.weatherInfo();
+    } catch (e) {}
+    const th = AMB[themeFor(mapId)] || AMB.day;
+    const lowPow = window.PERF && PERF.isLow();
+    const tgt = on ? th.g * (lowPow ? 0.8 : 1) * sfxVol : 0;
+    ambFilt.frequency.setTargetAtTime(th.f, now, 0.6);
+    ambFilt.Q.value = th.q;
+    ambGainN.gain.setTargetAtTime(tgt, now, 0.8);
+    const rainK = wi.kind === 'rain' ? wi.k : wi.kind === 'storm' ? Math.min(1, wi.k * 1.4) : 0;
+    rainGainN.gain.setTargetAtTime(on ? 0.05 * rainK * sfxVol : 0, now, 0.9);
+    if (!on) return;
+    if (wi.bolt && !ambBolt) {
+      // trueno: estruendo grave que llega un instante después del rayo
+      noise(1.6, 0.34, 0.25 + Math.random() * 0.5, 160);
+      tone(52, 1.2, 'sine', 0.12, 0.3, 30);
+    }
+    ambBolt = !!wi.bolt;
+    if (now < ambNextBlip) return;
+    ambNextBlip = now + 1.8 + Math.random() * 4;
+    const q = 0.5 * sfxVol;
+    if (th.bird && rainK < 0.2) {
+      const base = 1900 + Math.random() * 1400;
+      const n = 2 + Math.floor(Math.random() * 3) * th.bird;
+      for (let i = 0; i < n; i++) tone(base * (1 + (i % 2) * 0.18), 0.07, 'sine', 0.018 * q, i * 0.09, base * 1.3);
+    } else if (th.cricket) {
+      for (let i = 0; i < 5; i++) tone(4300, 0.03, 'square', 0.006 * q, i * 0.055);
+    } else if (th.drip) {
+      tone(1200 + Math.random() * 500, 0.12, 'sine', 0.02 * q, 0, 500);
+    } else if (th.crackle) {
+      for (let i = 0; i < 3; i++) noise(0.04, 0.05 * q, Math.random() * 0.4, 3500);
+    }
+  }
+  function startAmbience() {
+    if (ambTimer) return;
+    ambTimer = setInterval(ambTick, 700);
+  }
+  // El tempo de la música sube un poco con la dificultad (mul 1..1.35)
+  let tempoMul = 1;
+  function setTempo(mul) {
+    mul = Math.max(1, Math.min(1.35, mul || 1));
+    if (Math.abs(mul - tempoMul) < 0.04) return;
+    tempoMul = mul;
+    if (musicTimer) {
+      clearInterval(musicTimer);
+      musicTimer = setInterval(musicTick, (STEP_LEN / tempoMul) * 1000);
+    }
+  }
+
   function startMusic() {
     ensure();
     if (!ctx || !musicOn) return;
     if (ctx.state === 'suspended') return; // no programar notas en suspendido: se arranca en el primer gesto
     if (musicTimer) return;
     nextStep = ctx.currentTime + 0.05;
-    musicTimer = setInterval(musicTick, STEP_LEN * 1000);
+    musicTimer = setInterval(musicTick, (STEP_LEN / tempoMul) * 1000);
     musicGain.gain.cancelScheduledValues(ctx.currentTime);
     musicGain.gain.linearRampToValueAtTime(0.85 * musicVol, ctx.currentTime + 1.5);
   }
@@ -445,6 +561,7 @@ window.SND = (function () {
     setMusicVol,
     setMasterVol,
     setMapTheme,
+    setTempo,
     getMapTheme,
     themeFor,
     sfx: S,

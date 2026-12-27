@@ -24,6 +24,8 @@ window.G = (function () {
   let enemies = [];
   let score = 0;
   let pipesDone = 0;
+  let nearMissStreak = 0;
+  let runNearMiss = 0;
   let coinCount = 0;
   let runSeconds = 0;
   let spawnDist = 0;
@@ -146,6 +148,11 @@ window.G = (function () {
   let rival = null; // IA del Duelo de Aves
   let wind = { on: false, t0: 0, dur: 0, dir: 0 };
   let windZoneLast = 0;
+  let slowT = 0; // cámara lenta al morir / derrotar al jefe
+  let slowDur = 0.6;
+  let bossFlash = 0; // destello rojo al aparecer el jefe
+  let drafts = []; // corrientes de aire verticales (v3.30)
+  let draftZoneLast = 0;
   let windArrows = false; // flechas grandes de viento (modo Viento)
   let giantsMade = 0; // tuberías generadas (cada 6 -> gigante)
   let nextWindPts = 150;
@@ -266,6 +273,12 @@ window.G = (function () {
     const base = gfx === 'high' ? 420 : gfx === 'medium' ? 280 : 160;
     const b = fpsEma < 40 ? Math.round(base * 0.55) : fpsEma < 52 ? Math.round(base * 0.78) : base;
     FX.setBudget(b);
+    // Muy pocos FPS sostenidos: modo ligero (sin desenfoques ni animaciones de fondo).
+    try {
+      const root = document.documentElement;
+      if (fpsEma < 32) root.classList.add('pv-lite');
+      else if (fpsEma > 54 && !root.classList.contains('pv-forcelite')) root.classList.remove('pv-lite');
+    } catch (e) {}
   }
 
   // Reajusta huecos ya generados al tamaño actual de pantalla (evita tubos
@@ -346,6 +359,8 @@ window.G = (function () {
     powers = [];
     score = 0;
     pipesDone = 0;
+    nearMissStreak = 0;
+    runNearMiss = 0;
     coinCount = 0;
     pvpKills = 0;
     pvpSelfDeath = false;
@@ -428,6 +443,8 @@ window.G = (function () {
     lastPipeX = -1;
     wind.on = false;
     windZoneLast = 0;
+    drafts = [];
+    draftZoneLast = 0;
     giantsMade = 0;
     nextWindPts = 150;
     windArrows = mode === 'wind';
@@ -475,6 +492,12 @@ window.G = (function () {
             : SAVE.get().map;
     runMap = mapId;
     mapCfgCur = DAT.mapCfg(mapId); // cada mapa altera velocidad, gravedad, huecos, monedas y viento
+    try {
+      if (mode !== 'pvp' && !tut) {
+        SAVE.albumFind('m_' + mapId);
+        SAVE.albumFind('b_' + SAVE.get().skin);
+      }
+    } catch (e) {}
     diff = DAT.getDiff(
       mode === 'pvp' && pvp ? pvp.cfg.diff : mode === 'challenge' ? 'normal' : SAVE.get().set.diff,
     );
@@ -601,6 +624,9 @@ window.G = (function () {
   function mkBoss(x, D) {
     const g = { hp: 3, left: x, dead: false };
     bossGroup = g;
+    bossFlash = 1;
+    if (SAVE.get().set.shake !== false) FX.shake(12);
+    FX.text(W / 2, H * 0.28, '👹 ¡JEFE!', 26, '#ff5252');
     const minGap = bird.r * 2 + 40;
     const gap = Math.max(minGap, D.gap * 0.7 * skinStats.gap);
     const gapHalf = gap / 2;
@@ -969,7 +995,7 @@ window.G = (function () {
         if (b.dead) continue;
         const dx = c.x - b.x,
           dy = c.y - b.y;
-        const rr = c.r + b.r * (magnetOn ? 1.0 : 0.8);
+        const rr = c.r + b.r * (magnetOn ? 1.0 : 0.8) * (1 + perk('reach'));
         if (dx * dx + dy * dy < rr * rr) {
           pick = b;
           break;
@@ -999,7 +1025,13 @@ window.G = (function () {
         if (!c.big && (eff.xc > t || rt.coins)) val = val * 2 + toolLv('coins');
         if (eff.ferro > t) val += 2;
         if (rt.legend) val = Math.ceil(val * 1.25);
-        SAVE.addCoins(val);
+        val = perkRound(val, 'coin');
+        if (tut) tut.coins++;
+        else {
+          SAVE.themeAddCoins(val);
+          SAVE.clanAddCoins(val);
+        }
+        SAVE.addCoins(tut ? 0 : val);
         if (eff.bomb > t) {
           score += 1;
           FX.text(c.x, c.y - 34, '🧨 +1', 11, '#ffab91');
@@ -1012,6 +1044,11 @@ window.G = (function () {
         } else {
           SND.sfx.coin();
           FX.burst(c.x, c.y, '#ffd54f', 12, 170);
+          if (FX.spark) {
+            FX.spark(c.x, c.y, '#fff3b0');
+            FX.spark(c.x + 6, c.y - 4, '#ffe066');
+          }
+          if (FX.ring) FX.ring(c.x, c.y, '#ffd54f', 24);
           FX.text(c.x, c.y - 16, '+' + val, 16, '#ffe066');
         }
         updateHUD();
@@ -1084,7 +1121,9 @@ window.G = (function () {
       return;
     } // no sigue tras apagar pantalla
     const rawDt = Math.max(0, Math.min((ms - lastTime) / 1000, 1)); // tiempo real (sin el límite de física)
-    const dt = Math.min(rawDt, 0.033);
+    if (slowT > 0) slowT = Math.max(0, slowT - rawDt);
+    if (bossFlash > 0) bossFlash = Math.max(0, bossFlash - rawDt * 1.4);
+    const dt = Math.min(rawDt, 0.033) * (slowT > 0 ? 0.3 + 0.7 * (1 - slowT / slowDur) : 1);
     // Límite de FPS opcional: se salta el frame de lógica sin tocar lastTime,
     // así el tiempo acumulado se aplica en el siguiente frame (no se pierde).
     const fpsCap =
@@ -1095,6 +1134,7 @@ window.G = (function () {
     }
     lastTime = ms;
     autoQuality(rawDt);
+    if (window.PERF && state === 'play' && !paused && resumeLeft <= 0) PERF.sample(rawDt);
     if (paused || state === 'load') {
       rafId = requestAnimationFrame(loop);
       return;
@@ -1110,10 +1150,12 @@ window.G = (function () {
 
     if (state === 'menu' || state === 'cleared' || state === 'over') {
       BG.update(dt, 70);
+      if (SND.setTempo) SND.setTempo(1);
       if (bird) {
         bird.wingPhase = (bird.wingPhase + dt * 1.4) % 1;
         if (state === 'menu' || state === 'cleared') {
           bird.y = bird.y0 + Math.sin(t * 2.2) * 9;
+          menuLife(dt);
         } else {
           bird.y += bird.vy * dt;
           bird.vy += PHYS.gravity * dt;
@@ -1142,6 +1184,11 @@ window.G = (function () {
         airborne = true;
         UI.showStartHint(false);
         activatePendingAutoTools();
+      } else if (mode === 'pvp' && pvp && !pvp.released && pvpHoldTick()) {
+        // Multijugador: cuenta atrás sincronizada con la sala; los dos salen a la vez.
+        BG.update(dt, 18);
+        bird.wingPhase += dt * 6;
+        bird.y = bird.y0 + Math.sin(t * 2.4) * 6;
       } else {
         // Antes del primer toque el mundo está congelado (solo aleteo + obstáculos visibles parados)
         BG.update(dt, 18);
@@ -1155,7 +1202,7 @@ window.G = (function () {
         // Antes 0.75s: el rival se sentía "a saltos" en el radar. Reportar
         // más seguido (sigue siendo barato: son duelos 1v1, no una sala
         // masiva) + la interpolación del radar hacen que se vea fluido.
-        if (pvp.reportT >= 0.4) {
+        if (pvp.reportT >= (pvp.multi ? 0.6 : 0.4)) {
           pvp.reportT = 0;
           pvpReport(false);
         }
@@ -1193,7 +1240,6 @@ window.G = (function () {
           wind.dur = mode === 'wind' ? 6.5 : 5;
           wind.dir = rng() < 0.5 ? -1 : 1;
           FX.text(bird.x, bird.y - bird.r - 70, '💨 ¡Viento lateral!', 15, '#81d4fa');
-          UI.toast('💨 ¡Tramo de viento lateral!', 'warning');
         }
       }
       if (wind.on && t > wind.t0 + wind.dur) wind.on = false;
@@ -1204,6 +1250,23 @@ window.G = (function () {
           b.x += wind.dir * spd * wstr * dt;
           b.x = clamp(b.x, b.r + 6, W * 0.74);
         });
+      }
+      // Corrientes de aire verticales: columnas que empujan al ave hacia arriba o
+      // abajo. Su sentido sale de un hash del número de tramo (no consume rng()),
+      // así no altera la semilla de tubos ni los replays.
+      if (mode !== 'zen' && mode !== 'pvp' && mode !== 'duel' && !replayMode && !tut && score >= 6 && !(window.PV_WORLD && PV_WORLD.draftsOff)) {
+        const dz = Math.floor(totalDist / (30 * 380));
+        if (dz > draftZoneLast) {
+          draftZoneLast = dz;
+          const up = false; // sin corrientes ascendentes: solo descendentes (ayudan a bajar, nunca bloquean)
+          const top = H * 0.2;
+          drafts.push({ x: W + 30, w: Math.max(96, W * 0.17), top: top, bot: H - groundH, up: up, hit: false });
+          FX.text(W * 0.5, H * 0.18, up ? '⬆️ Corriente ascendente' : '⬇️ Corriente descendente', 14, up ? '#80deea' : '#ffcc80');
+        }
+      }
+      for (let i = drafts.length - 1; i >= 0; i--) {
+        drafts[i].x -= spd * dt;
+        if (drafts[i].x + drafts[i].w < -20) drafts.splice(i, 1);
       }
       const dm = Math.floor(totalDist / 30);
       // Zen: cada metro volado suma 1 punto (no hay tubos ni enemigos)
@@ -1223,19 +1286,16 @@ window.G = (function () {
       if (dm >= nextMile * 100) {
         nextMile++;
         SAVE.addCoins(5);
-        SND.sfx.level();
-        FX.burst(bird.x, bird.y, '#69f0ae', 18, 240);
-        FX.text(
-          bird.x,
-          bird.y - bird.r - 30,
-          '+' + (nextMile - 1) * 100 + ' m · +5 🪙',
-          15,
-          '#69f0ae',
-        );
-        UI.toast('🎉 ¡' + (nextMile - 1) * 100 + ' m! +5 🪙', 'good');
+        // La moneda se da cada 100 m, pero solo se celebra cada 500 m.
+        if ((nextMile - 1) % 5 === 0) {
+          SND.sfx.level();
+          FX.burst(bird.x, bird.y, '#69f0ae', 18, 240);
+          FX.text(bird.x, bird.y - bird.r - 30, (nextMile - 1) * 100 + ' m', 15, '#69f0ae');
+        }
         updateHUD();
       }
       BG.update(dt, spd);
+      if (SND.setTempo) SND.setTempo(1 + Math.min(0.35, (D.level - 1) * 0.008));
 
       // física de cada pajarito
       const gravMul =
@@ -1246,6 +1306,31 @@ window.G = (function () {
         (rt.para ? 0.6 : 1);
       birds.forEach((b) => {
         b.vy = Math.min(b.vy + PHYS.gravity * skinStats.grav * gravMul * dt, PHYS.maxFall);
+        if (drafts.length && !b.dead) {
+          for (let di = 0; di < drafts.length; di++) {
+            const dr = drafts[di];
+            // la corriente nunca actúa cerca de un tubo: no puede dificultar un paso
+            let nearPipe = false;
+            for (let pi = 0; pi < pipes.length; pi++) {
+              const pp = pipes[pi];
+              if (b.x > pp.x - 110 && b.x < pp.x + pp.w + 110) {
+                nearPipe = true;
+                break;
+              }
+            }
+            if (!nearPipe && b.x > dr.x && b.x < dr.x + dr.w) {
+              // asciende: contrarresta la gravedad y empuja; desciende: tira hacia abajo
+              b.vy += 900 * dt;
+              b.vy = Math.max(-420, Math.min(PHYS.maxFall, b.vy));
+              if (!dr.hit && b === bird) {
+                dr.hit = true;
+                try {
+                  SAVE.albumFind(dr.up ? 'd_up' : 'd_down');
+                } catch (e) {}
+              }
+            }
+          }
+        }
         b.y += b.vy * dt;
         b.squish = 1;
         b.rot = Math.max(-0.5, Math.min(1.1, b.vy / 900));
@@ -1295,9 +1380,30 @@ window.G = (function () {
             H - groundH - p.gapHalf - 4,
           );
         }
+        // Roce: mide cuánto espacio libre dejó el ave al cruzar el tubo
+        if (!p.passed && bird && !bird.dead && bird.x + bird.r > p.x && bird.x - bird.r < p.x + p.w) {
+          const clr = Math.min(bird.y - bird.r - (p.gap - p.gapHalf), p.gap + p.gapHalf - (bird.y + bird.r));
+          if (p.minClr === undefined || clr < p.minClr) p.minClr = clr;
+        }
         if (!p.passed && p.x + p.w < bird.x - bird.r) {
           p.passed = true;
           pipesDone++;
+          if (p.minClr !== undefined && p.minClr >= 0 && p.minClr < 7 && !tut && mode !== 'pvp' && mode !== 'zen') {
+            // ¡Roce! pasar rozando da una moneda de bonus y una racha de roces
+            nearMissStreak++;
+            const nb = Math.min(5, nearMissStreak);
+            SAVE.addCoins(nb);
+            SAVE.themeAddCoins(nb);
+            SAVE.clanAddCoins(nb);
+            runNearMiss++;
+            if (nearMissStreak % 5 === 0)
+              FX.text(bird.x + 24, bird.y - bird.r - 30, '😮 ¡Roce x' + nearMissStreak + '! +' + nb, 15, '#ffb74d');
+            else FX.text(bird.x + 24, bird.y - bird.r - 30, '+' + nb + ' 🪙', 12, '#ffb74d');
+            FX.ring && FX.ring(bird.x, bird.y, '#ffb74d', 34);
+            if (SND.sfx.power) SND.sfx.power();
+          } else if (p.minClr !== undefined) {
+            nearMissStreak = 0;
+          }
           const mapNow = BG.getMap();
           if (mapNow && (mapNow.pipeGlow || mapNow.accent)) {
             FX.spark(p.x + p.w * 0.5, p.gap - 10, mapNow.pipeGlow || mapNow.accent);
@@ -1342,15 +1448,25 @@ window.G = (function () {
             score += 8;
             FX.text(bird.x, bird.y - bird.r - 70, '💥 ¡Boss! -1 vida', 16, '#ff7043');
             FX.burst(bird.x, bird.y, '#ff7043', 16, 260);
+            if (SAVE.get().set.shake !== false) FX.shake(10);
+            if (bossGroup.hp === 1) {
+              FX.text(W / 2, H * 0.3, '😡 ¡El jefe se enfurece!', 20, '#ff5252');
+              bossFlash = 0.8;
+            }
             if (bossGroup.hp <= 0) {
               bossGroup.dead = true;
+              if (SAVE.get().set.shake !== false) {
+                FX.shake(16);
+                slowT = slowDur = 0.6;
+              }
+              FX.feathers(bird.x + 40, bird.y, '#ff7043', 18);
+              if (FX.ring) FX.ring(bird.x + 40, bird.y, '#ffca28', 140);
               SAVE.addCoins(20);
               SAVE.get().stats.bossDefeated = (SAVE.get().stats.bossDefeated || 0) + 1;
               SAVE.save();
               SND.sfx.level();
               FX.confetti(bird.x, bird.y - 40);
               FX.text(bird.x, bird.y - bird.r - 120, '👹 ¡BOSS DERROTADO! +20 🪙', 22, '#ffca28');
-              UI.toast('👹 ¡Boss derrotado! +20 🪙', 'good');
               bossPendAt += 20;
             }
           }
@@ -1501,7 +1617,7 @@ window.G = (function () {
         if (b.dead || !fx.color || Math.random() >= trailChance) return;
         const col = fx.rainbow ? 'hsl(' + ((t * 260) % 360) + ',95%,62%)' : fx.color;
         const tn = gq === 'high' ? 3 : gq === 'medium' ? 2 : 1;
-        FX.trail(b.x - b.r * 0.7, b.y + b.r * 0.2, col, tn, fx.stars);
+        FX.trail(b.x - b.r * 0.7, b.y + b.r * 0.2, col, tn, fx.stars, trailKind(fx));
       });
     }
 
@@ -1546,11 +1662,50 @@ window.G = (function () {
 
   function onLevelUp(newLevel) {
     lvl = newLevel;
-    SND.sfx.level();
-    FX.confetti(bird.x, bird.y - 20);
-    FX.text(bird.x, bird.y - 46, '¡NIVEL ' + lvl + '!', 22, '#ffe066');
-    UI.toast('⚡ ¡Nivel ' + lvl + '! El vuelo se pone intenso', 'info');
+    // El nivel siempre se ve en el marcador; el aviso grande sale cada 5 niveles.
+    if (lvl % 5 === 0) {
+      SND.sfx.level();
+      FX.confetti(bird.x, bird.y - 20);
+      FX.text(bird.x, bird.y - 46, '¡NIVEL ' + lvl + '!', 18, '#ffe066');
+    }
     updateHUD();
+  }
+
+
+  /* ---- Pasiva del ave (v3.24): bonus pequeño según la skin equipada ----
+     No se aplica en carreras online (pvp) para que sean justas. */
+  function perk(kind) {
+    if (mode === 'pvp' || tut) return 0;
+    try {
+      const pk = DAT.skinPerk(SAVE.get().skin);
+      return pk && pk.kind === kind ? pk.pct / 100 : 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+  function pw(sec) {
+    return sec * (1 + perk('power'));
+  }
+  function perkRound(v, kind) {
+    const f = perk(kind);
+    if (!f) return v;
+    const x = v * f;
+    return v + Math.floor(x) + (Math.random() < x - Math.floor(x) ? 1 : 0);
+  }
+
+  /* ---- Tutorial jugable (v3.24) ---- */
+  let tut = null; // {flaps, pipes, coins, startedAt}
+  function startTutorial() {
+    if (state === 'play') return;
+    tut = { flaps: 0, pipes: 0, coins: 0, startedAt: Date.now() };
+    startPlay('free');
+    if (state !== 'play') tut = null;
+  }
+  function getTutorial() {
+    return tut ? { flaps: tut.flaps, pipes: score, coins: tut.coins, ms: Date.now() - tut.startedAt } : null;
+  }
+  function endTutorial() {
+    tut = null;
   }
 
   function activatePendingAutoTools() {
@@ -1564,6 +1719,7 @@ window.G = (function () {
     // que el superviviente siga viéndose en pantalla): sin este chequeo, al
     // caído le seguía funcionando el aleteo como si su ave siguiera viva.
     if (paused || resumeLeft > 0 || state !== 'play' || replayMode || !bird || bird.dead) return; // en el Replay los aleteos los pone la grabación
+    if (mode === 'pvp' && pvp && !pvp.released) return; // hasta que acabe la cuenta atrás
     SND.unlock();
     SND.sfx.flap();
     if (readyTap) {
@@ -1574,7 +1730,9 @@ window.G = (function () {
       // habilidades automáticas para que su duración y efectos no se gasten antes.
       activatePendingAutoTools();
     }
+    if (tut) tut.flaps++;
     flapPhys(bird);
+    if (FX.flapPuff) FX.flapPuff(bird.x, bird.y);
     if (!replayMode && replayTaps.length < 5000) replayTaps.push(Math.round(runSeconds * 1000));
     if (SAVE.get().set.vib && navigator.vibrate) {
       try {
@@ -1676,8 +1834,26 @@ window.G = (function () {
   }
 
   // Muerte del ave (con la resurrección del Fénix).
+  // Cada efecto tiene su propio tipo de estela (según su id): cinta, hojas, burbujas, polvo o brasas
+  function trailKind(fx) {
+    const id = String(fx.id || fx.name || '');
+    if (fx.rainbow || fx.stars) return 'streamer';
+    let h = 0;
+    for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+    return ['streamer', 'leaf', 'bubble', 'dust', 'ember'][h % 5];
+  }
+
   function killBird(b, bi, cause) {
     if (b.dead) return;
+    if (tut) {
+      // en el tutorial no se muere: se reaparece con un respiro
+      b.dead = false;
+      b.y = Math.max(H * 0.42, Math.min(b.y, H - groundH - b.r - 80));
+      b.vy = -280;
+      invulnT = t + 1.8;
+      FX.text(b.x, b.y - b.r - 36, '¡Sin problema! Sigue', 16, '#80deea');
+      return;
+    }
     hitHappened = true;
     if (rt.flot) {
       rt.flot = false;
@@ -1687,8 +1863,8 @@ window.G = (function () {
       SAVE.save();
       SND.sfx.block();
       FX.burst(b.x, b.y, '#4dd0e1', 30, 360, { big: true, grav: 300 });
+      FX.halo(b.x, b.y, '#80deea');
       FX.text(b.x, b.y - b.r - 40, '🎈 ¡Flotador! +1 choque', 18, '#4dd0e1');
-      UI.toast('🎈 ¡El Flotador aguantó el choque!', 'good');
       updateHUD();
       return;
     }
@@ -1702,8 +1878,8 @@ window.G = (function () {
       SAVE.save();
       SND.sfx.power();
       FX.burst(b.x, b.y, '#ff8a65', 30, 380, { big: true, grav: 300 });
+      FX.halo(b.x, b.y, '#ffcc80');
       FX.text(b.x, b.y - b.r - 40, '🦅 ¡FÉNIX! +1 vida', 18, '#ff8a65');
-      UI.toast('🦅 ¡El Fénix volvió a la vida!', 'good');
       updateHUD();
       return;
     }
@@ -1719,6 +1895,12 @@ window.G = (function () {
     FX.burst(bird.x, bird.y, '#fff', 14, 200);
     FX.puff(bird.x, bird.y, '#fff', 10);
     if (FX.ring) FX.ring(bird.x, bird.y, '#fff', 90);
+    try {
+      FX.feathers(bird.x, bird.y, DAT.getSkin(SAVE.get().skin).body || '#ffd54f', 14);
+    } catch (e) {}
+    if (SAVE.get().set.shake !== false) {
+      slowT = slowDur = 0.7;
+    }
     if (SAVE.get().set.vib && navigator.vibrate) {
       try {
         navigator.vibrate([60, 40, 80]);
@@ -1904,7 +2086,7 @@ window.G = (function () {
     state = 'over';
     if (window.RADAR) RADAR.setActive(false);
     const xp = Math.floor(score * 3 + pipesDone * 2 + coinCount * 3);
-    const xpTotal = rt.amuleto ? Math.floor(xp * 1.05) : xp;
+    const xpTotal = perkRound(rt.amuleto ? Math.floor(xp * 1.05) : xp, 'xp');
     const levelUps = SAVE.addXp(xpTotal);
     awardSkinXp(xp);
     const dist = Math.floor(totalDist / 30);
@@ -2005,6 +2187,16 @@ window.G = (function () {
   /* Multijugador online (salas privadas 1v1)                            */
   /* ------------------------------------------------------------------ */
 
+  // Multiplicador de premios online que fija el panel (config.mpRewardMul).
+  function mpRewardMul() {
+    try {
+      const c = window.CLOUD && CLOUD.getAppConfig ? CLOUD.getAppConfig() : null;
+      return c && c.mpRewardMul ? c.mpRewardMul : 1;
+    } catch (e) {
+      return 1;
+    }
+  }
+
   function pvpSelf(finished) {
     const h = Math.max(1, H - groundH);
     const alive = !(bird && bird.dead) && !pvpSelfDeath;
@@ -2029,7 +2221,50 @@ window.G = (function () {
 
   function pvpRivalData() {
     if (!pvp || !pvp.room) return null;
+    if (pvp.multi) return pvpMultiBest();
     return pvp.side === 'host' ? pvp.room.guest : pvp.room.host;
+  }
+
+  /* ---- Salas de 4 y Arena de 15: varios rivales a la vez ---- */
+  function pvpMultiOthers() {
+    if (!pvp || !pvp.multi || !pvp.room || !window.MP) return [];
+    return MP.multiPlayers(pvp.room).filter(function (p) {
+      return p.uid !== pvp.uid;
+    });
+  }
+
+  // El rival que se dibuja como fantasma y sale en el radar: el mejor que siga vivo.
+  function pvpMultiBest() {
+    const others = pvpMultiOthers();
+    if (!others.length) return null;
+    return MP.multiRank(others, pvp.cfg)[0];
+  }
+
+  function pvpMultiCounts() {
+    const view = pvpMultiRoomView();
+    const list = window.MP && view ? MP.multiPlayers(view) : [];
+    let alive = 0;
+    list.forEach(function (p) {
+      if (MP.multiAlive(p)) alive++;
+    });
+    return { alive: alive, total: list.length };
+  }
+
+  // Mi propia fila de la sala, con mis datos locales encima (más recientes).
+  function pvpMultiMe() {
+    const row = pvp && pvp.room && pvp.room.players ? pvp.room.players[pvp.uid] : null;
+    return Object.assign({}, row || {}, pvp && pvp.self ? pvp.self : bird ? pvpSelf(false) : {}, {
+      uid: pvp ? pvp.uid : '',
+      name: (row && row.name) || (SAVE.getProfile() || {}).name || 'Tú',
+      joinedAt: row ? row.joinedAt : 0,
+    });
+  }
+
+  function pvpMultiRoomView() {
+    if (!pvp || !pvp.room) return null;
+    const players = Object.assign({}, pvp.room.players || {});
+    players[pvp.uid] = pvpMultiMe();
+    return Object.assign({}, pvp.room, { players: players });
   }
 
   function pvpGhostReset() {
@@ -2097,7 +2332,10 @@ window.G = (function () {
     if (!pvp || pvp.done || pvp.reportBusy) return;
     if (!window.CLOUD || !CLOUD.updateDuelProgress) return;
     pvp.reportBusy = true;
-    CLOUD.updateDuelProgress(pvp.code, pvpSelf(false)).then(
+    (pvp.multi && CLOUD.updateRoomProgress
+      ? CLOUD.updateRoomProgress(pvp.code, pvpSelf(false))
+      : CLOUD.updateDuelProgress(pvp.code, pvpSelf(false))
+    ).then(
       function () {
         if (pvp) pvp.reportBusy = false;
       },
@@ -2107,8 +2345,233 @@ window.G = (function () {
     );
   }
 
+  // Cuenta atrás de salida del multijugador. Devuelve true mientras se espera;
+  // al llegar la hora de la sala suelta el ave sola (primer aleteo incluido).
+  function pvpHoldTick() {
+    const now = window.CLOUD && CLOUD.serverNow ? CLOUD.serverNow() : Date.now();
+    const left = pvp.startAt > 0 ? pvp.startAt - now : 0;
+    if (left > 0) {
+      UI.pvpCountdown(Math.max(1, Math.ceil(left / 1000)));
+      return true;
+    }
+    pvp.released = true;
+    UI.pvpCountdown(0);
+    readyTap = false;
+    airborne = true;
+    UI.showStartHint(false);
+    activatePendingAutoTools();
+    flapPhys(bird);
+    return false;
+  }
+
+  // Estado nuevo de una sala de varios jugadores (4 / Arena).
+  function pvpApplyMulti(room) {
+    pvp.room = room;
+    pvp.rival = pvpMultiBest();
+    pvpGhostUpdate(pvp.rival);
+    updateHUD();
+    if (!room) {
+      if (!pvp.shown) pvpMultiEnd('lose', 'La sala se cerró');
+      return;
+    }
+    if (room.closed === true && !pvp.shown) {
+      UI.toast('🛑 Un administrador cerró la sala', 'warning');
+      pvpMultiEnd('draw', 'Sala cerrada');
+      return;
+    }
+    pvp.seenDead = pvp.seenDead || {};
+    pvpMultiOthers().forEach(function (o) {
+      if (o.alive === false && !pvp.seenDead[o.uid]) {
+        pvp.seenDead[o.uid] = true;
+        if (!pvp.done && !pvp.shown && pvp.released) {
+          const c = pvpMultiCounts();
+          UI.toast('💀 ' + String(o.name || 'Alguien').slice(0, 12) + ' cayó · quedan ' + c.alive, '', true);
+        }
+      }
+    });
+    if (pvp.shown) return;
+    const view = pvpMultiRoomView();
+    const over = MP.multiOver(view);
+    if (room.state === 'finished' || (over.over && pvp.released)) {
+      if (!pvp.done) pvpMultiFinishSelf();
+      pvpMultiResult(room);
+    }
+  }
+
+
+  // Cierro mi vuelo porque la sala ya decidió (soy el último vivo, meta ajena…).
+  function pvpMultiFinishSelf() {
+    if (!pvp || pvp.done) return;
+    pvp.done = true;
+    pvp.finishCause = 'finish';
+    pvp.self = pvpSelf(true);
+    pvp.self.finishedBy = 'finish';
+    pvp.self.alive = !(bird && bird.dead) && !pvpSelfDeath;
+    pvpPushFinal();
+    pvpEndRunStats();
+    state = 'cleared';
+    if (window.RADAR) RADAR.setActive(false);
+    SND.stopMusic();
+    UI.setHudVisible(false);
+  }
+
+  // Fin forzado (sala borrada o cerrada): resultado con lo que se sabe.
+  function pvpMultiEnd(verdict, why) {
+    if (!pvp || pvp.shown) return;
+    if (!pvp.done) pvpMultiFinishSelf();
+    pvpMultiResult(pvp.room, verdict, why);
+  }
+
+  function pvpMultiResult(room, forced, why) {
+    if (!pvp || pvp.shown) return;
+    pvp.shown = true;
+    state = 'cleared';
+    if (window.RADAR) RADAR.setActive(false);
+    SND.stopMusic();
+    UI.setHudVisible(false);
+    UI.pvpCountdown(-1);
+    if (pvp.stopWatch) {
+      try {
+        pvp.stopWatch();
+      } catch (e) {}
+      pvp.stopWatch = null;
+    }
+    if (window.CLOUD && CLOUD.disarmDuelDisconnect) {
+      try {
+        CLOUD.disarmDuelDisconnect();
+      } catch (e) {}
+    }
+    const view = pvpMultiRoomView() || {
+      players: {},
+      config: pvp.cfg,
+    };
+    const byUid = {};
+    MP.multiPlayers(view).forEach(function (p) {
+      byUid[p.uid] = p;
+    });
+    let order = [];
+    if (room && room.state === 'finished' && typeof room.order === 'string' && room.order)
+      order = room.order.split(',').filter(function (u) {
+        return !!byUid[u];
+      });
+    MP.multiOver(view).order.forEach(function (u) {
+      if (order.indexOf(u) === -1) order.push(u);
+    });
+    if (!order.length) order = [pvp.uid];
+    const total = order.length;
+    let rank = Math.max(1, order.indexOf(pvp.uid) + 1);
+    if (!byUid[pvp.uid]) rank = total;
+    const arena = pvp.kind === 'arena';
+    const win = !forced && rank === 1 && total > 1;
+    const podium = !forced && !win && rank <= 3 && total >= 4;
+    const draw = forced === 'draw';
+    const myTime = Math.round(runSeconds * 100) / 100;
+    const tune = SAVE.getTuning ? SAVE.getTuning() : { xpMul: 1, coinMul: 1, rewardMul: 1 };
+    const survBonus = Math.min(90, Math.floor(myTime / 5) * 5);
+    const beaten = Math.max(0, total - rank);
+    let baseReward = win ? 130 : podium ? 75 : 30;
+    baseReward += Math.min(60, pipesDone * 3) + Math.min(60, runKills * 10) + beaten * 8 + survBonus;
+    if (draw) baseReward = 40;
+    const reward = Math.max(
+      0,
+      Math.round(baseReward * (tune.rewardMul || 1) * (tune.coinMul || 1) * mpRewardMul()),
+    );
+    const xpBase = win ? 62 : podium ? 40 : 22;
+    const xpGain = SAVE.xpAmount ? SAVE.xpAmount(xpBase) : xpBase;
+    const lvUps = SAVE.addXp(xpBase);
+    awardSkinXp(xpBase);
+    SAVE.addCoins(reward);
+    if (SAVE.lastLevelUps) {
+      SAVE.lastLevelUps().forEach((r) => {
+        const bits = ['+' + r.coins + ' 🪙'];
+        if (r.parts) bits.push('+' + r.parts + ' 🔩');
+        if (r.item) {
+          const tk = DAT.getTool(r.item);
+          bits.push('+' + (r.n || 1) + ' ' + (tk ? tk.icon + ' ' + tk.name : r.item));
+        }
+        UI.toast('⭐ Nivel ' + r.level + ': ' + bits.join(' · '), 'good');
+      });
+    }
+    const st = SAVE.get().stats;
+    st.mpMatches = (st.mpMatches || 0) + 1;
+    if (win) {
+      st.mpWins = (st.mpWins || 0) + 1;
+      if (arena) st.mpArenaWins = (st.mpArenaWins || 0) + 1;
+      else st.mpSquadWins = (st.mpSquadWins || 0) + 1;
+    }
+    st.mpSurvivalBest = Math.max(st.mpSurvivalBest || 0, myTime);
+    st.mpKills = (st.mpKills || 0) + runKills;
+    SAVE.save();
+    const parts = order.map(function (u) {
+      const p = byUid[u] || {};
+      const me = u === pvp.uid;
+      return {
+        name: String(p.name || (me ? 'Tú' : 'Jugador')).slice(0, 16),
+        score: me ? score : p.score || 0,
+        pipes: me ? pipesDone : p.pipes || 0,
+        time: me ? myTime : Math.max(0, Number(p.time) || Number(p.deathAt) || 0),
+        kills: me ? runKills : p.kills || 0,
+        alive: p.alive !== false,
+        finished: true,
+        online: true,
+      };
+    });
+    SAVE.logMatch({
+      mode: 'pvp',
+      variant: arena ? 'arena' : 'squad',
+      map: pvp.cfg ? pvp.cfg.map : runMap,
+      pipes: pipesDone,
+      result: (win ? 'Victoria' : '#' + rank + ' de ' + total) + (arena ? ' · Arena' : ' · Sala de ' + total),
+      time: myTime,
+      score: score,
+      coins: coinCount,
+      dist: Math.floor(totalDist / 30),
+      online: true,
+      participants: parts.slice(0, 15),
+    });
+    const ach = SAVE.checkAch();
+    SND.sfx.medal();
+    if (win) SND.sfx.achieve();
+    if (bird) FX.confetti(bird.x, bird.y - 30);
+    const medals = ['🥇', '🥈', '🥉'];
+    const winnerName = parts[0] ? parts[0].name : '—';
+    UI.showModeClear({
+      title: draw
+        ? why || 'PARTIDA TERMINADA'
+        : win
+          ? arena
+            ? '🏆 ¡ÚLTIMO EN PIE!'
+            : '🏆 ¡GANASTE LA SALA!'
+          : 'PUESTO #' + rank + ' DE ' + total,
+      lvLbl: 'Tu puesto',
+      lv: '#' + rank + ' de ' + total,
+      tgtLbl: win ? 'Aguantaste' : 'Ganó',
+      tgt: win ? myTime.toFixed(1) + ' s' : winnerName,
+      reward: reward,
+      xp: xpGain,
+      lvUps: lvUps,
+      ach: ach,
+      stars: win ? '🆚 Victoria · ' + (arena ? 'Arena' : 'Sala de ' + total) : (medals[rank - 1] || '🆚') + ' Puesto ' + rank,
+      btn: arena ? '⚔️ OTRA ARENA' : '🔁 OTRA SALA',
+      multi: { kind: pvp.kind },
+      board: parts.map(function (p, i) {
+        const u = order[i];
+        return {
+          rank: i + 1,
+          medal: medals[i] || '',
+          name: p.name,
+          detail: p.pipes + ' tubos · ' + p.time.toFixed(0) + ' s',
+          me: u === pvp.uid,
+          alive: p.alive,
+        };
+      }),
+    });
+    if (window.ADS) ADS.onRunEnd('pvp');
+  }
+
   function pvpApplyRoom(room) {
     if (!pvp) return;
+    if (pvp.multi) return pvpApplyMulti(room);
     pvp.room = room;
     pvp.rival = room ? (pvp.side === 'host' ? room.guest : room.host) : null;
     pvpGhostUpdate(pvp.rival);
@@ -2125,6 +2588,7 @@ window.G = (function () {
         UI.toast(
           '💀 ' + (opp.name || 'El rival') + ' cayó. ¡Aguanta para fijar tu tiempo!',
           'good',
+          true,
         );
         SND.sfx.achieve();
       }
@@ -2185,7 +2649,7 @@ window.G = (function () {
     pvp.self.alive = false;
     pvp.self.finished = true;
     pvp.self.finishedBy = 'death';
-    if (window.CLOUD && CLOUD.finishDuel) CLOUD.finishDuel(pvp.code, pvp.self);
+    pvpPushFinal();
     pvpEndRunStats();
     // El superviviente sigue volando; el caído ve la carrera como espectador.
     state = 'play';
@@ -2201,9 +2665,21 @@ window.G = (function () {
     if (window.RADAR) RADAR.setActive(true);
     setTimeout(function () {
       if (!pvp || pvp.shown) return;
+      if (pvp.multi) {
+        if (MP.multiOver(pvpMultiRoomView()).over) pvpMultiResult(pvp.room);
+        return;
+      }
       const opp = pvpRivalData();
       if (opp && opp.uid && (opp.alive === false || opp.finished)) pvpTryResolve();
     }, 900);
+  }
+
+  // Envía mi resultado final a la sala (duelo o sala de varios jugadores).
+  function pvpPushFinal() {
+    if (!window.CLOUD || !pvp) return;
+    if (pvp.multi) {
+      if (CLOUD.updateRoomProgress) CLOUD.updateRoomProgress(pvp.code, pvp.self);
+    } else if (CLOUD.finishDuel) CLOUD.finishDuel(pvp.code, pvp.self);
   }
 
   function pvpTryResolve() {
@@ -2224,12 +2700,27 @@ window.G = (function () {
     pvp.self.finishedBy = why;
     if (why === 'goal') pvp.self.goalAt = Math.round(runSeconds * 100) / 100;
     pvp.self.alive = !(bird && bird.dead);
-    if (window.CLOUD && CLOUD.finishDuel) CLOUD.finishDuel(pvp.code, pvp.self);
+    pvpPushFinal();
     pvpEndRunStats();
     state = 'cleared';
     if (window.RADAR) RADAR.setActive(false);
     SND.stopMusic();
     UI.setHudVisible(false);
+    if (pvp.multi) {
+      // Espera a que lleguen los resultados de los demás (máx. 8 s).
+      const until = Date.now() + 8000;
+      const wait = function () {
+        if (!pvp || pvp.shown) return;
+        const over = MP.multiOver(pvpMultiRoomView());
+        if (over.over || (pvp.room && pvp.room.state === 'finished') || Date.now() > until) {
+          pvpMultiResult(pvp.room);
+          return;
+        }
+        setTimeout(wait, 500);
+      };
+      setTimeout(wait, 600);
+      return;
+    }
     const waitUntil = Date.now() + 3000;
     const decide = function () {
       if (!pvp || pvp.shown) return;
@@ -2299,6 +2790,10 @@ window.G = (function () {
   function pvpShowResult(verdict) {
     if (!pvp || pvp.shown) return;
     pvp.shown = true;
+    state = 'cleared';
+    if (window.RADAR) RADAR.setActive(false);
+    SND.stopMusic();
+    UI.setHudVisible(false);
     if (pvp.stopWatch) {
       try {
         pvp.stopWatch();
@@ -2327,7 +2822,7 @@ window.G = (function () {
         : 20;
     const reward = Math.max(
       0,
-      Math.round((baseReward + survBonus) * (tune.rewardMul || 1) * (tune.coinMul || 1)),
+      Math.round((baseReward + survBonus) * (tune.rewardMul || 1) * (tune.coinMul || 1) * mpRewardMul()),
     );
     const xpBase = win ? 55 : draw ? 32 : 18;
     const xpGain = SAVE.xpAmount ? SAVE.xpAmount(xpBase) : xpBase;
@@ -2349,6 +2844,7 @@ window.G = (function () {
     const st = SAVE.get().stats;
     st.mpMatches = (st.mpMatches || 0) + 1;
     if (win) st.mpWins = (st.mpWins || 0) + 1;
+    if (pvp.rival && pvp.rival.uid) SAVE.recordH2H(pvp.rival.uid, pvp.rival.name, win ? 'win' : draw ? 'draw' : 'lose');
     st.mpSurvivalBest = Math.max(st.mpSurvivalBest || 0, Math.round(myTime * 100) / 100);
     st.mpKills = (st.mpKills || 0) + runKills;
     SAVE.save();
@@ -2416,12 +2912,14 @@ window.G = (function () {
       lvUps: lvUps,
       ach: ach,
       stars: win ? '🆚 Victoria online' : draw ? '🆚 Empate' : '🆚 Derrota online',
-      btn: '🆚 OTRA SALA',
+      btn: '🔁 REVANCHA',
+      rematch: pvp && pvp.code ? { code: pvp.code, cfg: (pvp.room && pvp.room.config) || pvp.cfg, rival: opp.name || 'Rival', rivalUid: opp.uid || '' } : null,
     });
     if (window.ADS) ADS.onRunEnd('pvp');
   }
 
   function pvpCleanup() {
+    if (typeof UI !== 'undefined' && UI.pvpCountdown) UI.pvpCountdown(-1);
     if (!pvp) return;
     if (pvp.stopWatch) {
       try {
@@ -2429,10 +2927,12 @@ window.G = (function () {
       } catch (e) {}
       pvp.stopWatch = null;
     }
-    if (window.CLOUD && CLOUD.leaveDuel && pvp.code && !pvp.cleaned) {
+    if (window.CLOUD && pvp.code && !pvp.cleaned) {
       pvp.cleaned = true;
       try {
-        CLOUD.leaveDuel(pvp.code);
+        if (pvp.multi) {
+          if (CLOUD.leaveRoom) CLOUD.leaveRoom(pvp.code);
+        } else if (CLOUD.leaveDuel) CLOUD.leaveDuel(pvp.code);
       } catch (e) {}
     }
     pvp = null;
@@ -2456,6 +2956,39 @@ window.G = (function () {
     const diffs = DAT.DIFFS.map((d) => d.id);
     const cfg = MP.normalizeConfig(room.config, { maps: maps, diffs: diffs });
     const uid = window.CLOUD && CLOUD.session ? CLOUD.session().uid || '' : '';
+    if (room.players && typeof room.players === 'object') {
+      if (!room.players[uid]) {
+        UI.toast('No perteneces a esta sala', 'warning');
+        return;
+      }
+      pvpCleanup();
+      pvp = {
+        multi: true,
+        kind: room.kind === 'arena' ? 'arena' : 'squad',
+        uid: uid,
+        code: room.code,
+        side: 'multi',
+        cfg: cfg,
+        room: room,
+        rival: null,
+        done: false,
+        shown: false,
+        reportT: 0,
+        reportBusy: false,
+        cleaned: false,
+        startAt: Number(room.startAt) || 0,
+        released: false,
+        seenDead: {},
+      };
+      pvp.rival = pvpMultiBest();
+      pvpGoal = cfg.mode === 'goal' && cfg.pipes > 0 ? cfg.pipes : 0;
+      pvpTimeLimit = cfg.time;
+      pvpGhostReset();
+      pvpGhostUpdate(pvp.rival);
+      if (window.CLOUD && CLOUD.watchRoom) pvp.stopWatch = CLOUD.watchRoom(room.code, pvpApplyRoom);
+      startPlay('pvp');
+      return;
+    }
     const side =
       room.host && room.host.uid === uid
         ? 'host'
@@ -2478,6 +3011,8 @@ window.G = (function () {
       reportT: 0,
       reportBusy: false,
       cleaned: false,
+      startAt: Number(room.startAt) || 0,
+      released: false,
     };
     pvpGoal = cfg.mode === 'goal' && cfg.pipes > 0 ? cfg.pipes : 0;
     pvpTimeLimit = cfg.time;
@@ -2554,7 +3089,7 @@ window.G = (function () {
     clearResumeCountdown();
     UI.setPaused(false);
     UI.setHudVisible(true);
-    UI.showStartHint(true);
+    UI.showStartHint(!(mode === 'pvp' && pvp));
     UI.hideAllScreens();
     updateHUD();
     SND.startMusic();
@@ -2639,6 +3174,7 @@ window.G = (function () {
     const broken = [];
     DAT.TOOLS.forEach((tool) => {
       if (SAVE.toolModeVal(tool.key) !== 'auto') return;
+      if (!SAVE.toolEquipped(tool.key)) return;
       if ((s.items[tool.key] || 0) <= 0) return;
       // Una herramienta rota no se gasta ni se pierde: hay que repararla.
       if (!SAVE.toolUsable(tool.key)) {
@@ -2656,7 +3192,6 @@ window.G = (function () {
     });
     SAVE.save();
     if (used.length) {
-      UI.toast('🛠 Herramientas activas: ' + used.join(' '), 'info');
       FX.burst(bird.x, bird.y, '#cdefff', 14, 200);
     }
     if (broken.length) {
@@ -2787,13 +3322,13 @@ window.G = (function () {
   function applyToolEffect(key, curMode) {
     const lv = toolLv(key);
     if (key === 'slow') {
-      eff.slow = t + 5 + lv * 1.2;
+      eff.slow = t + pw(5 + lv * 1.2);
       effDur.slow = 5 + lv * 1.2;
     } else if (key === 'magnet') {
-      eff.magnet = t + 7 + lv * 1.5;
+      eff.magnet = t + pw(7 + lv * 1.5);
       effDur.magnet = 7 + lv * 1.5;
     } else if (key === 'coins') {
-      eff.xc = t + 8 + lv * 1.5;
+      eff.xc = t + pw(8 + lv * 1.5);
       effDur.xc = 8 + lv * 1.5;
     } else if (key === 'luck') rt.luck = true;
     else if (key === 'score') rt.score = true;
@@ -2822,16 +3357,16 @@ window.G = (function () {
       score += 1;
       FX.text(bird.x, bird.y - bird.r - 52, '💎 ¡Tesoro! +' + mv + ' 🪙', 15, '#ce93d8');
     } else if (key === 'clock') {
-      eff.clock = t + 5 + toolLv('clock');
+      eff.clock = t + pw(5 + toolLv('clock'));
       effDur.clock = 5 + toolLv('clock');
       clockFreeze = score;
       FX.text(bird.x, bird.y - bird.r - 60, '⏱ ¡Reloj Estelar!', 14, '#4dd0e1');
     } else if (key === 'turbo') {
-      eff.turbo = t + 4 + toolLv('turbo') * 0.8;
+      eff.turbo = t + pw(4 + toolLv('turbo') * 0.8);
       effDur.turbo = 4 + toolLv('turbo') * 0.8;
       FX.text(bird.x, bird.y - bird.r - 60, '⚡ ¡Aliento de Cohete!', 14, '#ff5252');
     } else if (key === 'combo') {
-      eff.combo = t + 10 + toolLv('combo') * 1.5;
+      eff.combo = t + pw(10 + toolLv('combo') * 1.5);
       effDur.combo = 10 + toolLv('combo') * 1.5;
       FX.text(bird.x, bird.y - bird.r - 60, '🔥 ¡Racha Extra! +2/tubo', 14, '#ff9100');
     } else if (key === 'shield') {
@@ -2844,11 +3379,11 @@ window.G = (function () {
         '#29b6f6',
       );
     } else if (key === 'ghost') {
-      eff.ghost = t + 4 + toolLv('ghost');
+      eff.ghost = t + pw(4 + toolLv('ghost'));
       effDur.ghost = 4 + toolLv('ghost');
       FX.text(bird.x, bird.y - bird.r - 60, '👻 ¡Pase Fantasma!', 14, '#b388ff');
     } else if (key === 'frenzy') {
-      eff.frenzy = t + 12 + toolLv('frenzy') * 1.5;
+      eff.frenzy = t + pw(12 + toolLv('frenzy') * 1.5);
       effDur.frenzy = 12 + toolLv('frenzy') * 1.5;
       FX.text(bird.x, bird.y - bird.r - 60, '🎇 ¡Frenesí! +1 por power-up', 14, '#ff8a65');
     } else if (key === 'eco') {
@@ -2859,11 +3394,11 @@ window.G = (function () {
       rt.hype = true;
       FX.text(bird.x, bird.y - bird.r - 60, '🔥 ¡Hype! +2 por power-up', 14, '#ff8a65');
     } else if (key === 'bomb') {
-      eff.bomb = t + 10 + toolLv('bomb') * 1;
+      eff.bomb = t + pw(10 + toolLv('bomb') * 1);
       effDur.bomb = 10 + toolLv('bomb') * 1;
       FX.text(bird.x, bird.y - bird.r - 60, '🧨 ¡Cosecha! +1 por moneda', 14, '#ffab91');
     } else if (key === 'aura') {
-      eff.aura = t + 20 + toolLv('aura') * 2;
+      eff.aura = t + pw(20 + toolLv('aura') * 2);
       effDur.aura = 20 + toolLv('aura') * 2;
       FX.text(bird.x, bird.y - bird.r - 60, '🕉️ ¡Aura! +1 por tubo', 14, '#b388ff');
     } else if (key === 'twin') {
@@ -2898,7 +3433,7 @@ window.G = (function () {
       FX.text(bird.x, bird.y - bird.r - 60, '🪄 ¡Cristal Mágico! +' + mv + ' 🪙', 14, '#e1bee7');
       updateHUD();
     } else if (key === 'ferro') {
-      eff.ferro = t + 8 + lv * 1.5;
+      eff.ferro = t + pw(8 + lv * 1.5);
       effDur.ferro = 8 + lv * 1.5;
       FX.text(bird.x, bird.y - bird.r - 60, '🧲 ¡Ferromagnético! +2 por moneda', 14, '#ffb74d');
       updateHUD();
@@ -2931,17 +3466,17 @@ window.G = (function () {
       FX.text(bird.x, bird.y - bird.r - 60, '🎈 ¡Flotador! +1 choque', 14, '#ffcc80');
       updateHUD();
     } else if (key === 'magnetx') {
-      eff.magnet = t + 12 + lv * 1.8;
+      eff.magnet = t + pw(12 + lv * 1.8);
       effDur.magnet = 12 + lv * 1.8;
       FX.text(bird.x, bird.y - bird.r - 60, '🧲 ¡Súper Imán!', 14, '#ff7043');
       updateHUD();
     } else if (key === 'slowx') {
-      eff.slow = t + 10 + lv * 1.6;
+      eff.slow = t + pw(10 + lv * 1.6);
       effDur.slow = 10 + lv * 1.6;
       FX.text(bird.x, bird.y - bird.r - 60, '⏳ ¡Cámara Ultra!', 14, '#ffd54f');
       updateHUD();
     } else if (key === 'coinsx') {
-      eff.xc = t + 12 + lv * 1.8;
+      eff.xc = t + pw(12 + lv * 1.8);
       effDur.xc = 12 + lv * 1.8;
       FX.text(bird.x, bird.y - bird.r - 60, '💰 ¡Monedas Plus+!', 14, '#b2ff59');
       updateHUD();
@@ -2956,22 +3491,22 @@ window.G = (function () {
       );
       updateHUD();
     } else if (key === 'ghostx') {
-      eff.ghost = t + 7 + lv * 1.2;
+      eff.ghost = t + pw(7 + lv * 1.2);
       effDur.ghost = 7 + lv * 1.2;
       FX.text(bird.x, bird.y - bird.r - 60, '👻 ¡Fantasma Pro!', 14, '#b388ff');
       updateHUD();
     } else if (key === 'frenzyx') {
-      eff.frenzy = t + 16 + lv * 2;
+      eff.frenzy = t + pw(16 + lv * 2);
       effDur.frenzy = 16 + lv * 2;
       FX.text(bird.x, bird.y - bird.r - 60, '🎇 ¡Frenesí Total! +1 por power-up', 14, '#ff8a65');
       updateHUD();
     } else if (key === 'aurax') {
-      eff.aura = t + 30 + lv * 2;
+      eff.aura = t + pw(30 + lv * 2);
       effDur.aura = 30 + lv * 2;
       FX.text(bird.x, bird.y - bird.r - 60, '🕉️ ¡Aura Mayor! +1 por tubo', 14, '#b388ff');
       updateHUD();
     } else if (key === 'turbox') {
-      eff.turbo = t + 7 + lv * 0.9;
+      eff.turbo = t + pw(7 + lv * 0.9);
       effDur.turbo = 7 + lv * 0.9;
       FX.text(bird.x, bird.y - bird.r - 60, '⚡ ¡Cohete Pro!', 14, '#ff5252');
       updateHUD();
@@ -3066,7 +3601,7 @@ window.G = (function () {
     const s = SAVE.get();
     const out = [];
     DAT.TOOLS.forEach((t) => {
-      if (SAVE.toolModeVal(t.key) === 'manual' && (s.items[t.key] || 0) > 0) out.push(t);
+      if (SAVE.toolEquipped(t.key) && SAVE.toolModeVal(t.key) === 'manual' && (s.items[t.key] || 0) > 0) out.push(t);
     });
     return out;
   }
@@ -3075,15 +3610,15 @@ window.G = (function () {
   function useBagTool(key) {
     if (state !== 'play' || paused || replayMode) return;
     if (readyTap) {
-      UI.toast('Empieza a volar para usar habilidades', 'info');
+      UI.toast('Empieza a volar para usar habilidades', 'info', true);
       return;
     }
     if (mode === 'pvp' && pvp && !pvp.cfg.tools) {
-      UI.toast('Las herramientas están desactivadas en esta sala', 'info');
+      UI.toast('Las herramientas están desactivadas en esta sala', 'info', true);
       return;
     }
     const tool = DAT.TOOLS.find((t) => t.key === key);
-    if (!tool || !SAVE.get() || (SAVE.get().items[key] || 0) < 1) return;
+    if (!tool || !SAVE.get() || (SAVE.get().items[key] || 0) < 1 || !SAVE.toolEquipped(key)) return;
     if (!SAVE.toolUsable(key)) {
       SND.sfx.deny();
       UI.toast('🔧 ' + tool.name + ' está rota · repárala en la tienda', 'warning');
@@ -3097,11 +3632,6 @@ window.G = (function () {
     SAVE.save();
     SND.sfx.power();
     FX.burst(bird.x, bird.y, '#cdefff', 12, 180);
-    const info = SAVE.toolDurInfo(key);
-    UI.toast(
-      '👆 ' + tool.icon + ' ' + tool.name + ' activada · 🔧 ' + Math.round(left) + '/' + info.max,
-      left <= 0.0001 ? 'warning' : 'info',
-    );
     if (left <= 0.0001) UI.toast('🔧 ' + tool.name + ' se ha quedado sin durabilidad', 'warning');
     updateHUD();
   }
@@ -3171,6 +3701,7 @@ window.G = (function () {
   }
 
   function goMenu() {
+    tut = null;
     state = 'menu';
     paused = false;
     clearResumeCountdown();
@@ -3180,6 +3711,7 @@ window.G = (function () {
     usedStockShield = false;
     if (typeof UI !== 'undefined' && UI.updateEffectTimers) UI.updateEffectTimers([]);
     pvpCleanup(); // salir del multijugador cierra/libera la sala
+    if (typeof UI !== 'undefined' && UI.setHudVisible) UI.setHudVisible(false);
     if (window.RADAR) RADAR.setActive(false);
     if (mode === 'challenge' || mode === 'replay' || mode === 'pvp') {
       // 'pvp' nunca es un modo "de fondo": al salir se vuelve al que estaba
@@ -3250,6 +3782,14 @@ window.G = (function () {
     const birdStage = SAVE.skinStage(S.skin);
     const birdGolden = !!skin.golden;
 
+    if (drafts.length) drawDrafts();
+    try {
+      const wi = BG.weatherInfo();
+      ENTS.setSnow(wi.snow);
+      ENTS.setPipeAge(state === 'play' || state === 'over' ? (mode === 'zen' ? 0 : Math.min(1, score / 140)) : 0);
+      BG.setBird(bird && !bird.dead && state === 'play' ? bird.x : null, bird ? bird.y : 0);
+      BG.setDay((state === 'play' || state === 'over') && mode !== 'zen' && mode !== 'pvp' ? (score / 180) % 1 : 0);
+    } catch (e) {}
     pipes.forEach((p) => ENTS.drawPipe(ctx, p, BG.getMap(), groundH, W, H, t));
     if (rt.mirilla && state === 'play') drawMirilla(ctx);
     coins.forEach((c) => ENTS.drawCoin(ctx, c, t));
@@ -3297,8 +3837,16 @@ window.G = (function () {
     if (wind.on && !bird.dead && state === 'play') drawWind();
     if (mode === 'duel' && rival && bird && !bird.dead) drawRival();
 
-    if (state === 'play' && readyTap) drawReady();
+    if (state === 'play' && readyTap && !(mode === 'pvp' && pvp && !pvp.released)) drawReady();
+    BG.drawFront(ctx);
     FX.draw(ctx, false);
+    if (bossFlash > 0.01) {
+      const gv = ctx.createRadialGradient(W / 2, H / 2, H * 0.25, W / 2, H / 2, H * 0.75);
+      gv.addColorStop(0, 'rgba(255,40,20,0)');
+      gv.addColorStop(1, 'rgba(255,40,20,' + (0.5 * bossFlash).toFixed(2) + ')');
+      ctx.fillStyle = gv;
+      ctx.fillRect(0, 0, W, H);
+    }
     ctx.restore();
   }
 
@@ -3383,6 +3931,96 @@ window.G = (function () {
   }
 
   // Rayas y flechas de viento lateral (flechas grandes en el modo Viento)
+  /* ---- Ave viva en el menú (v3.30): se acicala, mira alrededor, salta y responde al toque ---- */
+  let menuAct = null;
+  let menuNext = 4;
+  function menuLife(dt) {
+    menuNext -= dt;
+    if (!menuAct && menuNext <= 0) {
+      const kinds = ['preen', 'look', 'hop', 'look'];
+      menuAct = { k: kinds[Math.floor(Math.random() * kinds.length)], t: 0 };
+      menuNext = 4 + Math.random() * 5;
+    }
+    if (!menuAct) {
+      bird.rot *= Math.max(0, 1 - dt * 6);
+      bird.squish = 1;
+      return;
+    }
+    const a = menuAct;
+    a.t += dt;
+    if (a.k === 'preen') {
+      bird.rot = Math.sin(t * 16) * 0.12;
+      bird.squish = 1 + 0.035 * Math.sin(t * 16);
+      bird.wingPhase = (bird.wingPhase + dt * 3) % 1;
+      if (a.t > 1.3) menuAct = null;
+    } else if (a.k === 'look') {
+      bird.rot = Math.sin((a.t / 1.7) * Math.PI) * -0.26;
+      if (a.t > 1.7) menuAct = null;
+    } else if (a.k === 'hop' || a.k === 'pet') {
+      const d = a.k === 'pet' ? 0.7 : 0.5;
+      const k = Math.sin(Math.min(1, a.t / d) * Math.PI);
+      bird.y -= k * (a.k === 'pet' ? 34 : 24);
+      bird.squish = 1 + (a.k === 'pet' ? 0.12 : 0.06) * Math.sin(a.t * 24);
+      bird.wingPhase = (bird.wingPhase + dt * 7) % 1;
+      if (a.t > d) {
+        if (a.k === 'pet') FX.puff(bird.x, bird.y + bird.r, '#fff', 6);
+        menuAct = null;
+      }
+    }
+  }
+  function petBird(px, py) {
+    if (!bird || (state !== 'menu' && state !== 'cleared')) return false;
+    const r = (bird.r || 17) * 2.4;
+    const dx = px - bird.x;
+    const dy = py - bird.y;
+    if (dx * dx + dy * dy > r * r) return false;
+    menuAct = { k: 'pet', t: 0 };
+    menuNext = 5;
+    FX.text(bird.x, bird.y - bird.r - 22, '💛', 20, '#ff80ab');
+    FX.burst(bird.x, bird.y - 6, '#ffd54f', 8, 150);
+    try {
+      SND.sfx.click();
+    } catch (e) {}
+    return true;
+  }
+
+  function drawDrafts() {
+    ctx.save();
+    for (let i = 0; i < drafts.length; i++) {
+      const d = drafts[i];
+      const h = d.bot - d.top;
+      const col = d.up ? '128,222,234' : '255,183,77';
+      const g = ctx.createLinearGradient(d.x, 0, d.x + d.w, 0);
+      g.addColorStop(0, 'rgba(' + col + ',0)');
+      g.addColorStop(0.5, 'rgba(' + col + ',0.20)');
+      g.addColorStop(1, 'rgba(' + col + ',0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(d.x, d.top, d.w, h);
+      // chevrones que suben o bajan
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const sp = 70;
+      const off = (t * (d.up ? -130 : 130)) % sp;
+      for (let c = 0; c < 3; c++) {
+        const cx = d.x + d.w * (0.25 + c * 0.25);
+        for (let y = d.top - sp + (((off % sp) + sp) % sp); y < d.bot; y += sp) {
+          if (y < d.top || y > d.bot - 10) continue;
+          const a = Math.min(1, (y - d.top) / 40, (d.bot - y) / 40);
+          ctx.globalAlpha = 0.5 * Math.max(0, a);
+          ctx.beginPath();
+          const k = d.up ? -1 : 1;
+          ctx.moveTo(cx - 9, y - k * 6);
+          ctx.lineTo(cx, y + k * 5);
+          ctx.lineTo(cx + 9, y - k * 6);
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();
+  }
+
   function drawWind() {
     ctx.save();
     ctx.globalAlpha = windArrows ? 0.5 : 0.27;
@@ -3465,6 +4103,7 @@ window.G = (function () {
     const s = SAVE.get();
     const mine = [];
     DAT.TOOLS.forEach((t) => {
+      if (!SAVE.toolEquipped(t.key)) return;
       if (SAVE.toolModeVal(t.key) === 'auto' && (s.items[t.key] || 0) > 0) mine.push(t.icon);
       else if (SAVE.toolModeVal(t.key) === 'manual' && (s.items[t.key] || 0) > 0)
         mine.push(t.icon + '?');
@@ -3473,6 +4112,11 @@ window.G = (function () {
   }
 
   function drawReady() {
+    const pulse = 0.8 + 0.2 * Math.sin(performance.now() / 260);
+    ctx.save();
+    ctx.translate(W / 2, H * 0.74 + Math.sin(performance.now() / 380) * 3);
+    ctx.scale(0.97 + 0.04 * pulse, 0.97 + 0.04 * pulse);
+    ctx.translate(-W / 2, -H * 0.74);
     ctx.globalAlpha = 0.95;
     ctx.font = '900 ' + Math.max(16, Math.min(20, W * 0.045)) + 'px "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
@@ -3503,6 +4147,7 @@ window.G = (function () {
     ctx.strokeText(line, W / 2, H * 0.74 + 20);
     ctx.fillText(line, W / 2, H * 0.74 + 20);
     ctx.globalAlpha = 1;
+    ctx.restore();
   }
 
   const EFFECT_META = [
@@ -3672,7 +4317,19 @@ window.G = (function () {
       if (mode === 'pvp' && pvp) {
         const o = pvpRivalData();
         rvEl.classList.remove('hidden');
-        if (o && o.uid) {
+        if (pvp.multi) {
+          const c = pvpMultiCounts();
+          rvEl.textContent =
+            (pvp.kind === 'arena' ? '⚔️ Arena' : '👥 Sala') +
+            ' · 🟢 ' +
+            c.alive +
+            '/' +
+            c.total +
+            ' vivos' +
+            (o && o.uid && o.alive !== false ? ' · 🥇 ' + String(o.name || '').slice(0, 8) : '') +
+            (pvpSelfDeath ? ' · 👁 espectador' : '');
+          rvEl.style.color = pvpSelfDeath ? '#ff8a80' : '#b3e5fc';
+        } else if (o && o.uid) {
           const alive = o.alive !== false;
           const tSec = Math.max(0, Number(o.time) || Number(o.deathAt) || 0);
           const detail =
@@ -3725,6 +4382,7 @@ window.G = (function () {
     togglePause,
     setPaused,
     goMenu,
+    petBird,
     setMode,
     startPvp,
     getPvp: pvpInfo,
@@ -3767,6 +4425,9 @@ window.G = (function () {
     getShots: () => shots,
     getKillRecord: () => SAVE.killRecord(),
     getScore: () => score,
+    startTutorial,
+    getTutorial,
+    endTutorial,
     getGoal: () => goalTarget,
     getSeed: () => curSeed,
     getDist: () => Math.floor(totalDist / 30),

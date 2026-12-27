@@ -1782,7 +1782,7 @@ window.CLOUD = (function () {
   /* Duelos en tiempo real                                               */
   /* ------------------------------------------------------------------ */
 
-  const DUEL_START_DELAY = 3500; // margen para que ambos clientes reciban el inicio
+  const DUEL_START_DELAY = 5000; // margen para que ambos clientes reciban el inicio
   // Una sala "esperando" sin invitado y sin actividad por más de esto se
   // considera abandonada (el anfitrión cerró la app) y se libera el código.
   const DUEL_ABANDONED_MS = 20 * 60 * 1000;
@@ -1865,7 +1865,7 @@ window.CLOUD = (function () {
       .slice(0, 6);
   }
 
-  async function createDuel(config) {
+  async function createDuel(config, opts) {
     await init();
     if (!state.ready || !rtdb) throw new Error('Firebase no está conectado');
     if (!featureEnabled('duels')) throw new Error('Los duelos están desactivados temporalmente');
@@ -1873,8 +1873,9 @@ window.CLOUD = (function () {
     if (!ownsLocalMap(cfg.map)) throw new Error('Ese mapa no está desbloqueado en tu cuenta');
     await syncEntitlements();
     const name = localProfile().name || 'Jugador';
-    for (let attempt = 0; attempt < 8; attempt++) {
-      const code = window.MP && MP.randomCode ? MP.randomCode() : 'ABC234';
+    const fixedCode = opts && opts.code ? cleanDuelCode(opts.code) : '';
+    for (let attempt = 0; attempt < (fixedCode ? 1 : 8); attempt++) {
+      const code = fixedCode || (window.MP && MP.randomCode ? MP.randomCode() : 'ABC234');
       const now = serverNow();
       const ref = M.rtdbMod.ref(rtdb, 'duels/' + code);
       const result = await M.rtdbMod.runTransaction(ref, function (cur) {
@@ -1897,6 +1898,77 @@ window.CLOUD = (function () {
       }
     }
     throw new Error('No se pudo crear la sala; inténtalo otra vez');
+  }
+
+  // Revancha: los dos jugadores calculan el MISMO código de sala nuevo a partir
+  // del de la carrera que acaban de jugar. Quien pulsa primero crea la sala; el
+  // otro, al pulsar (o aceptar), entra en ella. No hace falta ningún mensaje
+  // extra entre los dos ni cambiar las reglas de la base de datos.
+  function rematchCode(code) {
+    const alpha = window.MP && MP.ALPHABET ? MP.ALPHABET : 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const src = 'revancha:' + cleanDuelCode(code);
+    let h = 2166136261;
+    for (let i = 0; i < src.length; i++) {
+      h ^= src.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    let out = '';
+    for (let i = 0; i < 6; i++) {
+      out += alpha.charAt(h % alpha.length);
+      h = (Math.imul(h, 1664525) + 1013904223) >>> 0;
+      h = (h ^ (h >>> 15)) >>> 0;
+    }
+    return out;
+  }
+
+  async function rematchDuel(oldCode, config) {
+    await init();
+    if (!state.ready || !rtdb) throw new Error('Firebase no está conectado');
+    const code = rematchCode(oldCode);
+    let cur = null;
+    try {
+      cur = await getDuel(code);
+    } catch (e) {}
+    if (!cur) {
+      try {
+        return await createDuel(config, { code: code });
+      } catch (err) {
+        // Si el rival la creó justo ahora, simplemente entramos en ella.
+        try {
+          cur = await getDuel(code);
+        } catch (e) {}
+        if (!cur) throw err;
+      }
+    }
+    return await joinDuel(code);
+  }
+
+  // Escucha (aparte de watchDuel) la sala de revancha de una carrera.
+  function watchRematch(oldCode, cb) {
+    if (typeof cb !== 'function') return function () {};
+    let stopped = false;
+    let unsub = null;
+    init().then(function () {
+      if (stopped || !state.ready || !rtdb) return;
+      unsub = M.rtdbMod.onValue(
+        M.rtdbMod.ref(rtdb, 'duels/' + rematchCode(oldCode)),
+        function (snap) {
+          if (!stopped) cb(snap.exists() ? snap.val() : null);
+        },
+        function (err) {
+          warn('watchRematch:', err);
+        },
+      );
+    });
+    return function () {
+      stopped = true;
+      if (unsub) {
+        try {
+          unsub();
+        } catch (e) {}
+        unsub = null;
+      }
+    };
   }
 
   async function getDuel(code) {
@@ -2142,6 +2214,935 @@ window.CLOUD = (function () {
         duelUnsub();
       } catch (e) {}
       duelUnsub = null;
+    }
+  }
+
+
+  /* ------------------------------------------------------------------ */
+  /* Salas de varios jugadores: sala de 4 y Arena de 15 (último en pie)  */
+  /* ------------------------------------------------------------------ */
+  // RTDB rooms/{CODE}: players/{uid} con el mismo "lado" que un duelo, más
+  // joinedAt. Cada jugador escribe SOLO su lado; el que entró primero (y sigue
+  // conectado) hace de "motor": abre/cierra el lobby y da por terminada la sala.
+
+  let roomUnsub = null;
+  let roomTimer = null;
+  let roomDisc = null;
+  let roomDiscKey = '';
+  let roomLast = null;
+  let roomBusy = false;
+
+  function roomRefOf(id) {
+    return M.rtdbMod.ref(rtdb, 'rooms/' + id);
+  }
+
+  function arenaSettings() {
+    const a = (appConfigCache && appConfigCache.arena) || {};
+    return {
+      max: clampInt(a.max || 15, 4, 15),
+      min: clampInt(a.min || 2, 2, 8),
+      lobbySec: clampInt(a.lobbySec || 25, 8, 120),
+      map: String(a.map || 'day').slice(0, 32),
+      diff: String(a.diff || 'normal').slice(0, 16),
+      enemies: a.enemies !== false,
+      tools: a.tools !== false,
+      powers: a.powers !== false,
+    };
+  }
+
+  function squadAllowed(max) {
+    const f = featureEnabled;
+    return max > 4 ? f('arena') : f('squad');
+  }
+
+  function roomSide(uid, name, now) {
+    const side = duelSide(uid, name);
+    side.joinedAt = now;
+    return side;
+  }
+
+  function roomList(snapVal) {
+    const out = [];
+    const now = serverNow();
+    Object.keys(snapVal || {}).forEach(function (id) {
+      const r = snapVal[id];
+      if (!r || typeof r !== 'object') return;
+      const players = r.players && typeof r.players === 'object' ? r.players : {};
+      const count = Object.keys(players).length;
+      out.push({
+        id: id,
+        code: String(r.code || id),
+        kind: r.kind === 'arena' ? 'arena' : 'squad',
+        hostName: String(r.hostName || ''),
+        state: String(r.state || 'waiting'),
+        count: count,
+        max: clampInt(r.max || 4, 2, 15),
+        min: clampInt(r.min || 2, 2, 15),
+        closed: r.closed === true,
+        listed: r.listed === true,
+        createdAt: Number(r.createdAt) || 0,
+        lobbyEndsAt: Number(r.lobbyEndsAt) || 0,
+        startAt: Number(r.startAt) || 0,
+        config: r.config || {},
+        ageMs: Math.max(0, now - (Number(r.createdAt) || now)),
+      });
+    });
+    return out;
+  }
+
+  function roomJoinable(r) {
+    return (
+      r &&
+      r.state === 'waiting' &&
+      !r.closed &&
+      r.count > 0 &&
+      r.count < r.max &&
+      r.ageMs < 30 * 60000 &&
+      !(r.lobbyEndsAt && r.lobbyEndsAt - serverNow() < 1500)
+    );
+  }
+
+  async function sweepStaleRooms(list) {
+    // Salas vacías o abandonadas: se borran (las reglas lo permiten a cualquiera).
+    let n = 0;
+    for (let i = 0; i < list.length && n < 3; i++) {
+      const r = list[i];
+      if (r.count === 0 || r.ageMs > 3600000) {
+        n++;
+        try {
+          await M.rtdbMod.remove(roomRefOf(r.id));
+        } catch (e) {}
+      }
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Amigos: código personal, solicitudes, presencia e invitaciones      */
+  /* ------------------------------------------------------------------ */
+  const FR_ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  function frNeed() {
+    if (!state.ready || !rtdb || !M || !state.uid) throw new Error('Conecta con tu cuenta para usar amigos');
+    return { r: M.rtdbMod, uid: state.uid };
+  }
+  function frName() {
+    try {
+      return String(presenceData().name || 'Jugador').slice(0, 16);
+    } catch (e) {
+      return 'Jugador';
+    }
+  }
+  async function friendsMyCode() {
+    await init();
+    const { r, uid } = frNeed();
+    const mine = r.ref(rtdb, 'friendMine/' + uid);
+    const snap = await r.get(mine);
+    if (snap.exists() && typeof snap.val() === 'string') return snap.val();
+    for (let i = 0; i < 8; i++) {
+      let code = '';
+      for (let k = 0; k < 6; k++) code += FR_ALPHA[Math.floor(Math.random() * FR_ALPHA.length)];
+      try {
+        await r.set(r.ref(rtdb, 'friendCodes/' + code), uid);
+        await r.set(mine, code);
+        return code;
+      } catch (e) {
+        /* código ocupado: se intenta con otro */
+      }
+    }
+    throw new Error('No se pudo crear tu código de amigo');
+  }
+  async function friendsRequest(rawCode) {
+    await init();
+    const { r, uid } = frNeed();
+    const code = String(rawCode || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length !== 6) throw new Error('El código tiene 6 caracteres');
+    const t = await r.get(r.ref(rtdb, 'friendCodes/' + code));
+    if (!t.exists()) throw new Error('No existe ese código');
+    const target = String(t.val());
+    if (target === uid) throw new Error('Ese es tu propio código');
+    if ((await r.get(r.ref(rtdb, 'friends/' + uid + '/' + target))).exists())
+      throw new Error('Ya son amigos');
+    // si esa persona ya me envió una solicitud, se acepta directamente
+    if ((await r.get(r.ref(rtdb, 'friendReq/' + uid + '/' + target))).exists()) {
+      await friendsAccept(target);
+      return { accepted: true };
+    }
+    await r.set(r.ref(rtdb, 'friendReq/' + target + '/' + uid), { name: frName(), at: Date.now() });
+    return { accepted: false };
+  }
+  async function friendsAccept(from) {
+    await init();
+    const { r, uid } = frNeed();
+    const req = await r.get(r.ref(rtdb, 'friendReq/' + uid + '/' + from));
+    if (!req.exists()) throw new Error('La solicitud ya no existe');
+    const q = req.val() || {};
+    await r.set(r.ref(rtdb, 'friends/' + uid + '/' + from), { name: String(q.name || 'Jugador').slice(0, 16), at: Date.now() });
+    await r.set(r.ref(rtdb, 'friends/' + from + '/' + uid), { name: frName(), at: Date.now() });
+    await r.remove(r.ref(rtdb, 'friendReq/' + uid + '/' + from));
+  }
+  async function friendsDecline(from) {
+    await init();
+    const { r, uid } = frNeed();
+    await r.remove(r.ref(rtdb, 'friendReq/' + uid + '/' + from));
+  }
+  async function friendsRemove(fid) {
+    await init();
+    const { r, uid } = frNeed();
+    await r.remove(r.ref(rtdb, 'friends/' + uid + '/' + fid));
+  }
+
+  /* --- Reportes de jugadores y registro de errores (v3.24) --- */
+  async function reportPlayer(targetUid, targetName, reason, note) {
+    await init();
+    const { r, uid } = frNeed();
+    targetUid = String(targetUid || '');
+    if (!targetUid || targetUid === uid) throw new Error('No se puede reportar a este jugador');
+    const rs = ['trampas', 'insultos', 'abandona', 'otro'].indexOf(reason) >= 0 ? reason : 'otro';
+    await r.set(r.ref(rtdb, 'reports/' + uid + '_' + targetUid), {
+      from: uid,
+      fromName: frName(),
+      target: targetUid,
+      targetName: String(targetName || 'Jugador').slice(0, 16),
+      reason: rs,
+      note: String(note || '').slice(0, 140),
+      at: Date.now(),
+      status: 'open',
+    });
+    return true;
+  }
+  let errSent = 0;
+  const errSeen = {};
+  function logClientError(msg, src) {
+    try {
+      msg = String(msg || '').slice(0, 200);
+      if (!msg || errSent >= 5 || errSeen[msg]) return;
+      if (!state.ready || !rtdb || !M) return;
+      errSeen[msg] = 1;
+      errSent++;
+      const r = M.rtdbMod;
+      const rec = { msg: msg, at: Date.now() };
+      if (src) rec.src = String(src).slice(0, 120);
+      const v = String((window.PIO_VERSION || '')).slice(0, 16);
+      if (v) rec.v = v;
+      r.set(r.push(r.ref(rtdb, 'clientErrors')), rec).catch(function () {});
+    } catch (e) {
+      /* nunca romper por registrar */
+    }
+  }
+  window.addEventListener('error', function (e) {
+    logClientError(e && e.message, (e && e.filename ? String(e.filename).split('/').pop() : '') + ':' + ((e && e.lineno) || 0));
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    const rs = e && e.reason;
+    logClientError('Promesa: ' + ((rs && rs.message) || rs), '');
+  });
+
+
+  /* --- Clanes (v3.26): hasta 20 jugadores, meta semanal común --- */
+  const CLAN_MAX = 20;
+  function clanCode() {
+    const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let c = '';
+    for (let i = 0; i < 6; i++) c += abc[Math.floor(Math.random() * abc.length)];
+    return c;
+  }
+  async function clanMine() {
+    await init();
+    const { r, uid } = frNeed();
+    const v = (await r.get(r.ref(rtdb, 'clanMine/' + uid))).val();
+    return v ? String(v) : '';
+  }
+  async function clanCreate(name, wk, coins) {
+    await init();
+    const { r, uid } = frNeed();
+    name = String(name || '').trim().slice(0, 16);
+    if (name.length < 2) throw new Error('El nombre del clan necesita al menos 2 letras');
+    if (await clanMine()) throw new Error('Ya estás en un clan');
+    for (let i = 0; i < 5; i++) {
+      const cid = clanCode();
+      try {
+        await r.set(r.ref(rtdb, 'clans/' + cid + '/info'), { name: name, owner: uid, ownerName: frName(), at: Date.now() });
+      } catch (e) {
+        continue;
+      }
+      await r.set(r.ref(rtdb, 'clans/' + cid + '/members/' + uid), { name: frName(), coins: Math.max(0, Math.floor(coins || 0)), wk: wk });
+      await r.set(r.ref(rtdb, 'clanMine/' + uid), cid);
+      return cid;
+    }
+    throw new Error('No se pudo crear el clan, intenta otra vez');
+  }
+  async function clanJoin(code, wk, coins) {
+    await init();
+    const { r, uid } = frNeed();
+    const cid = String(code || '').trim().toUpperCase();
+    if (cid.length < 4) throw new Error('Escribe el código del clan');
+    if (await clanMine()) throw new Error('Ya estás en un clan');
+    const snap = await r.get(r.ref(rtdb, 'clans/' + cid));
+    const v = snap.val();
+    if (!v || !v.info) throw new Error('No existe un clan con ese código');
+    if (Object.keys(v.members || {}).length >= CLAN_MAX) throw new Error('El clan está lleno (máx. ' + CLAN_MAX + ')');
+    await r.set(r.ref(rtdb, 'clans/' + cid + '/members/' + uid), { name: frName(), coins: Math.max(0, Math.floor(coins || 0)), wk: wk });
+    await r.set(r.ref(rtdb, 'clanMine/' + uid), cid);
+    return cid;
+  }
+  async function clanLeave() {
+    await init();
+    const { r, uid } = frNeed();
+    const cid = await clanMine();
+    if (!cid) return;
+    await r.set(r.ref(rtdb, 'clans/' + cid + '/members/' + uid), null);
+    await r.set(r.ref(rtdb, 'clanMine/' + uid), null);
+    const left = (await r.get(r.ref(rtdb, 'clans/' + cid + '/members'))).val();
+    if (!left) await r.set(r.ref(rtdb, 'clans/' + cid), null).catch(function () {});
+  }
+  let clanSyncAt = 0;
+  async function clanSync(wk, coins, soft) {
+    if (soft && (Date.now() - clanSyncAt < 60000 || !state.uid)) return;
+    clanSyncAt = Date.now();
+    await init();
+    const { r, uid } = frNeed();
+    const cid = await clanMine();
+    if (!cid) return;
+    await r.set(r.ref(rtdb, 'clans/' + cid + '/members/' + uid), { name: frName(), coins: Math.max(0, Math.min(1000000, Math.floor(coins || 0))), wk: wk });
+  }
+  function clanWatch(cb) {
+    let un = null;
+    let stopped = false;
+    init()
+      .then(async () => {
+        const { r } = frNeed();
+        const cid = await clanMine();
+        if (stopped) return;
+        if (!cid) return cb(null);
+        un = r.onValue(r.ref(rtdb, 'clans/' + cid), (snap) => {
+          const v = snap.val();
+          if (!v || !v.info) return cb(null);
+          cb({ id: cid, info: v.info, members: Object.keys(v.members || {}).map((id) => Object.assign({ uid: id }, v.members[id])) });
+        });
+      })
+      .catch((e) => {
+        warn('clanWatch:', e);
+        cb(null);
+      });
+    return function () {
+      stopped = true;
+      if (un) un();
+    };
+  }
+
+  /* --- Soporte: sugerencias y problemas (v3.26) --- */
+  async function supportSend(kind, text) {
+    await init();
+    const { r, uid } = frNeed();
+    const k = ['sugerencia', 'problema', 'otro'].indexOf(kind) >= 0 ? kind : 'otro';
+    text = String(text || '').trim().slice(0, 300);
+    if (text.length < 5) throw new Error('Cuéntanos un poco más (mínimo 5 letras)');
+    const rec = { kind: k, text: text, at: Date.now(), status: 'open', fromName: frName() };
+    if (window.PIO_VERSION) rec.v = String(window.PIO_VERSION).slice(0, 16);
+    await r.set(r.push(r.ref(rtdb, 'support/' + uid)), rec);
+    return true;
+  }
+  async function supportMine() {
+    await init();
+    const { r, uid } = frNeed();
+    const v = (await r.get(r.ref(rtdb, 'support/' + uid))).val() || {};
+    return Object.keys(v)
+      .map((id) => Object.assign({ id: id }, v[id]))
+      .sort((a, b) => (b.at || 0) - (a.at || 0))
+      .slice(0, 10);
+  }
+
+  async function friendsInvite(fid, roomCode, kind) {
+    await init();
+    const { r, uid } = frNeed();
+    await r.set(r.ref(rtdb, 'invites/' + fid + '/' + uid), {
+      code: String(roomCode || '').toUpperCase().slice(0, 8),
+      kind: kind === 'arena' ? 'arena' : kind === 'squad' ? 'squad' : 'duel',
+      name: frName(),
+      at: Date.now(),
+    });
+  }
+  async function friendsDismissInvite(from) {
+    try {
+      const { r, uid } = frNeed();
+      await r.remove(r.ref(rtdb, 'invites/' + uid + '/' + from));
+    } catch (e) {
+      /* nada */
+    }
+  }
+  // Escucha amigos, solicitudes, invitaciones y la presencia de cada amigo.
+  function friendsWatch(cb) {
+    let stopped = false;
+    const unsubs = [];
+    const presUn = {};
+    const st = { friends: {}, requests: [], invites: [], pres: {} };
+    let r = null;
+    let uid = null;
+    const emit = () => {
+      if (stopped) return;
+      const now = Date.now();
+      cb({
+        friends: Object.keys(st.friends)
+          .map((id) => {
+            const p = st.pres[id] || {};
+            const on = p.online === true && now - (Number(p.lastSeen) || 0) < 180000;
+            return {
+              uid: id,
+              name: String(p.name || st.friends[id].name || 'Jugador'),
+              level: Number(p.level) || 1,
+              online: on,
+              lastSeen: Number(p.lastSeen) || 0,
+            };
+          })
+          .sort((a, b) => (b.online ? 1 : 0) - (a.online ? 1 : 0) || a.name.localeCompare(b.name)),
+        requests: st.requests,
+        invites: st.invites.filter((i) => now - i.at < 300000),
+      });
+    };
+    init()
+      .then(() => {
+        if (stopped) return;
+        ({ r, uid } = frNeed());
+        unsubs.push(
+          r.onValue(r.ref(rtdb, 'friends/' + uid), (snap) => {
+            st.friends = snap.val() || {};
+            Object.keys(st.friends).forEach((id) => {
+              if (presUn[id]) return;
+              presUn[id] = r.onValue(r.ref(rtdb, 'presence/' + id), (ps) => {
+                st.pres[id] = ps.val() || {};
+                emit();
+              });
+            });
+            Object.keys(presUn).forEach((id) => {
+              if (!st.friends[id]) {
+                presUn[id]();
+                delete presUn[id];
+              }
+            });
+            emit();
+          }),
+        );
+        unsubs.push(
+          r.onValue(r.ref(rtdb, 'friendReq/' + uid), (snap) => {
+            const v = snap.val() || {};
+            st.requests = Object.keys(v).map((id) => ({ uid: id, name: String(v[id].name || 'Jugador'), at: Number(v[id].at) || 0 }));
+            emit();
+          }),
+        );
+        unsubs.push(
+          r.onValue(r.ref(rtdb, 'invites/' + uid), (snap) => {
+            const v = snap.val() || {};
+            st.invites = Object.keys(v).map((id) => ({
+              from: id,
+              name: String(v[id].name || 'Jugador'),
+              code: String(v[id].code || ''),
+              kind: String(v[id].kind || 'duel'),
+              at: Number(v[id].at) || 0,
+            }));
+            emit();
+          }),
+        );
+      })
+      .catch((e) => warn('friendsWatch:', e));
+    return function () {
+      stopped = true;
+      unsubs.forEach((u) => {
+        try {
+          u();
+        } catch (e) {}
+      });
+      Object.keys(presUn).forEach((id) => {
+        try {
+          presUn[id]();
+        } catch (e) {}
+      });
+    };
+  }
+
+  async function createRoom(opts) {
+    await init();
+    if (!state.ready || !rtdb) throw new Error('Firebase no está conectado');
+    const o = opts || {};
+    const kind = o.kind === 'arena' ? 'arena' : 'squad';
+    const as = arenaSettings();
+    const max = kind === 'arena' ? as.max : clampInt(o.max || 4, 3, 4);
+    if (!squadAllowed(max)) throw new Error('Este modo está desactivado temporalmente');
+    const base =
+      kind === 'arena'
+        ? {
+            mode: 'free',
+            winBy: 'survival',
+            pipes: 0,
+            time: 0,
+            map: as.map,
+            diff: as.diff,
+            enemies: as.enemies,
+            tools: as.tools,
+            powers: as.powers,
+            seedMode: 'manual',
+            seed: 1 + Math.floor(Math.random() * 2147483000),
+          }
+        : o.config || {};
+    if (kind === 'arena' && !ownsLocalMap(base.map)) base.map = 'day';
+    const cfg = duelConfig(base);
+    if (!ownsLocalMap(cfg.map)) throw new Error('Ese mapa no está desbloqueado en tu cuenta');
+    await syncEntitlements();
+    const name = localProfile().name || 'Jugador';
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const code = window.MP && MP.randomCode ? MP.randomCode() : 'ABC234';
+      const now = serverNow();
+      const players = {};
+      players[state.uid] = roomSide(state.uid, name, now);
+      const room = {
+        code: code,
+        kind: kind,
+        host: state.uid,
+        hostName: String(name).slice(0, 16),
+        state: 'waiting',
+        max: max,
+        min: kind === 'arena' ? as.min : 2,
+        listed: kind === 'arena' || o.listed === true,
+        createdAt: now,
+        updatedAt: now,
+        startAt: 0,
+        lobbyEndsAt: 0,
+        lobbyMs: (kind === 'arena' ? as.lobbySec : 12) * 1000,
+        winner: '',
+        seed: cfg.seed,
+        config: cfg,
+        players: players,
+      };
+      const result = await M.rtdbMod.runTransaction(roomRefOf(code), function (cur) {
+        if (cur) return;
+        return room;
+      });
+      if (result && result.committed && result.snapshot && result.snapshot.exists()) {
+        return result.snapshot.val();
+      }
+    }
+    throw new Error('No se pudo crear la sala; inténtalo otra vez');
+  }
+
+  async function getRoom(code) {
+    await init();
+    if (!state.ready || !rtdb) return null;
+    const key = cleanDuelCode(code);
+    if (key.length !== 6) return null;
+    const snap = await M.rtdbMod.get(roomRefOf(key));
+    return snap.exists() ? snap.val() : null;
+  }
+
+  async function joinRoom(code) {
+    await init();
+    if (!state.ready || !rtdb) throw new Error('Firebase no está conectado');
+    const key = cleanDuelCode(code);
+    const cur = await getRoom(key);
+    if (!cur) throw new Error('No existe esa sala');
+    if (!squadAllowed(Number(cur.max) || 4)) throw new Error('Este modo está desactivado temporalmente');
+    if (cur.players && cur.players[state.uid]) return cur; // ya estabas dentro
+    if (cur.closed) throw new Error('La sala fue cerrada');
+    if (cur.state !== 'waiting') throw new Error('La partida ya empezó');
+    const count = Object.keys(cur.players || {}).length;
+    if (count >= (Number(cur.max) || 4)) throw new Error('La sala está llena');
+    await syncEntitlements();
+    const name = localProfile().name || 'Jugador';
+    try {
+      await M.rtdbMod.set(
+        M.rtdbMod.ref(rtdb, 'rooms/' + key + '/players/' + state.uid),
+        roomSide(state.uid, name, serverNow()),
+      );
+    } catch (err) {
+      const again = await getRoom(key);
+      if (again && again.players && again.players[state.uid]) return again;
+      if (!again) throw new Error('No existe esa sala');
+      if (again.state !== 'waiting') throw new Error('La partida ya empezó');
+      throw new Error('La sala está llena');
+    }
+    const after = await getRoom(key);
+    // Aforo: las reglas no pueden contar jugadores, así que si entraron más de
+    // los permitidos a la vez, quien llegó el último sale.
+    if (after && after.players) {
+      const list = window.MP ? MP.multiPlayers(after) : [];
+      const idx = list.findIndex(function (p) {
+        return p.uid === state.uid;
+      });
+      if (idx >= (Number(after.max) || 4)) {
+        try {
+          await M.rtdbMod.remove(M.rtdbMod.ref(rtdb, 'rooms/' + key + '/players/' + state.uid));
+        } catch (e) {}
+        throw new Error('La sala está llena');
+      }
+    }
+    return after;
+  }
+
+  // Arena: entra en una sala pública con hueco o crea una nueva. Sin código.
+  async function quickArena() {
+    await init();
+    if (!state.ready || !rtdb) throw new Error('Firebase no está conectado');
+    if (!featureEnabled('arena')) throw new Error('La Arena está desactivada temporalmente');
+    for (let round = 0; round < 2; round++) {
+      let list = [];
+      try {
+        const snap = await M.rtdbMod.get(
+          M.rtdbMod.query(
+            M.rtdbMod.ref(rtdb, 'rooms'),
+            M.rtdbMod.orderByChild('listed'),
+            M.rtdbMod.equalTo(true),
+            M.rtdbMod.limitToLast(60),
+          ),
+        );
+        list = roomList(snap.exists() ? snap.val() : {});
+      } catch (err) {
+        warn('quickArena list:', err);
+      }
+      sweepStaleRooms(list);
+      const open = list
+        .filter(function (r) {
+          return r.kind === 'arena' && roomJoinable(r);
+        })
+        .sort(function (a, b) {
+          return b.count - a.count || a.createdAt - b.createdAt;
+        });
+      for (let i = 0; i < open.length; i++) {
+        try {
+          return await joinRoom(open[i].id);
+        } catch (e) {
+          /* llena o empezada: se prueba la siguiente */
+        }
+      }
+      if (round === 0) await new Promise((res) => setTimeout(res, 150 + Math.random() * 600));
+    }
+    return await createRoom({ kind: 'arena' });
+  }
+
+  function watchPublicRooms(cb) {
+    if (typeof cb !== 'function') return function () {};
+    let unsub = null;
+    let stopped = false;
+    init().then(function () {
+      if (stopped) return;
+      if (!state.ready || !rtdb) {
+        cb([]);
+        return;
+      }
+      unsub = M.rtdbMod.onValue(
+        M.rtdbMod.query(
+          M.rtdbMod.ref(rtdb, 'rooms'),
+          M.rtdbMod.orderByChild('listed'),
+          M.rtdbMod.equalTo(true),
+          M.rtdbMod.limitToLast(60),
+        ),
+        function (snap) {
+          const all = roomList(snap.exists() ? snap.val() : {});
+          sweepStaleRooms(all);
+          cb(
+            all
+              .filter(function (r) {
+                return r.state === 'waiting' && !r.closed && r.count > 0 && r.ageMs < 30 * 60000;
+              })
+              .sort(function (a, b) {
+                return b.count - a.count;
+              }),
+          );
+        },
+        function (err) {
+          warn('watchPublicRooms:', err);
+          cb([]);
+        },
+      );
+    });
+    return function () {
+      stopped = true;
+      if (unsub) {
+        try {
+          unsub();
+        } catch (e) {}
+        unsub = null;
+      }
+    };
+  }
+
+  function stopWatchRoom() {
+    if (roomUnsub) {
+      try {
+        roomUnsub();
+      } catch (e) {}
+      roomUnsub = null;
+    }
+    if (roomTimer) {
+      clearInterval(roomTimer);
+      roomTimer = null;
+    }
+    roomLast = null;
+  }
+
+  async function disarmRoomDisconnect() {
+    if (roomDisc) {
+      try {
+        await roomDisc.cancel();
+      } catch (e) {}
+      roomDisc = null;
+      roomDiscKey = '';
+    }
+  }
+
+  async function armRoomDisconnect(id, phase) {
+    if (!state.ready || !rtdb || !id) return false;
+    const k = id + ':' + phase;
+    if (roomDisc && roomDiscKey === k) return true;
+    try {
+      await disarmRoomDisconnect();
+      const ref = M.rtdbMod.ref(rtdb, 'rooms/' + id + '/players/' + state.uid);
+      const od = M.rtdbMod.onDisconnect(ref);
+      if (phase === 'waiting') await od.remove();
+      else if (phase === 'playing')
+        await od.update({
+          disconnected: true,
+          alive: false,
+          finished: true,
+          deathCause: 'desconexión',
+          finishedBy: 'disconnect',
+        });
+      else return false;
+      roomDisc = od;
+      roomDiscKey = k;
+      return true;
+    } catch (err) {
+      warn('armRoomDisconnect:', err);
+      return false;
+    }
+  }
+
+  // Motor de la sala: solo lo ejecuta el jugador "al mando". Cada escritura es
+  // idempotente, así que si dos clientes coinciden durante un cambio de mando
+  // el resultado es el mismo.
+  async function driveRoom(id, room) {
+    if (roomBusy || !room || !window.MP) return;
+    if (room.closed) return;
+    if (!room.players || !room.players[state.uid]) return;
+    const now = serverNow();
+    try {
+      if (room.state === 'waiting') {
+        if (MP.multiStarter(room) !== state.uid) return;
+        const plan = MP.multiStarterPlan(room, now);
+        if (!plan) return;
+        roomBusy = true;
+        const patch = Object.assign({ updatedAt: now }, plan.patch);
+        if (plan.start) patch.listed = false;
+        await M.rtdbMod.update(roomRefOf(id), patch);
+      } else if (room.state === 'playing') {
+        const startAt = Number(room.startAt) || 0;
+        if (startAt && now < startAt) return;
+        const over = MP.multiOver(room);
+        // Seguridad: una partida que dura más de 25 min se da por terminada.
+        const stale = startAt && now - startAt > 25 * 60000;
+        if (!over.over && !stale) return;
+        if (MP.multiStarter(room) !== state.uid && !stale) {
+          // Si el que manda tarda más de 4 s en cerrar, cualquiera puede.
+          if (!over.over || now - (Number(room.updatedAt) || 0) < 4000) return;
+        }
+        roomBusy = true;
+        const order = (over.order || []).join(',').slice(0, 690);
+        await M.rtdbMod.update(roomRefOf(id), {
+          state: 'finished',
+          winner: String(over.winner || (over.order || [])[0] || '').slice(0, 40),
+          order: order,
+          finishedAt: now,
+          updatedAt: now,
+        });
+      }
+    } catch (err) {
+      warn('driveRoom:', err);
+    } finally {
+      roomBusy = false;
+    }
+  }
+
+  // Un jugador "vivo" cuyo reloj lleva más de 15 s sin avanzar (app cerrada o
+  // sin red, sin que RTDB haya notado la caída) se trata como desconectado,
+  // para que nadie se quede de espectador esperando para siempre.
+  let roomSeen = {};
+  function roomAdjusted(room) {
+    if (!room || room.state !== 'playing' || !room.players) return room;
+    const now = Date.now();
+    const startAt = Number(room.startAt) || 0;
+    let copy = null;
+    Object.keys(room.players).forEach(function (u) {
+      const p = room.players[u];
+      if (!p || u === state.uid) return;
+      const seen = roomSeen[u];
+      const key = String(p.time) + '|' + String(p.pipes) + '|' + String(p.alive);
+      if (!seen || seen.key !== key) {
+        roomSeen[u] = { key: key, at: now };
+        return;
+      }
+      const ended = p.alive === false || p.finished === true || p.disconnected === true;
+      if (!ended && startAt && serverNow() > startAt + 10000 && now - seen.at > 15000) {
+        if (!copy) copy = Object.assign({}, room, { players: Object.assign({}, room.players) });
+        copy.players[u] = Object.assign({}, p, {
+          alive: false,
+          finished: true,
+          disconnected: true,
+          finishedBy: 'disconnect',
+          deathCause: 'sin conexión',
+          deathAt: Number(p.time) || 0,
+        });
+      }
+    });
+    return copy || room;
+  }
+
+  function watchRoom(id, cb) {
+    if (typeof cb !== 'function') return function () {};
+    const key = String(id || '')
+      .toUpperCase()
+      .slice(0, 12);
+    init().then(function () {
+      if (!state.ready || !rtdb) {
+        cb(null);
+        return;
+      }
+      stopWatchRoom();
+      roomUnsub = M.rtdbMod.onValue(
+        roomRefOf(key),
+        function (snap) {
+          const raw = snap.exists() ? snap.val() : null;
+          if (!raw || raw.state !== 'playing') roomSeen = {};
+          const room = roomAdjusted(raw);
+          roomLast = room;
+          if (room && room.players && room.players[state.uid]) {
+            if (room.state === 'waiting') armRoomDisconnect(key, 'waiting');
+            else if (room.state === 'playing') armRoomDisconnect(key, 'playing');
+            else disarmRoomDisconnect();
+          }
+          cb(room);
+          driveRoom(key, room);
+        },
+        function (err) {
+          warn('watchRoom:', err);
+          cb(null);
+        },
+      );
+      // Latido: el lobby y el fin de partida avanzan aunque nadie escriba.
+      roomTimer = setInterval(function () {
+        if (!roomLast) return;
+        const adj = roomAdjusted(roomLast);
+        if (adj !== roomLast) {
+          roomLast = adj;
+          cb(adj);
+        }
+        driveRoom(key, roomLast);
+      }, 1000);
+    });
+    return stopWatchRoom;
+  }
+
+  async function updateRoomProgress(id, progress) {
+    if (!state.ready || !rtdb || !id) return false;
+    const room = roomLast;
+    const prev = room && room.players && room.players[state.uid] ? room.players[state.uid] : null;
+    if (!prev) return false;
+    const p = window.MP && MP.sanitizeProgress ? MP.sanitizeProgress(progress) : progress;
+    if (prev.finished && !p.finished) return false;
+    const merged = mergeDuelSide(prev, p);
+    const patch = {};
+    [
+      'score',
+      'pipes',
+      'kills',
+      'dist',
+      'alt',
+      'time',
+      'alive',
+      'finished',
+      'disconnected',
+      'deathAt',
+      'deathCause',
+      'goalAt',
+      'finishedBy',
+    ].forEach(function (k) {
+      if (merged[k] !== undefined && merged[k] !== prev[k]) patch[k] = merged[k];
+    });
+    if (!Object.keys(patch).length) return true;
+    try {
+      await M.rtdbMod.update(M.rtdbMod.ref(rtdb, 'rooms/' + id + '/players/' + state.uid), patch);
+      return true;
+    } catch (err) {
+      warn('updateRoomProgress:', err);
+      return false;
+    }
+  }
+
+  async function leaveRoom(id) {
+    if (!state.ready || !rtdb || !id) return false;
+    const key = String(id).toUpperCase().slice(0, 12);
+    try {
+      const snap = await M.rtdbMod.get(roomRefOf(key));
+      await disarmRoomDisconnect();
+      stopWatchRoom();
+      if (!snap.exists()) return true;
+      const cur = snap.val();
+      if (!cur.players || !cur.players[state.uid]) return false;
+      const meRef = M.rtdbMod.ref(rtdb, 'rooms/' + key + '/players/' + state.uid);
+      if (cur.state === 'waiting') {
+        await M.rtdbMod.remove(meRef);
+        if (Object.keys(cur.players).length <= 1) {
+          try {
+            await M.rtdbMod.remove(roomRefOf(key));
+          } catch (e) {}
+        }
+      } else if (cur.state === 'playing') {
+        const me = cur.players[state.uid];
+        if (me.alive !== false || !me.finished) {
+          await M.rtdbMod.update(meRef, {
+            alive: false,
+            finished: true,
+            disconnected: true,
+            deathCause: 'desconexión',
+            finishedBy: 'disconnect',
+            deathAt: Math.max(Number(me.time) || 0, Number(me.deathAt) || 0),
+          });
+        }
+      }
+      return true;
+    } catch (err) {
+      warn('leaveRoom:', err);
+      return false;
+    }
+  }
+
+  // El anfitrión de una sala de 4 la arranca cuando quiere (mínimo 2 dentro).
+  async function startRoom(id) {
+    if (!state.ready || !rtdb || !id) return false;
+    try {
+      const cur = await getRoom(id);
+      if (!cur || cur.state !== 'waiting' || cur.closed) return false;
+      if (!cur.players || !cur.players[state.uid]) return false;
+      if (Object.keys(cur.players).length < 2) return false;
+      const now = serverNow();
+      await M.rtdbMod.update(roomRefOf(String(id).toUpperCase()), {
+        state: 'playing',
+        startAt: now + 5000,
+        lobbyEndsAt: 0,
+        listed: false,
+        updatedAt: now,
+      });
+      return true;
+    } catch (err) {
+      warn('startRoom:', err);
+      return false;
+    }
+  }
+
+  // Quien creó la sala puede echar a un jugador mientras está en espera.
+  async function kickFromRoom(id, uid) {
+    if (!state.ready || !rtdb || !id || !uid) return false;
+    try {
+      await M.rtdbMod.remove(M.rtdbMod.ref(rtdb, 'rooms/' + id + '/players/' + uid));
+      return true;
+    } catch (err) {
+      warn('kickFromRoom:', err);
+      return false;
     }
   }
 
@@ -2396,6 +3397,48 @@ window.CLOUD = (function () {
       xpMul: Math.max(0.1, Math.min(10, Number(c.xpMul) || 1)),
       rewardMul: Math.max(0.1, Math.min(10, Number(c.rewardMul) || 1)),
       shopBase: Math.max(1, Math.min(100000, Number(c.shopBase) || 100)),
+      mpRewardMul: Math.max(0.1, Math.min(5, Number(c.mpRewardMul) || 1)),
+      // Interfaz remota (v3.22): banner de portada, modo ligero forzado,
+      // secciones apagadas y avisos por panel, todo editable desde el admin.
+      ui: (function () {
+        const u = c.ui && typeof c.ui === 'object' ? c.ui : {};
+        const KINDS = ['shop','maps','missions','pass','home','records','events','news','inventory','help','profile'];
+        const off = {};
+        KINDS.forEach((k) => {
+          if (u.sectionsOff && u.sectionsOff[k] === true) off[k] = true;
+        });
+        const notes = {};
+        KINDS.concat(['settings']).forEach((k) => {
+          const t = u.panelNotes && u.panelNotes[k];
+          if (typeof t === 'string' && t.trim()) notes[k] = t.trim().slice(0, 140);
+        });
+        const exp = Number(u.homeBannerUntil) || 0;
+        return {
+          homeBanner: !exp || exp > Date.now() ? String(u.homeBanner || '').slice(0, 90) : '',
+          forceLite: u.forceLite === true,
+          world: {
+            weatherOff: !!(u.world && u.world.weatherOff === true),
+            dayNightOff: !!(u.world && u.world.dayNightOff === true),
+            faunaOff: !!(u.world && u.world.faunaOff === true),
+            draftsOff: !!(u.world && u.world.draftsOff === true),
+          },
+          sectionsOff: off,
+          sectionsMsg: String(u.sectionsMsg || '').slice(0, 120),
+          panelNotes: notes,
+          themeForce: ['navidad', 'halloween', 'sanvalentin'].indexOf(u.themeForce) >= 0 ? u.themeForce : '',
+          themeOff: u.themeOff === true,
+          schedule: (Array.isArray(u.schedule) ? u.schedule : [])
+            .slice(0, 40)
+            .map((e) => ({
+              type: ['banner', 'off', 'note', 'lite', 'theme'].indexOf(e && e.type) >= 0 ? e.type : '',
+              text: String((e && e.text) || '').slice(0, 140),
+              kind: String((e && e.kind) || '').slice(0, 20),
+              from: Number(e && e.from) || 0,
+              to: Number(e && e.to) || 0,
+            }))
+            .filter((e) => e.type && e.from > 0 && e.to > e.from),
+        };
+      })(),
       // Probabilidad (en %) de que la Caja Sorpresa dé una variante dorada
       // en vez de un objeto normal; por defecto el 5% histórico del juego.
       // Number.isFinite evita que un 0 válido (desactivar lo dorado del
@@ -2421,7 +3464,22 @@ window.CLOUD = (function () {
         cloudSave: f.cloudSave !== false,
         catalog: f.catalog !== false,
         duels: f.duels !== false,
+        squad: f.squad !== false,
+        arena: f.arena !== false,
       },
+      arena: (function (a) {
+        a = a && typeof a === 'object' ? a : {};
+        return {
+          max: Math.max(4, Math.min(15, Math.floor(Number(a.max)) || 15)),
+          min: Math.max(2, Math.min(8, Math.floor(Number(a.min)) || 2)),
+          lobbySec: Math.max(8, Math.min(120, Math.floor(Number(a.lobbySec)) || 25)),
+          map: String(a.map || 'day').slice(0, 32),
+          diff: String(a.diff || 'normal').slice(0, 16),
+          enemies: a.enemies !== false,
+          tools: a.tools !== false,
+          powers: a.powers !== false,
+        };
+      })(c.arena),
       updatedAt: Math.max(0, Number(c.updatedAt) || 0),
     };
   }
@@ -2495,6 +3553,96 @@ window.CLOUD = (function () {
           appConfigUnsub();
         } catch (e) {}
         appConfigUnsub = null;
+      }
+    };
+  }
+
+  /* Novedades: noticias, información y avisos que publica el panel en
+     announcements/{id}. El juego solo lee los activos; los vencidos se
+     descartan aquí. Los eventos y el aviso global se suman en la interfaz. */
+  const NEWS_TYPES = ['news', 'info', 'event', 'update'];
+  const NEWS_LINKS = ['events', 'pass', 'shop', 'missions', 'maps', 'records', 'profile', 'pvp'];
+  function tsToMs(v) {
+    if (!v) return 0;
+    if (typeof v === 'number') return v;
+    if (typeof v.toMillis === 'function') return v.toMillis();
+    if (typeof v.seconds === 'number') return v.seconds * 1000;
+    return 0;
+  }
+  function cleanAnnouncement(id, d) {
+    d = d || {};
+    const type = NEWS_TYPES.indexOf(d.type) !== -1 ? d.type : 'news';
+    const link = NEWS_LINKS.indexOf(d.link) !== -1 ? d.link : '';
+    return {
+      id: String(id).slice(0, 64),
+      type: type,
+      title: String(d.title || '').slice(0, 80),
+      body: String(d.body || '').slice(0, 600),
+      icon: String(d.icon || '').slice(0, 8),
+      link: link,
+      pinned: d.pinned === true,
+      createdAt: tsToMs(d.createdAt),
+      expiresAt: tsToMs(d.expiresAt),
+    };
+  }
+  function announcementsFromDocs(docs) {
+    const now = Date.now();
+    return docs
+      .map(function (x) {
+        return cleanAnnouncement(x.id, x.data());
+      })
+      .filter(function (n) {
+        return n.title && (!n.expiresAt || n.expiresAt > now);
+      })
+      .sort(function (a, b) {
+        return (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.createdAt - a.createdAt;
+      })
+      .slice(0, 30);
+  }
+  let announcementsUnsub = null;
+  function watchAnnouncements(cb) {
+    if (typeof cb !== 'function') return function () {};
+    if (!configured()) {
+      cb([]);
+      return function () {};
+    }
+    let stopped = false;
+    init()
+      .then(function () {
+        if (stopped) return;
+        if (!state.ready || !db) {
+          cb([]);
+          return;
+        }
+        if (announcementsUnsub) {
+          try {
+            announcementsUnsub();
+          } catch (e) {}
+        }
+        announcementsUnsub = M.fsMod.onSnapshot(
+          M.fsMod.query(
+            M.fsMod.collection(db, 'announcements'),
+            M.fsMod.where('active', '==', true),
+          ),
+          function (snap) {
+            cb(announcementsFromDocs(snap.docs));
+          },
+          function (err) {
+            warn('watchAnnouncements:', err);
+          },
+        );
+      })
+      .catch(function (err) {
+        warn('watchAnnouncements init:', err);
+        cb([]);
+      });
+    return function () {
+      stopped = true;
+      if (announcementsUnsub) {
+        try {
+          announcementsUnsub();
+        } catch (e) {}
+        announcementsUnsub = null;
       }
     };
   }
@@ -2869,16 +4017,26 @@ window.CLOUD = (function () {
       seasonTiers: sanitizeSeasonTiers(s.seasonTiers),
     };
   }
+  // Clave de la temporada de hoy ("2026-winter"), igual que DAT.seasonKey.
+  function autoSeasonKey() {
+    const d = new Date();
+    const m = d.getMonth();
+    const t = m >= 11 || m <= 1 ? 'winter' : m <= 4 ? 'spring' : m <= 7 ? 'summer' : 'autumn';
+    return d.getFullYear() + '-' + t;
+  }
   async function fetchActiveSeason() {
     if (!configured()) return null;
     try {
       await init();
       if (!state.ready || !db) return null;
       const curSnap = await M.fsMod.getDoc(M.fsMod.doc(db, 'seasons', 'current'));
-      const key = curSnap.exists() ? String(curSnap.data().key || '').slice(0, 40) : '';
-      if (!key) return null;
+      let key = curSnap.exists() ? String(curSnap.data().key || '').slice(0, 40) : '';
+      const auto = !key;
+      if (auto) key = autoSeasonKey();
       const snap = await M.fsMod.getDoc(M.fsMod.doc(db, 'seasons', key));
       if (!snap.exists()) return null;
+      // Sin puntero «actual», solo se usa la de hoy si está activa en el panel.
+      if (auto && snap.data().active !== true) return null;
       return parseSeasonDoc(key, snap.data());
     } catch (err) {
       warn('fetchActiveSeason:', err);
@@ -2922,16 +4080,20 @@ window.CLOUD = (function () {
         seasonCurUnsub = M.fsMod.onSnapshot(
           M.fsMod.doc(db, 'seasons', 'current'),
           function (curSnap) {
-            const key = curSnap.exists() ? String(curSnap.data().key || '').slice(0, 40) : '';
+            let key = curSnap.exists() ? String(curSnap.data().key || '').slice(0, 40) : '';
+            // Sin puntero «actual»: se usa el pase activo de la temporada de hoy
+            // (así los pases generados por adelantado entran solos en su fecha).
+            const auto = !key;
+            if (auto) key = autoSeasonKey();
             stopDoc();
-            if (!key) {
-              cb(null);
-              return;
-            }
             seasonDocUnsub = M.fsMod.onSnapshot(
               M.fsMod.doc(db, 'seasons', key),
               function (snap) {
-                cb(snap.exists() ? parseSeasonDoc(key, snap.data()) : null);
+                if (!snap.exists() || (auto && snap.data().active !== true)) {
+                  cb(null);
+                  return;
+                }
+                cb(parseSeasonDoc(key, snap.data()));
               },
               function (err) {
                 warn('watchActiveSeason (doc):', err);
@@ -3216,6 +4378,67 @@ window.CLOUD = (function () {
       warn('fetchDailyChallenge:', err);
       return null;
     }
+  }
+
+  // Tiempo real del reto diario: se vuelve a suscribir solo al cambiar el día.
+  function watchDailyChallenge(dateFn, cb) {
+    if (typeof cb !== 'function') return function () {};
+    let unsub = null;
+    let curId = '';
+    let timer = null;
+    let stopped = false;
+    function localId() {
+      return String(typeof dateFn === 'function' ? dateFn() : dateFn || '').slice(0, 10);
+    }
+    function parse(c, id) {
+      c = c || {};
+      return {
+        date: id,
+        seed: Math.max(1, Math.floor(Number(c.seed) || 1)),
+        mode: cleanMode(c.mode || 'challenge'),
+        target: clampInt(c.target, 1, 1000),
+        coins: clampInt(c.coins, 0, 999999),
+        active: c.active !== false,
+      };
+    }
+    function sub() {
+      const id = localId();
+      if (stopped || !/^\d{4}-\d{2}-\d{2}$/.test(id) || id === curId) return;
+      curId = id;
+      if (unsub) {
+        try {
+          unsub();
+        } catch (e) {}
+        unsub = null;
+      }
+      unsub = M.fsMod.onSnapshot(
+        M.fsMod.doc(db, 'dailyChallenges', id),
+        function (snap) {
+          cb(snap.exists() ? parse(snap.data(), id) : null);
+        },
+        function (err) {
+          warn('watchDailyChallenge:', err);
+        },
+      );
+    }
+    init()
+      .then(function () {
+        if (stopped || !state.ready || !db) return;
+        sub();
+        timer = setInterval(sub, 60000);
+      })
+      .catch(function (err) {
+        warn('watchDailyChallenge init:', err);
+      });
+    return function () {
+      stopped = true;
+      if (timer) clearInterval(timer);
+      if (unsub) {
+        try {
+          unsub();
+        } catch (e) {}
+      }
+    };
   }
 
   async function getMyBan() {
@@ -3514,9 +4737,40 @@ window.CLOUD = (function () {
     finishDuel: finishDuel,
     updateDuelScore: updateDuelScore,
     watchDuel: watchDuel,
+    rematchDuel: rematchDuel,
+    rematchCode: rematchCode,
+    watchRematch: watchRematch,
     stopWatchDuel: stopWatchDuel,
     serverNow: serverNow,
     leaveDuel: leaveDuel,
+    createRoom: createRoom,
+    getRoom: getRoom,
+    joinRoom: joinRoom,
+    quickArena: quickArena,
+    watchRoom: watchRoom,
+    friendsMyCode: friendsMyCode,
+    friendsRequest: friendsRequest,
+    friendsAccept: friendsAccept,
+    friendsDecline: friendsDecline,
+    friendsRemove: friendsRemove,
+    friendsInvite: friendsInvite,
+    reportPlayer: reportPlayer,
+    clanCreate: clanCreate,
+    clanJoin: clanJoin,
+    clanLeave: clanLeave,
+    clanSync: clanSync,
+    clanWatch: clanWatch,
+    supportSend: supportSend,
+    supportMine: supportMine,
+    friendsDismissInvite: friendsDismissInvite,
+    friendsWatch: friendsWatch,
+    stopWatchRoom: stopWatchRoom,
+    watchPublicRooms: watchPublicRooms,
+    updateRoomProgress: updateRoomProgress,
+    leaveRoom: leaveRoom,
+    kickFromRoom: kickFromRoom,
+    startRoom: startRoom,
+    arenaSettings: arenaSettings,
     armDuelDisconnect: armDuelDisconnect,
     disarmDuelDisconnect: disarmDuelDisconnect,
     submitKillRecord: submitKillRecord,
@@ -3534,12 +4788,14 @@ window.CLOUD = (function () {
     featureEnabled: featureEnabled,
     fetchActiveEvents: fetchActiveEvents,
     watchActiveEvents: watchActiveEvents,
+    watchAnnouncements: watchAnnouncements,
     fetchEventCommunityProgress: fetchEventCommunityProgress,
     contributeEventProgress: contributeEventProgress,
     recordPurchase: recordPurchase,
     fetchActiveSeason: fetchActiveSeason,
     watchActiveSeason: watchActiveSeason,
     fetchDailyChallenge: fetchDailyChallenge,
+    watchDailyChallenge: watchDailyChallenge,
     fetchAdminCatalog: fetchAdminCatalog,
     watchAdminCatalog: watchAdminCatalog,
     redeemCoupon: redeemCoupon,

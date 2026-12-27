@@ -135,6 +135,21 @@ window.APP = (function () {
     );
   }
 
+  // El estado remoto se relee cada 45 s: cada aviso del panel se muestra una
+  // sola vez, y vuelve a salir solo si cambia su texto.
+  let lastConfigNotice = '';
+  function showConfigNotices(cfg) {
+    const maint = cfg && cfg.maintenance
+      ? '🛠️ ' + (cfg.maintenanceMsg || 'Mantenimiento en curso. Algunas funciones pueden fallar.')
+      : '';
+    const notice = cfg && cfg.notice ? '📢 ' + String(cfg.notice).slice(0, 120) : '';
+    const sig = maint + '|' + notice;
+    if (sig === lastConfigNotice) return;
+    lastConfigNotice = sig;
+    if (maint) UI.toast(maint, 'warning');
+    if (notice) UI.toast(notice, 'info');
+  }
+
   // Configuración global, eventos activos y bloqueo publicados por el panel.
   async function refreshRemoteState() {
     if (!window.CLOUD || typeof CLOUD.configured !== 'function' || !CLOUD.configured()) return;
@@ -185,13 +200,7 @@ window.APP = (function () {
           events: events || [],
           ban: ban || { active: false },
         });
-      if (cfg && cfg.maintenance)
-        UI.toast(
-          '🛠️ ' +
-            (cfg.maintenanceMsg || 'Mantenimiento en curso. Algunas funciones pueden fallar.'),
-          'warning',
-        );
-      if (cfg && cfg.notice) UI.toast('📢 ' + String(cfg.notice).slice(0, 120), 'info');
+      showConfigNotices(cfg);
       if (ban && ban.active) applyBanState(ban);
       if (UI.refreshHome) UI.refreshHome();
     } catch (e) {
@@ -224,8 +233,7 @@ window.APP = (function () {
   // cambio en vivo del panel, se vuelve a dibujar con los datos nuevos al
   // instante (en vez de esperar a que el jugador la cierre y la reabra).
   function rerenderOpenScreenIfAny() {
-    const kind = window.UI && UI.current && UI.current();
-    if (kind && UI.openGeneric) UI.openGeneric(kind);
+    if (window.UI && UI.refreshOpenPanel) UI.refreshOpenPanel();
   }
 
   // Tiempo real: todo lo que se cree/edite/active en el panel de admin se
@@ -247,13 +255,7 @@ window.APP = (function () {
         // mostró el mantenimiento/aviso en el arranque); solo se avisa de
         // nuevo si cambia mientras se está jugando.
         if (!firstConfig) {
-          if (cfg && cfg.maintenance)
-            UI.toast(
-              '🛠️ ' +
-                (cfg.maintenanceMsg || 'Mantenimiento en curso. Algunas funciones pueden fallar.'),
-              'warning',
-            );
-          if (cfg && cfg.notice) UI.toast('📢 ' + String(cfg.notice).slice(0, 120), 'info');
+          showConfigNotices(cfg);
           rerenderOpenScreenIfAny();
         }
         firstConfig = false;

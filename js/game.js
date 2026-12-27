@@ -1240,7 +1240,6 @@ window.G = (function () {
           wind.dur = mode === 'wind' ? 6.5 : 5;
           wind.dir = rng() < 0.5 ? -1 : 1;
           FX.text(bird.x, bird.y - bird.r - 70, '💨 ¡Viento lateral!', 15, '#81d4fa');
-          UI.toast('💨 ¡Tramo de viento lateral!', 'warning');
         }
       }
       if (wind.on && t > wind.t0 + wind.dur) wind.on = false;
@@ -1287,16 +1286,12 @@ window.G = (function () {
       if (dm >= nextMile * 100) {
         nextMile++;
         SAVE.addCoins(5);
-        SND.sfx.level();
-        FX.burst(bird.x, bird.y, '#69f0ae', 18, 240);
-        FX.text(
-          bird.x,
-          bird.y - bird.r - 30,
-          '+' + (nextMile - 1) * 100 + ' m · +5 🪙',
-          15,
-          '#69f0ae',
-        );
-        UI.toast('🎉 ¡' + (nextMile - 1) * 100 + ' m! +5 🪙', 'good');
+        // La moneda se da cada 100 m, pero solo se celebra cada 500 m.
+        if ((nextMile - 1) % 5 === 0) {
+          SND.sfx.level();
+          FX.burst(bird.x, bird.y, '#69f0ae', 18, 240);
+          FX.text(bird.x, bird.y - bird.r - 30, (nextMile - 1) * 100 + ' m', 15, '#69f0ae');
+        }
         updateHUD();
       }
       BG.update(dt, spd);
@@ -1401,7 +1396,9 @@ window.G = (function () {
             SAVE.themeAddCoins(nb);
             SAVE.clanAddCoins(nb);
             runNearMiss++;
-            FX.text(bird.x + 24, bird.y - bird.r - 30, nearMissStreak > 1 ? '😮 ¡Roce x' + nearMissStreak + '! +' + nb : '😮 ¡Roce! +1', 15, '#ffb74d');
+            if (nearMissStreak % 5 === 0)
+              FX.text(bird.x + 24, bird.y - bird.r - 30, '😮 ¡Roce x' + nearMissStreak + '! +' + nb, 15, '#ffb74d');
+            else FX.text(bird.x + 24, bird.y - bird.r - 30, '+' + nb + ' 🪙', 12, '#ffb74d');
             FX.ring && FX.ring(bird.x, bird.y, '#ffb74d', 34);
             if (SND.sfx.power) SND.sfx.power();
           } else if (p.minClr !== undefined) {
@@ -1470,7 +1467,6 @@ window.G = (function () {
               SND.sfx.level();
               FX.confetti(bird.x, bird.y - 40);
               FX.text(bird.x, bird.y - bird.r - 120, '👹 ¡BOSS DERROTADO! +20 🪙', 22, '#ffca28');
-              UI.toast('👹 ¡Boss derrotado! +20 🪙', 'good');
               bossPendAt += 20;
             }
           }
@@ -1666,10 +1662,12 @@ window.G = (function () {
 
   function onLevelUp(newLevel) {
     lvl = newLevel;
-    SND.sfx.level();
-    FX.confetti(bird.x, bird.y - 20);
-    FX.text(bird.x, bird.y - 46, '¡NIVEL ' + lvl + '!', 22, '#ffe066');
-    UI.toast('⚡ ¡Nivel ' + lvl + '! El vuelo se pone intenso', 'info');
+    // El nivel siempre se ve en el marcador; el aviso grande sale cada 5 niveles.
+    if (lvl % 5 === 0) {
+      SND.sfx.level();
+      FX.confetti(bird.x, bird.y - 20);
+      FX.text(bird.x, bird.y - 46, '¡NIVEL ' + lvl + '!', 18, '#ffe066');
+    }
     updateHUD();
   }
 
@@ -1867,7 +1865,6 @@ window.G = (function () {
       FX.burst(b.x, b.y, '#4dd0e1', 30, 360, { big: true, grav: 300 });
       FX.halo(b.x, b.y, '#80deea');
       FX.text(b.x, b.y - b.r - 40, '🎈 ¡Flotador! +1 choque', 18, '#4dd0e1');
-      UI.toast('🎈 ¡El Flotador aguantó el choque!', 'good');
       updateHUD();
       return;
     }
@@ -1883,7 +1880,6 @@ window.G = (function () {
       FX.burst(b.x, b.y, '#ff8a65', 30, 380, { big: true, grav: 300 });
       FX.halo(b.x, b.y, '#ffcc80');
       FX.text(b.x, b.y - b.r - 40, '🦅 ¡FÉNIX! +1 vida', 18, '#ff8a65');
-      UI.toast('🦅 ¡El Fénix volvió a la vida!', 'good');
       updateHUD();
       return;
     }
@@ -2389,7 +2385,7 @@ window.G = (function () {
         pvp.seenDead[o.uid] = true;
         if (!pvp.done && !pvp.shown && pvp.released) {
           const c = pvpMultiCounts();
-          UI.toast('💀 ' + String(o.name || 'Alguien').slice(0, 12) + ' cayó · quedan ' + c.alive, '');
+          UI.toast('💀 ' + String(o.name || 'Alguien').slice(0, 12) + ' cayó · quedan ' + c.alive, '', true);
         }
       }
     });
@@ -2592,6 +2588,7 @@ window.G = (function () {
         UI.toast(
           '💀 ' + (opp.name || 'El rival') + ' cayó. ¡Aguanta para fijar tu tiempo!',
           'good',
+          true,
         );
         SND.sfx.achieve();
       }
@@ -3195,7 +3192,6 @@ window.G = (function () {
     });
     SAVE.save();
     if (used.length) {
-      UI.toast('🛠 Herramientas activas: ' + used.join(' '), 'info');
       FX.burst(bird.x, bird.y, '#cdefff', 14, 200);
     }
     if (broken.length) {
@@ -3614,11 +3610,11 @@ window.G = (function () {
   function useBagTool(key) {
     if (state !== 'play' || paused || replayMode) return;
     if (readyTap) {
-      UI.toast('Empieza a volar para usar habilidades', 'info');
+      UI.toast('Empieza a volar para usar habilidades', 'info', true);
       return;
     }
     if (mode === 'pvp' && pvp && !pvp.cfg.tools) {
-      UI.toast('Las herramientas están desactivadas en esta sala', 'info');
+      UI.toast('Las herramientas están desactivadas en esta sala', 'info', true);
       return;
     }
     const tool = DAT.TOOLS.find((t) => t.key === key);
@@ -3636,11 +3632,6 @@ window.G = (function () {
     SAVE.save();
     SND.sfx.power();
     FX.burst(bird.x, bird.y, '#cdefff', 12, 180);
-    const info = SAVE.toolDurInfo(key);
-    UI.toast(
-      '👆 ' + tool.icon + ' ' + tool.name + ' activada · 🔧 ' + Math.round(left) + '/' + info.max,
-      left <= 0.0001 ? 'warning' : 'info',
-    );
     if (left <= 0.0001) UI.toast('🔧 ' + tool.name + ' se ha quedado sin durabilidad', 'warning');
     updateHUD();
   }

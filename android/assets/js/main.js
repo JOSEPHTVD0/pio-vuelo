@@ -135,6 +135,21 @@ window.APP = (function () {
     );
   }
 
+  // El estado remoto se relee cada 45 s: cada aviso del panel se muestra una
+  // sola vez, y vuelve a salir solo si cambia su texto.
+  let lastConfigNotice = '';
+  function showConfigNotices(cfg) {
+    const maint = cfg && cfg.maintenance
+      ? '🛠️ ' + (cfg.maintenanceMsg || 'Mantenimiento en curso. Algunas funciones pueden fallar.')
+      : '';
+    const notice = cfg && cfg.notice ? '📢 ' + String(cfg.notice).slice(0, 120) : '';
+    const sig = maint + '|' + notice;
+    if (sig === lastConfigNotice) return;
+    lastConfigNotice = sig;
+    if (maint) UI.toast(maint, 'warning');
+    if (notice) UI.toast(notice, 'info');
+  }
+
   // Configuración global, eventos activos y bloqueo publicados por el panel.
   async function refreshRemoteState() {
     if (!window.CLOUD || typeof CLOUD.configured !== 'function' || !CLOUD.configured()) return;
@@ -185,13 +200,7 @@ window.APP = (function () {
           events: events || [],
           ban: ban || { active: false },
         });
-      if (cfg && cfg.maintenance)
-        UI.toast(
-          '🛠️ ' +
-            (cfg.maintenanceMsg || 'Mantenimiento en curso. Algunas funciones pueden fallar.'),
-          'warning',
-        );
-      if (cfg && cfg.notice) UI.toast('📢 ' + String(cfg.notice).slice(0, 120), 'info');
+      showConfigNotices(cfg);
       if (ban && ban.active) applyBanState(ban);
       if (UI.refreshHome) UI.refreshHome();
     } catch (e) {
@@ -224,8 +233,7 @@ window.APP = (function () {
   // cambio en vivo del panel, se vuelve a dibujar con los datos nuevos al
   // instante (en vez de esperar a que el jugador la cierre y la reabra).
   function rerenderOpenScreenIfAny() {
-    const kind = window.UI && UI.current && UI.current();
-    if (kind && UI.openGeneric) UI.openGeneric(kind);
+    if (window.UI && UI.refreshOpenPanel) UI.refreshOpenPanel();
   }
 
   // Tiempo real: todo lo que se cree/edite/active en el panel de admin se
@@ -247,13 +255,7 @@ window.APP = (function () {
         // mostró el mantenimiento/aviso en el arranque); solo se avisa de
         // nuevo si cambia mientras se está jugando.
         if (!firstConfig) {
-          if (cfg && cfg.maintenance)
-            UI.toast(
-              '🛠️ ' +
-                (cfg.maintenanceMsg || 'Mantenimiento en curso. Algunas funciones pueden fallar.'),
-              'warning',
-            );
-          if (cfg && cfg.notice) UI.toast('📢 ' + String(cfg.notice).slice(0, 120), 'info');
+          showConfigNotices(cfg);
           rerenderOpenScreenIfAny();
         }
         firstConfig = false;
@@ -277,6 +279,26 @@ window.APP = (function () {
         if (UI.refreshHome) UI.refreshHome();
       }, 8);
     }
+    // Novedades: noticias e información que publica el panel. La primera
+    // lectura solo actualiza el distintivo; lo que llega después, con el juego
+    // abierto, avisa con un mensaje breve.
+    let firstNews = true;
+    const knownNews = new Set();
+    if (typeof CLOUD.watchAnnouncements === 'function') {
+      CLOUD.watchAnnouncements((news) => {
+        const fresh = (news || []).filter((n) => !knownNews.has(n.id));
+        (news || []).forEach((n) => knownNews.add(n.id));
+        if (UI.setRemoteState) UI.setRemoteState({ news: news || [] });
+        if (!firstNews) {
+          fresh.slice(0, 2).forEach((n) => {
+            UI.toast((n.icon || '🔔') + ' ' + n.title, 'info');
+          });
+          rerenderOpenScreenIfAny();
+        }
+        firstNews = false;
+        if (UI.refreshHome) UI.refreshHome();
+      });
+    }
     let firstCatalog = true;
     if (typeof CLOUD.watchAdminCatalog === 'function') {
       CLOUD.watchAdminCatalog((catalog) => {
@@ -290,6 +312,13 @@ window.APP = (function () {
           if (UI.refreshHome) UI.refreshHome();
         }
         firstCatalog = false;
+      });
+    }
+    if (typeof CLOUD.watchDailyChallenge === 'function') {
+      CLOUD.watchDailyChallenge(localDateStr, (daily) => {
+        if (typeof SAVE.setRemoteDailyChallenge === 'function') SAVE.setRemoteDailyChallenge(daily);
+        rerenderOpenScreenIfAny();
+        if (UI.refreshHome) UI.refreshHome();
       });
     }
     let firstSeason = true;
@@ -363,6 +392,14 @@ window.APP = (function () {
     FX.setReduced(!!st.reduced);
     ENTS.setHC(!!st.hc);
     if (ENTS.setArtStyle) ENTS.setArtStyle(st.artStyle || 'classic');
+    if (window.PERF) {
+      PERF.setMode(st.lowpower || 'auto');
+      PERF.onChange((low, why) => {
+        if (why === 'slow') UI.toast('🔋 Modo ahorro activado: el juego va justo en este equipo', 'info');
+        else if (why === 'battery' && low) UI.toast('🔋 Batería baja: modo ahorro activado', 'info');
+      });
+    }
+    if (window.BG && BG.setOnFind) BG.setOnFind((id) => SAVE.albumFind(id));
     document.body.classList.toggle('no-ui-anim', st.uiAnim === false);
     G.setMode(st.mode || 'free');
     G.resize();
@@ -384,6 +421,10 @@ window.APP = (function () {
     const down = (e) => {
       e.preventDefault();
       SND.unlock();
+      if (!G.isPlay() && G.petBird) {
+        G.petBird(e.clientX, e.clientY);
+        return;
+      }
       if (!G.isPlay() || G.isPaused()) return;
       // Ratón: clic derecho dispara igual que F/J y el botón de disparo.
       if (e.pointerType === 'mouse' && e.button === 2) {
@@ -400,6 +441,13 @@ window.APP = (function () {
     canvas.addEventListener('pointerdown', down);
     canvas.addEventListener('pointerup', up);
     window.addEventListener('keydown', (e) => {
+      // escribiendo en un campo de texto: no secuestrar espacio, flechas ni letras
+      const tg = e.target;
+      if (
+        tg &&
+        (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA' || tg.tagName === 'SELECT' || tg.isContentEditable)
+      )
+        return;
       if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'ArrowDown') {
         e.preventDefault();
       }
@@ -616,6 +664,8 @@ window.APP = (function () {
           startPlaySafe();
         });
       };
+    const tutPlay = document.getElementById('btnTutorialPlay');
+    if (tutPlay) tutPlay.onclick = () => UI.startTutorialPlay();
     const tutGuide = document.getElementById('btnTutorialGuide');
     if (tutGuide)
       tutGuide.onclick = () => {
@@ -632,10 +682,15 @@ window.APP = (function () {
       };
     $('btnNextLevel').onclick = () => {
       SND.sfx.click();
+      if (UI.rematchPending && UI.rematchPending()) {
+        UI.rematchGo();
+        return;
+      }
       startPlaySafe();
     };
     $('btnClearHome').onclick = () => {
       SND.sfx.click();
+      if (UI.rematchStop) UI.rematchStop();
       G.goMenu();
     };
     $('btnPause').onclick = () => {
@@ -680,17 +735,7 @@ window.APP = (function () {
       SND.setSfx(next);
       UI.refreshHome();
     };
-    $('dailyPill').onclick = () => {
-      const r = SAVE.claimDaily();
-      if (!r) {
-        UI.toast('Ya reclamaste tu recompensa de hoy 🎁', 'info');
-        return;
-      }
-      SND.sfx.level();
-      UI.toast('🎁 Recompensa diaria: +' + r.reward + ' 🪙 (racha 🔥' + r.streak + ')', 'good');
-      UI.refreshHome();
-      SAVE.checkAch().forEach((a) => UI.popAch(a));
-    };
+    $('dailyPill').onclick = () => UI.openDailyStreak();
     $('dailyRunPill').onclick = () => {
       if (SAVE.challengePlayedToday()) {
         UI.toast('Ya jugaste el desafío de hoy 🌙 ¡Vuelve mañana!', 'info');

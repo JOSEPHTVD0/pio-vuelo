@@ -42,7 +42,7 @@
       });
       // Versión real del cliente cargado, para comparar contra la "versión
       // mínima" que el panel de admin puede exigir (ver js/main.js, isVersionBlocked).
-      window.PIO_VERSION = "3.17.8";
+      window.PIO_VERSION = "3.32.0";
     </script>
   </head>
   <body>
@@ -55,7 +55,6 @@
           <button id="btnPause" class="hud-btn" aria-label="Pausa">
             &#10074;&#10074;
           </button>
-          <div id="hudTools" class="hud-tools hidden"></div>
           <div class="hud-center">
             <div id="hudScore">0</div>
             <div class="hud-level-row">
@@ -70,6 +69,7 @@
             <span id="hudCombo"></span>
           </div>
         </div>
+        <div id="hudTools" class="hud-tools hidden"></div>
         <div
           id="hudEffects"
           class="hud-effects hidden"
@@ -138,7 +138,7 @@
       <!-- PANTALLA DE CARGA -->
       <div id="screen-loading" class="screen">
         <div class="load-wrap">
-          <div class="logo-txt">P&#237;o <span>Vuelo</span></div>
+          <div class="logo-txt">P&#237;o <span data-noi18n="1">Vuelo</span></div>
           <div class="load-bird">
             <canvas id="loadBird" width="120" height="100"></canvas>
           </div>
@@ -176,15 +176,15 @@
         <div class="home-hero">
           <div class="home-title">
             <p class="home-kicker">ARCADE • AVENTURA • RÉCORDS</p>
-            <h1>P&#237;o <span>Vuelo</span></h1>
-            <p class="home-tagline">
+            <h1>P&#237;o <span data-noi18n="1">Vuelo</span></h1>
+            <p class="home-tagline" id="homeTagline">
               Esquiva, mejora tu ave y rompe tu mejor marca.
             </p>
           </div>
           <canvas
             id="homeBird"
-            width="360"
-            height="240"
+            width="720"
+            height="480"
             aria-hidden="true"
           ></canvas>
           <div class="home-hero-stats">
@@ -219,6 +219,9 @@
               </li>
             </ol>
             <div class="tut-actions">
+              <button class="btn btn-small btn-play" id="btnTutorialPlay">
+                &#127918; Practicar ahora
+              </button>
               <button class="btn btn-small" id="btnTutorialGuide">
                 Ver gu&#237;a
               </button>
@@ -236,7 +239,7 @@
                   Elige un modo y supera tu récord.
                 </div>
               </div>
-              <div class="hm-play-pill" id="homeVersionPill">v3.17.8</div>
+              <div class="hm-play-pill" id="homeVersionPill">v3.32.0</div>
             </div>
             <button class="btn btn-play" id="btnPlay">
               <span class="btn-play-ico">&#9654;</span><span>JUGAR</span>
@@ -286,6 +289,11 @@
                 <span class="qn-ico">&#127757;</span
                 ><span class="qn-t">Mapas</span>
               </button>
+              <button class="q-nav" data-nav="friends">
+                <span class="qn-ico">&#128101;</span
+                ><span class="qn-t">Amigos</span>
+                <span class="q-badge hidden" id="badgeFriends">0</span>
+              </button>
               <button class="q-nav" data-nav="records">
                 <span class="qn-ico">&#127942;</span
                 ><span class="qn-t">Récords</span>
@@ -294,6 +302,11 @@
                 <span class="qn-ico">&#127881;</span
                 ><span class="qn-t">Eventos</span>
                 <span class="q-badge hidden" id="badgeEvents">0</span>
+              </button>
+              <button class="q-nav" data-nav="news">
+                <span class="qn-ico">&#128276;</span
+                ><span class="qn-t">Novedades</span>
+                <span class="q-badge hidden" id="badgeNews">0</span>
               </button>
               <button class="q-nav" data-nav="help">
                 <span class="qn-ico">&#10067;</span
@@ -421,7 +434,7 @@
           <button class="btn" data-nav="records">&#127942; Récords</button>
           <button class="btn btn-danger" id="btnExit">&#8962; Salir</button>
           <div class="panel-note">
-            P&#237;o Vuelo v3.17.8 · Temporada 2026 🌍
+            P&#237;o Vuelo v3.32.0 · Temporada 2026 🌍
           </div>
         </div>
       </div>
@@ -504,6 +517,7 @@
           <div class="coin-ico"></div>
           <span id="genCoins">0</span>
         </div>
+        <div id="genHero" class="gen-hero hidden"></div>
         <div id="genBody" class="gen-body"></div>
       </div>
 
@@ -557,6 +571,7 @@
     </div>
 
     <script src="js/firebase-config.js"></script>
+    <script src="js/i18n.js"></script>
     <script src="js/data.js"></script>
     <script src="js/mp.js"></script>
     <script src="js/audio.js"></script>

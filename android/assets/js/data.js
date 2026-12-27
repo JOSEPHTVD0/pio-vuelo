@@ -1588,6 +1588,8 @@ window.DAT = (function () {
     { coins: 4000, name: 'Mansión' },
     { coins: 6500, name: 'Castillo' },
     { coins: 10000, name: 'Palacio' },
+    { coins: 15000, name: 'Ciudadela' },
+    { coins: 25000, name: 'Nido legendario' },
   ];
   function nestInfo(co) {
     let i = 0;
@@ -1677,10 +1679,10 @@ window.DAT = (function () {
     const s = save.get();
     const pool = [];
     SKINS.forEach((sk) => {
-      if (!save.owns(s.skinsOwned, sk.id)) pool.push({ kind: 'skin', item: sk });
+      if (!sk.theme && !save.owns(s.skinsOwned, sk.id)) pool.push({ kind: 'skin', item: sk });
     });
     EFFECTS.forEach((f) => {
-      if (!save.owns(s.fxOwned, f.id)) pool.push({ kind: 'fx', item: f });
+      if (!f.theme && !save.owns(s.fxOwned, f.id)) pool.push({ kind: 'fx', item: f });
     });
     return pool;
   }
@@ -1986,12 +1988,448 @@ window.DAT = (function () {
       bg2: '#3a9ad0',
       art: '🔷',
     },
+    {
+      id: 'pl-nada',
+      cat: 'plant',
+      name: 'Sin planta',
+      price: 0,
+      bg1: '#ffffff',
+      bg2: '#ffffff',
+      art: '🚫',
+    },
+    {
+      id: 'pl-margarita',
+      cat: 'plant',
+      name: 'Maceta de margaritas',
+      price: 120,
+      bg1: '#c8f0b0',
+      bg2: '#8fd06a',
+      art: '🌼',
+    },
+    {
+      id: 'pl-cactus',
+      cat: 'plant',
+      name: 'Cactus simpático',
+      price: 180,
+      bg1: '#d8f0a8',
+      bg2: '#a0d060',
+      art: '🌵',
+    },
+    {
+      id: 'pl-bonsai',
+      cat: 'plant',
+      name: 'Bonsái zen',
+      price: 320,
+      bg1: '#bfe6c4',
+      bg2: '#6dbb8a',
+      art: '🌳',
+    },
+    {
+      id: 'pl-girasol',
+      cat: 'plant',
+      name: 'Girasoles',
+      price: 260,
+      bg1: '#fff0a0',
+      bg2: '#ffd23f',
+      art: '🌻',
+    },
+    {
+      id: 'pl-helecho',
+      cat: 'plant',
+      name: 'Helecho del bosque',
+      price: 200,
+      bg1: '#b0e8b8',
+      bg2: '#4fa86a',
+      art: '🌿',
+    },
+    {
+      id: 'pl-rosal',
+      cat: 'plant',
+      name: 'Rosal florido',
+      price: 420,
+      bg1: '#ffc4d0',
+      bg2: '#e8607a',
+      art: '🌹',
+    },
+    {
+      id: 'li-nada',
+      cat: 'light',
+      name: 'Sin luces',
+      price: 0,
+      bg1: '#ffffff',
+      bg2: '#ffffff',
+      art: '🚫',
+    },
+    {
+      id: 'li-farol',
+      cat: 'light',
+      name: 'Farolito cálido',
+      price: 150,
+      bg1: '#ffe9a8',
+      bg2: '#ffbf47',
+      art: '🏮',
+    },
+    {
+      id: 'li-guirnalda',
+      cat: 'light',
+      name: 'Guirnalda de luces',
+      price: 280,
+      bg1: '#ffd0f0',
+      bg2: '#ff7ac8',
+      art: '✨',
+    },
+    {
+      id: 'li-luciernagas',
+      cat: 'light',
+      name: 'Luciérnagas',
+      price: 380,
+      bg1: '#d8ffb0',
+      bg2: '#8be04a',
+      art: '💫',
+    },
+    {
+      id: 'li-vela',
+      cat: 'light',
+      name: 'Velas encantadas',
+      price: 240,
+      bg1: '#ffe0b8',
+      bg2: '#ff9a3c',
+      art: '🕯️',
+    },
+    {
+      id: 'li-neon',
+      cat: 'light',
+      name: 'Neón arcoíris',
+      price: 520,
+      bg1: '#c8b8ff',
+      bg2: '#5ad0ff',
+      art: '🌈',
+    },
+    {
+      id: 'pr-nada',
+      cat: 'prop',
+      name: 'Sin adorno',
+      price: 0,
+      bg1: '#ffffff',
+      bg2: '#ffffff',
+      art: '🚫',
+    },
+    {
+      id: 'pr-casita',
+      cat: 'prop',
+      name: 'Casita de pájaros',
+      price: 200,
+      bg1: '#ffd9b0',
+      bg2: '#e08a4a',
+      art: '🏠',
+    },
+    {
+      id: 'pr-buzon',
+      cat: 'prop',
+      name: 'Buzón de cartas',
+      price: 160,
+      bg1: '#ffc4c4',
+      bg2: '#e04a4a',
+      art: '📮',
+    },
+    {
+      id: 'pr-fuente',
+      cat: 'prop',
+      name: 'Fuente de agua',
+      price: 360,
+      bg1: '#c4e8ff',
+      bg2: '#4aa8e0',
+      art: '⛲',
+    },
+    {
+      id: 'pr-telescopio',
+      cat: 'prop',
+      name: 'Telescopio',
+      price: 420,
+      bg1: '#d0d8ff',
+      bg2: '#6a78d8',
+      art: '🔭',
+    },
+    {
+      id: 'pr-cofre',
+      cat: 'prop',
+      name: 'Cofre del tesoro',
+      price: 480,
+      bg1: '#ffe9a0',
+      bg2: '#c8901e',
+      art: '🧰',
+    },
+    {
+      id: 'pr-carpa',
+      cat: 'prop',
+      name: 'Tienda de campaña',
+      price: 300,
+      bg1: '#ffd0a0',
+      bg2: '#e8703a',
+      art: '⛺',
+    },
+    {
+      id: 'pr-globo',
+      cat: 'prop',
+      name: 'Globo aerostático',
+      price: 560,
+      bg1: '#ffc8e0',
+      bg2: '#e8508a',
+      art: '🎈',
+    },
   ];
   function getDecor(id) {
     return DECOR.find((d) => d.id === id) || DECOR[0];
   }
   function decorsByCat(cat) {
     return DECOR.filter((d) => d.cat === cat);
+  }
+
+  /* =====================================================================
+     TEMPORADAS TEMÁTICAS (v3.24): Navidad, Halloween y San Valentín.
+     Cada una trae aves, sombrero, estela y piezas del nido exclusivas que solo
+     se compran mientras dura la temporada (se conservan para siempre), y una
+     escalera de recompensas por monedas recogidas en vuelo.
+     ===================================================================== */
+  const THEMES = [
+    {
+      id: 'navidad', name: 'Navidad', icon: '🎄', from: [12, 1], to: [1, 6],
+      accent: '#ff5a5a', accent2: '#2fbf71', fx: ['❄️', '❄️', '⛄', '🎁', '⭐'],
+      blurb: 'Nieve, regalos y piezas festivas para tu nido.',
+      tiers: [
+        { need: 60, coins: 120 },
+        { need: 150, shields: 1 },
+        { need: 300, coins: 300 },
+        { need: 500, decor: 'pr-arbol' },
+        { need: 800, skin: 'reno' },
+      ],
+    },
+    {
+      id: 'halloween', name: 'Halloween', icon: '🎃', from: [10, 15], to: [11, 2],
+      accent: '#ff8a1f', accent2: '#8a4bff', fx: ['🦇', '🎃', '👻', '🦇', '🕸️'],
+      blurb: 'Noche de sustos, calabazas y murciélagos.',
+      tiers: [
+        { need: 60, coins: 120 },
+        { need: 150, shields: 1 },
+        { need: 300, coins: 300 },
+        { need: 500, decor: 'pr-tumba' },
+        { need: 800, skin: 'calabaza' },
+      ],
+    },
+    {
+      id: 'sanvalentin', name: 'San Valentín', icon: '💘', from: [2, 1], to: [2, 16],
+      accent: '#ff4f8b', accent2: '#ff9ac0', fx: ['💗', '💘', '🌹', '💖', '✨'],
+      blurb: 'Corazones, cartas y mucho amor en vuelo.',
+      tiers: [
+        { need: 60, coins: 120 },
+        { need: 150, shields: 1 },
+        { need: 300, coins: 300 },
+        { need: 500, decor: 'pr-carta' },
+        { need: 800, skin: 'corazon' },
+      ],
+    },
+  ];
+  const THEME_ITEMS = {
+    skin: [
+      { id: 'noel', theme: 'navidad', name: 'Pío Noel', desc: 'Gorro rojo y barba de nieve: ¡jo, jo, jo!', price: 650, body: '#e8423f', wing: '#b52a2a', belly: '#ffffff', beak: '#ffb300', cheek: '#ff9a9a' },
+      { id: 'reno', theme: 'navidad', name: 'Pío Reno', desc: 'Con astas y nariz roja brillante.', price: 500, body: '#a9713f', wing: '#7a4a26', belly: '#f1dcc0', beak: '#ff3b3b', cheek: '#ffb089' },
+      { id: 'murcielago', theme: 'halloween', name: 'Pío Murciélago', desc: 'Vuela de noche, duerme de día.', price: 650, body: '#4a2a6b', wing: '#2a1540', belly: '#b99ae0', beak: '#ff8a1f', cheek: '#c779ff' },
+      { id: 'calabaza', theme: 'halloween', name: 'Calabacito', desc: 'Redondo, naranja y un poco travieso.', price: 500, body: '#ff8a1f', wing: '#d96a00', belly: '#ffd08a', beak: '#6b8f1f', cheek: '#ffb347' },
+      { id: 'cupido', theme: 'sanvalentin', name: 'Pío Cupido', desc: 'Apunta bien… al corazón.', price: 650, body: '#ffc0d6', wing: '#ff7aa8', belly: '#fff0f5', beak: '#ff4f8b', cheek: '#ff6f9f' },
+      { id: 'corazon', theme: 'sanvalentin', name: 'Pío Corazón', desc: 'Late con cada aleteo.', price: 500, body: '#ff4f6d', wing: '#c92a4a', belly: '#ffd0da', beak: '#ffb300', cheek: '#ff8aa5' },
+    ],
+    hat: [
+      { id: 'hat-santa', theme: 'navidad', name: 'Gorro de Santa', price: 280, type: 'xmas' },
+      { id: 'hat-bruja2', theme: 'halloween', name: 'Sombrero de Bruja', price: 280, type: 'wizard' },
+      { id: 'hat-cupido', theme: 'sanvalentin', name: 'Aureola de Cupido', price: 280, type: 'halo' },
+    ],
+    fx: [
+      { id: 'fx-nieve', theme: 'navidad', name: 'Estela de Nieve', price: 380, color: '#e6f4ff', stars: true },
+      { id: 'fx-fantasma', theme: 'halloween', name: 'Estela Fantasma', price: 380, color: '#c9a6ff', stars: true },
+      { id: 'fx-corazones', theme: 'sanvalentin', name: 'Estela de Corazones', price: 380, color: '#ff7aa8', stars: true },
+    ],
+    decor: [
+      { id: 'bg-navidad', cat: 'bg', theme: 'navidad', name: 'Noche nevada', price: 300, bg1: '#0b1d3a', bg2: '#2f6a9a', art: '🎄' },
+      { id: 'po-navidad', cat: 'poster', theme: 'navidad', name: 'Póster de Santa', price: 150, bg1: '#ff8a8a', bg2: '#c62828', art: '🎅' },
+      { id: 'pr-arbol', cat: 'prop', theme: 'navidad', name: 'Árbol de Navidad', price: 380, bg1: '#c8f0b0', bg2: '#2fbf71', art: '🎄' },
+      { id: 'li-navidad', cat: 'light', theme: 'navidad', name: 'Luces de Navidad', price: 320, bg1: '#ffd0d0', bg2: '#2fbf71', art: '🎆' },
+      { id: 'bg-halloween', cat: 'bg', theme: 'halloween', name: 'Noche embrujada', price: 300, bg1: '#1a0b2e', bg2: '#6b2fa0', art: '🌕' },
+      { id: 'po-calabaza', cat: 'poster', theme: 'halloween', name: 'Póster de calabaza', price: 150, bg1: '#ffb347', bg2: '#d96a00', art: '🎃' },
+      { id: 'pr-tumba', cat: 'prop', theme: 'halloween', name: 'Tumba misteriosa', price: 380, bg1: '#d8d8e8', bg2: '#6a6a88', art: '🪦' },
+      { id: 'li-halloween', cat: 'light', theme: 'halloween', name: 'Luces embrujadas', price: 320, bg1: '#e0c0ff', bg2: '#ff8a1f', art: '👻' },
+      { id: 'bg-amor', cat: 'bg', theme: 'sanvalentin', name: 'Atardecer rosa', price: 300, bg1: '#ff9ac0', bg2: '#ffd9e6', art: '💞' },
+      { id: 'po-amor', cat: 'poster', theme: 'sanvalentin', name: 'Póster de corazones', price: 150, bg1: '#ffb3cc', bg2: '#ff4f8b', art: '💘' },
+      { id: 'pr-carta', cat: 'prop', theme: 'sanvalentin', name: 'Carta de amor', price: 380, bg1: '#ffd0e0', bg2: '#ff4f8b', art: '💌' },
+      { id: 'li-amor', cat: 'light', theme: 'sanvalentin', name: 'Luces de amor', price: 320, bg1: '#ffc0d6', bg2: '#ff4f8b', art: '💖' },
+    ],
+  };
+
+  let THEME_OVERRIDE = { force: '', off: false };
+  function setThemeOverride(o) {
+    o = o || {};
+    THEME_OVERRIDE = {
+      force: THEMES.some((t) => t.id === o.force) ? o.force : '',
+      off: o.off === true,
+    };
+  }
+  function themeById(id) {
+    return THEMES.find((t) => t.id === id) || null;
+  }
+  // Ventana [inicio, fin) en ms que contiene "now" (o la próxima) para el tema.
+  function themeWindow(th, now) {
+    const d = new Date(now);
+    const y = d.getFullYear();
+    const wrap = th.to[0] < th.from[0];
+    const mk = (yy, m, dd, end) => new Date(yy, m - 1, dd + (end ? 1 : 0)).getTime();
+    const tries = wrap ? [y - 1, y] : [y];
+    for (let i = 0; i < tries.length; i++) {
+      const a = mk(tries[i], th.from[0], th.from[1], false);
+      const b = mk(wrap ? tries[i] + 1 : tries[i], th.to[0], th.to[1], true);
+      if (now >= a && now < b) return { start: a, end: b, year: tries[i] };
+    }
+    return null;
+  }
+  // Tema activo ahora (con posibilidad de forzarlo o apagarlo desde el admin).
+  function activeTheme(now) {
+    now = now || Date.now();
+    if (THEME_OVERRIDE.off) return null;
+    if (THEME_OVERRIDE.force) {
+      const th = themeById(THEME_OVERRIDE.force);
+      const w = themeWindow(th, now);
+      return { theme: th, start: w ? w.start : now, end: w ? w.end : now + 7 * 86400000, key: th.id + '-' + (w ? w.year : new Date(now).getFullYear()), forced: !w };
+    }
+    for (let i = 0; i < THEMES.length; i++) {
+      const w = themeWindow(THEMES[i], now);
+      if (w) return { theme: THEMES[i], start: w.start, end: w.end, key: THEMES[i].id + '-' + w.year, forced: false };
+    }
+    return null;
+  }
+  function themeActive(id) {
+    const a = activeTheme();
+    return !!(a && a.theme.id === id);
+  }
+  function nextTheme(now) {
+    now = now || Date.now();
+    let best = null;
+    THEMES.forEach((th) => {
+      const d = new Date(now);
+      [d.getFullYear(), d.getFullYear() + 1].forEach((yy) => {
+        const a = new Date(yy, th.from[0] - 1, th.from[1]).getTime();
+        if (a > now && (!best || a < best.at)) best = { theme: th, at: a };
+      });
+    });
+    return best;
+  }
+
+  /* ---- HABILIDADES PASIVAS POR AVE ---- */
+  const PERK_KINDS = [
+    { k: 'coin', icon: '🪙', label: 'monedas' },
+    { k: 'xp', icon: '⭐', label: 'XP' },
+    { k: 'power', icon: '⚡', label: 'duración de poderes' },
+    { k: 'reach', icon: '🧲', label: 'alcance al recoger' },
+  ];
+  const PERK_FIXED = {
+    oro: 'coin', luxo: 'coin', tucan: 'coin', cheesecake: 'coin',
+    rayo: 'power', fenix: 'power', dragon: 'power', tormenta: 'power', 'p-crono': 'power',
+    hada: 'reach', nebula: 'xp', astro: 'xp', buho: 'xp', 'p-aurora': 'xp', zen: 'xp',
+    magnet: 'reach', colibri: 'reach', halcon: 'reach',
+    noel: 'coin', reno: 'reach', murcielago: 'power', calabaza: 'xp', cupido: 'xp', corazon: 'coin',
+  };
+  function perkHash(id) {
+    let h = 0;
+    for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+    return h;
+  }
+  // Pasiva del ave: nunca afecta a la física ni a las carreras online (justo para todos).
+  function skinPerk(id) {
+    let base = String(id || 'classic');
+    const gold = /-gold$/.test(base);
+    if (gold) base = base.slice(0, -5);
+    if (base === 'classic') return null;
+    const sk = SKINS.find((x) => x.id === base);
+    if (!sk) return null;
+    const kind = PERK_FIXED[base] || PERK_KINDS[perkHash(base) % PERK_KINDS.length].k;
+    const price = sk.basePrice || sk.price || 0;
+    let pct = price >= 1500 || sk.theme ? 10 : price >= 600 ? 7 : price >= 250 ? 5 : 3;
+    if (gold) pct = Math.round(pct * 1.5);
+    const bom = birdOfMonth();
+    const star = !!(bom && bom.id === base);
+    if (star) pct = Math.min(20, pct * 2);
+    const meta = PERK_KINDS.find((p) => p.k === kind);
+    return { kind: kind, pct: pct, icon: meta.icon, text: '+' + pct + '% ' + meta.label + (star ? ' ⭐' : ''), month: star };
+  }
+
+  /* ---------- v3.26: Ave del mes y ofertas del día ---------- */
+  function dayKeyLocal(now) {
+    const d = new Date(now || Date.now());
+    return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+  }
+  function seedOf(str) {
+    return perkHash(String(str));
+  }
+  function pickSeeded(list, seed, n) {
+    const arr = list.slice();
+    const out = [];
+    let h = seed >>> 0;
+    while (out.length < n && arr.length) {
+      h = (Math.imul(h, 1664525) + 1013904223) >>> 0;
+      out.push(arr.splice(h % arr.length, 1)[0]);
+    }
+    return out;
+  }
+  function sellable(i, now) {
+    if (!i || i.adminDisabled || i.theme || !(i.price > 0)) return false;
+    if (isExclusive(i)) return false;
+    if (i.week && !isUnlocked(i)) return false;
+    return true;
+  }
+  // Ave del mes: una skin comprable que rota cada mes; su pasiva vale el doble.
+  function birdOfMonth(now) {
+    const d = new Date(now || Date.now());
+    const pool = SKINS.filter((x) => x.id !== 'classic' && !x.golden && sellable(x) && (x.basePrice || x.price) >= 250)
+      .map((x) => x.id)
+      .sort();
+    if (!pool.length) return null;
+    const idx = (d.getFullYear() * 12 + d.getMonth()) % pool.length;
+    return SKINS.find((x) => x.id === pool[idx]) || null;
+  }
+  // Ofertas del día: 1 ave, 1 sombrero y 1 estela con 25% menos + 1 relámpago (40%, 1 hora).
+  function dailyDeals(now) {
+    now = now || Date.now();
+    const key = dayKeyLocal(now);
+    const mk = (type, list, salt) => {
+      const pool = list.filter((x) => sellable(x) && x.price >= 100 && !x.golden);
+      const it = pickSeeded(pool, seedOf(key + salt), 1)[0];
+      return it ? { type: type, id: it.id, name: it.name, base: it.price, pct: 25, price: Math.max(1, Math.round(it.price * 0.75)) } : null;
+    };
+    const deals = [mk('skin', SKINS, 's'), mk('hat', HATS, 'h'), mk('fx', EFFECTS, 'f')].filter(Boolean);
+    const all = [].concat(SKINS, HATS, EFFECTS).filter((x) => sellable(x) && x.price >= 200 && !x.golden && !deals.some((d) => d.id === x.id));
+    const fi = pickSeeded(all, seedOf(key + 'flash'), 1)[0];
+    let flash = null;
+    if (fi) {
+      const type = SKINS.indexOf(fi) >= 0 ? 'skin' : HATS.indexOf(fi) >= 0 ? 'hat' : 'fx';
+      const hour = 12 + (seedOf(key + 'hr') % 8);
+      const d0 = new Date(now);
+      const from = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate(), hour, 0, 0, 0).getTime();
+      flash = { type: type, id: fi.id, name: fi.name, base: fi.price, pct: 40, price: Math.max(1, Math.round(fi.price * 0.6)), from: from, to: from + 3600000, hour: hour, active: now >= from && now < from + 3600000 };
+    }
+    return { key: key, deals: deals, flash: flash };
+  }
+  // Precio real hoy de un objeto (aplica oferta del día, relámpago o ave del mes).
+  function dealPrice(type, item, now) {
+    if (!item) return 0;
+    let best = item.price;
+    const dd = dailyDeals(now);
+    dd.deals.forEach((d) => {
+      if (d.type === type && d.id === item.id) best = Math.min(best, Math.max(1, Math.round(item.price * (1 - d.pct / 100))));
+    });
+    const f = dd.flash;
+    if (f && f.active && f.type === type && f.id === item.id) best = Math.min(best, Math.max(1, Math.round(item.price * (1 - f.pct / 100))));
+    if (type === 'skin') {
+      const b = birdOfMonth(now);
+      if (b && b.id === item.id) best = Math.min(best, Math.max(1, Math.round(item.price * 0.8)));
+    }
+    return best;
   }
 
   const HATS = [
@@ -5268,6 +5706,7 @@ window.DAT = (function () {
   function rarityOf(o) {
     if (!o) return 'Común';
     if (o.rarity) return o.rarity.charAt(0).toUpperCase() + o.rarity.slice(1);
+    if (o.theme) return 'Temporada';
     if (isExclusive(o)) return 'Exclusiva';
     return RARITY_BY_TIER[ECONOMY.tier(o.basePrice || o.price || 0)] || 'Común';
   }
@@ -6017,6 +6456,10 @@ window.DAT = (function () {
 
   /* Aplica el reequilibrio UNA vez a todo el catálogo de tienda.
    * Los precios 0 (iniciales/gratis) se conservan. */
+  THEME_ITEMS.skin.forEach((k) => SKINS.push(k));
+  THEME_ITEMS.hat.forEach((k) => HATS.push(k));
+  THEME_ITEMS.fx.forEach((k) => EFFECTS.push(k));
+  THEME_ITEMS.decor.forEach((k) => DECOR.push(k));
   const SHOP_LISTS = [SKINS, HATS, EFFECTS, MAPS, TOOLS, EGGS, DECOR];
   SHOP_LISTS.forEach((list) => {
     list.forEach((it) => {
@@ -6143,7 +6586,71 @@ window.DAT = (function () {
     }
   }
 
+  /* Álbum de hallazgos (v3.30): fauna, cielos, corrientes, mapas y aves.
+   * Cada ítem se descubre jugando; cada colección da premio. */
+  function albumSets() {
+    return [
+      {
+        id: 'fauna',
+        name: 'Fauna del cielo',
+        icon: '🦋',
+        items: [
+          { id: 'f_butterfly', icon: '🦋', name: 'Mariposa', hint: 'Pasa cerca de una en un mapa de día' },
+          { id: 'f_dragonfly', icon: '💠', name: 'Libélula', hint: 'Acércate a una cerca del agua o en el campo' },
+          { id: 'f_firefly', icon: '✨', name: 'Luciérnaga', hint: 'Vuela de noche y búscalas' },
+          { id: 'f_fish', icon: '🐟', name: 'Pececito', hint: 'Nada con ellos en los mapas submarinos' },
+        ],
+        tiers: [{ n: 4, coins: 120, parts: 0 }],
+      },
+      {
+        id: 'clima',
+        name: 'Cielos y clima',
+        icon: '🌦️',
+        items: [
+          { id: 'w_rain', icon: '🌧️', name: 'Lluvia', hint: 'Vuela hasta que llueva' },
+          { id: 'w_storm', icon: '⛈️', name: 'Tormenta', hint: 'Una lluvia fuerte con rayos' },
+          { id: 'w_fog', icon: '🌫️', name: 'Niebla', hint: 'La niebla cubre el suelo' },
+          { id: 'w_snow', icon: '❄️', name: 'Nevada', hint: 'En mapas fríos nieva a ratos' },
+        ],
+        tiers: [{ n: 4, coins: 150, parts: 1 }],
+      },
+      {
+        id: 'aire',
+        name: 'Corrientes de aire',
+        icon: '🌬️',
+        items: [
+          { id: 'd_up', icon: '⬆️', name: 'Corriente ascendente', hint: 'Entra en una columna que sube' },
+          { id: 'd_down', icon: '⬇️', name: 'Corriente descendente', hint: 'Entra en una columna que baja' },
+        ],
+        tiers: [{ n: 2, coins: 80, parts: 0 }],
+      },
+      {
+        id: 'mapas',
+        name: 'Viajera de mapas',
+        icon: '🗺️',
+        items: MAPS.map((m) => ({ id: 'm_' + m.id, icon: m.icon || '🗺️', name: m.name, hint: 'Vuela en este mapa' })),
+        tiers: [
+          { n: 5, coins: 100, parts: 0 },
+          { n: 12, coins: 250, parts: 1 },
+          { n: MAPS.length, coins: 600, parts: 3 },
+        ],
+      },
+      {
+        id: 'aves',
+        name: 'Plumas de colección',
+        icon: '🐦',
+        items: SKINS.map((k) => ({ id: 'b_' + k.id, icon: '🐤', name: k.name, hint: 'Vuela con esta ave' })),
+        tiers: [
+          { n: 4, coins: 100, parts: 0 },
+          { n: 10, coins: 250, parts: 1 },
+          { n: SKINS.length, coins: 600, parts: 3 },
+        ],
+      },
+    ];
+  }
+
   return {
+    albumSets,
     SKINS,
     HATS,
     EFFECTS,
@@ -6201,5 +6708,18 @@ window.DAT = (function () {
     DECOR,
     getDecor,
     decorsByCat,
+    THEMES,
+    THEME_ITEMS,
+    themeById,
+    themeWindow,
+    activeTheme,
+    themeActive,
+    nextTheme,
+    setThemeOverride,
+    skinPerk,
+    birdOfMonth,
+    dailyDeals,
+    dealPrice,
+    PERK_KINDS,
   };
 })();
