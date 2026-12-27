@@ -3087,6 +3087,73 @@ section('v3.32: herramientas equipadas: máximo 3 tipos');
   ok(!SAVE.toolEquipList().includes(extra), 'sin existencias libera la casilla');
 }
 
+/* ---------------- Panel de administración ↔ juego ---------------- */
+section('Panel de administración conectado con el juego');
+{
+  SAVE.reset();
+  // Curva de niveles, bono por jugar y pase
+  SAVE.get().level = 6;
+  SAVE.get().passSeasonBaseXp = 100;
+  const passXp = SAVE.passSeasonXp();
+  SAVE.applyRemoteConfig({ xpBase: 200, xpCurve: 1.2, xpFlat: 0, playBonus: 0 });
+  ok(SAVE.xpFor(1) === 200, 'la curva de XP del panel manda');
+  ok(SAVE.passSeasonXp() === passXp, 'cambiar la curva no regala ni quita niveles del pase');
+  SAVE.applyRemoteConfig({});
+  ok(SAVE.xpFor(1) === 110 && SAVE.passSeasonXp() === passXp, 'al volver a los valores de fábrica tampoco');
+  DAT.applyAdminSeason({ name: 'Cometas', passName: 'Pase Cometa', premiumPrice: 4321 });
+  ok(DAT.passPremiumPrice() === 4321, 'precio del Pase Prémium desde el panel');
+  ok(DAT.seasonInfo().name === 'Cometas' && DAT.seasonInfo().pass.name === 'Pase Cometa', 'nombre de temporada desde el panel');
+  SAVE.get().coins = 5000;
+  const buy = SAVE.buyPassPremium();
+  ok(buy.ok && buy.price === 4321 && SAVE.get().coins === 679, 'se cobra el precio del panel');
+  DAT.applyAdminSeason(null);
+  ok(DAT.passPremiumPrice() === DAT.PASS_PREMIUM_PRICE, 'sin temporada vuelve el precio de fábrica');
+
+  // Catálogo: aplicar, quitar y objetos creados desde el panel
+  const berry = DAT.SKINS.find((x) => x.id === 'berry');
+  const before = JSON.stringify(berry);
+  const total = DAT.SKINS.length;
+  DAT.applyAdminCatalog({ skins: { berry: { name: 'X', price: 9, enabled: false }, 'mi-ave': { price: 5, body: '#111111' } } });
+  ok(berry.name === 'X' && berry.adminDisabled && DAT.SKINS.length === total + 1, 'el catálogo del panel se aplica');
+  DAT.applyAdminCatalog({ skins: { 'mi-ave': { price: 5, body: '#222222' } } });
+  ok(JSON.stringify(berry) === before, 'borrar un cambio en el panel restaura el objeto');
+  ok(DAT.getSkin('mi-ave').body === '#222222', 'un objeto creado se actualiza');
+  DAT.applyAdminCatalog({});
+  ok(DAT.SKINS.length === total, 'un objeto creado y borrado desaparece');
+
+  // Desafío del panel
+  const now = new Date();
+  const today = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+  ok(SAVE.setRemoteDailyChallenge({ date: today, seed: 3, target: 9, coins: 5, mode: 'boss' }).mode === 'boss', 'modo del desafío');
+  ok(SAVE.setRemoteDailyChallenge({ date: today, active: false }) === null, 'desafío desactivado');
+
+  // Entregas y ediciones del progreso: el formato lo escribe el panel
+  const src = fs.readFileSync(path.join(__dirname, '..', 'admin', 'app.js'), 'utf8');
+  const cut = src.slice(src.indexOf('const isObj ='), src.indexOf('// opts.exact:'));
+  const diffSave = new Function('const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);' + cut + ';return diffSave;')();
+  SAVE.reset();
+  const cloud = JSON.parse(JSON.stringify(SAVE.get()));
+  const edited = JSON.parse(JSON.stringify(cloud));
+  edited.coins += 500;
+  edited.items.magnet = 2;
+  edited.hatsOwned.push({ id: 'hat-duende' });
+  edited.achieved.push('zz');
+  const d = [];
+  diffSave(cloud, edited, [], d);
+  const coins = SAVE.get().coins;
+  SAVE.addCoins(40); // jugado sin subir a la nube
+  const local = SAVE.get().coins;
+  ok(SAVE.applyPanelOps([{ id: 'op1', d }]) === 1 && SAVE.get().coins === local + 500 && local > coins, 'una entrega se suma sin perder lo jugado');
+  ok(SAVE.get().items.magnet === 2 && SAVE.get().hatsOwned.some((h) => h.id === 'hat-duende') && SAVE.get().achieved.includes('zz'), 'llegan objetos, herramientas y logros');
+  ok(SAVE.applyPanelOps([{ id: 'op1', d }]) === 0 && SAVE.get().coins === local + 500, 'la misma entrega no se cobra dos veces');
+  const ex = [];
+  diffSave({ coins: 1, hatsOwned: [{ id: 'hat-duende' }] }, { coins: 77, hatsOwned: [] }, [], ex, true);
+  SAVE.applyPanelOps([{ id: 'op2', d: ex }]);
+  ok(SAVE.get().coins === 77 && !SAVE.get().hatsOwned.length, 'el editor fija valores y quita objetos');
+  SAVE.applyPanelOps([{ id: 'op3', d: [['=', ['__proto__', 'x'], 1], ['+', ['coins'], -999]] }]);
+  ok({}.x === undefined && SAVE.get().coins === 0, 'rutas peligrosas ignoradas y nunca bajo cero');
+}
+
 /* ---------------- Resumen ---------------- */
 console.log('\n────────────────────────────────────────');
 console.log('Pruebas superadas: ' + pass + ' · fallidas: ' + fail);

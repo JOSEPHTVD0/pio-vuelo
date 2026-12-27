@@ -926,6 +926,7 @@ window.SAVE = (function () {
   let goldenChancePct = 5;
   function applyRemoteConfig(cfg) {
     if (!cfg || typeof cfg !== 'object') return getTuning();
+    const xpBefore = data ? totalXp() : 0;
     // pickNum conserva un 0 explícito (a diferencia de `Number(x) || def`,
     // que lo confundiría con "no vino nada" y pondría el valor por defecto).
     const pickNum = (v, def) => (Number.isFinite(Number(v)) ? Number(v) : def);
@@ -950,6 +951,19 @@ window.SAVE = (function () {
       : 5;
     if (window.DAT && typeof DAT.applyShopBase === 'function')
       DAT.applyShopBase(remoteTuning.shopBase);
+    // La curva de niveles se recuerda para jugar igual sin conexión, y la base
+    // del pase se corrige para que un cambio de curva no regale ni quite niveles.
+    if (data) {
+      const t = remoteTuning;
+      const had = data.tuning || {};
+      if (had.xpBase !== t.xpBase || had.xpCurve !== t.xpCurve || had.xpFlat !== t.xpFlat) {
+        data.tuning = sanitizeTuning(
+          Object.assign({}, had, { xpBase: t.xpBase, xpCurve: t.xpCurve, xpFlat: t.xpFlat }),
+        );
+        data.passSeasonBaseXp = num(data.passSeasonBaseXp) + totalXp() - xpBefore;
+        save();
+      }
+    }
     return Object.assign({}, getTuning(), remoteTuning);
   }
   function goldenChance() {
@@ -1052,9 +1066,14 @@ window.SAVE = (function () {
 
   function addXp(n) {
     if (!(n > 0)) return 0; // nunca XP negativa
-    n = xpAmount(n);
+    data.xp += xpAmount(n);
+    const ups = levelUps();
+    save();
+    return ups; // niveles subidos
+  }
+  // Convierte la XP acumulada en niveles, con su recompensa por cada uno.
+  function levelUps() {
     lastLevelRewards = [];
-    data.xp += n;
     let ups = 0;
     while (data.xp >= xpFor(data.level)) {
       data.xp -= xpFor(data.level);
@@ -1066,8 +1085,60 @@ window.SAVE = (function () {
       if (rew.item) data.items[rew.item] = (data.items[rew.item] || 0) + (rew.n || 1);
       lastLevelRewards.push(Object.assign({ level: data.level }, rew));
     }
+    return ups;
+  }
+
+  /* --- Cambios enviados desde el panel de administración ---------------
+   * Cada operación es { id, d: [[tipo, ruta, valor], …] } y se aplica una sola
+   * vez: '+' suma a un número, '=' fija un valor, 'a'/'r' añade o quita
+   * elementos de una lista y 'x' borra una clave. */
+  const PANEL_DONE_MAX = 200;
+  const keyOf = (e) => (e && typeof e === 'object' ? 'i:' + e.id : 'v:' + e);
+  function applyPanelOps(ops) {
+    if (!data || !Array.isArray(ops)) return 0;
+    if (!Array.isArray(data.panelDone)) data.panelDone = [];
+    const xpBefore = num(data.xp);
+    let count = 0;
+    ops.forEach((op) => {
+      if (!op || !op.id || !Array.isArray(op.d) || data.panelDone.indexOf(op.id) !== -1) return;
+      op.d.forEach(applyPanelChange);
+      data.panelDone.push(op.id);
+      count++;
+    });
+    if (!count) return 0;
+    data.panelDone = data.panelDone.slice(-PANEL_DONE_MAX);
+    if (num(data.xp) > xpBefore) levelUps();
+    if (!owns(data.skinsOwned, data.skin)) data.skin = 'classic';
+    if (data.hat && !owns(data.hatsOwned, data.hat)) data.hat = null;
+    if (!owns(data.fxOwned, data.fx)) data.fx = 'fx-none';
+    if (!owns(data.mapsOwned, data.map)) data.map = 'day';
     save();
-    return ups; // niveles subidos
+    return count;
+  }
+  function applyPanelChange(ch) {
+    if (!Array.isArray(ch) || !Array.isArray(ch[1]) || !ch[1].length) return;
+    const path = ch[1].map(String);
+    if (path.some((k) => k === '__proto__' || k === 'constructor' || k === 'prototype')) return;
+    if (path[0] === 'panelDone' || path[0] === 'panelOps' || path[0] === 'profile') return;
+    const last = path.pop();
+    let o = data;
+    for (let i = 0; i < path.length; i++) {
+      if (!o[path[i]] || typeof o[path[i]] !== 'object') o[path[i]] = {};
+      o = o[path[i]];
+    }
+    const v = ch[2];
+    if (ch[0] === '+') o[last] = Math.max(0, num(o[last]) + num(v));
+    else if (ch[0] === '=') o[last] = v;
+    else if (ch[0] === 'x') delete o[last];
+    else if (Array.isArray(v) && (ch[0] === 'a' || ch[0] === 'r')) {
+      const list = Array.isArray(o[last]) ? o[last] : [];
+      const keys = new Set(v.map(keyOf));
+      if (ch[0] === 'r') o[last] = list.filter((e) => !keys.has(keyOf(e)));
+      else {
+        const have = new Set(list.map(keyOf));
+        o[last] = list.concat(v.filter((e) => !have.has(keyOf(e))));
+      }
+    }
   }
 
   /* --- Evolución del ave (XP por volar con esa skin) --- */
@@ -1132,7 +1203,7 @@ window.SAVE = (function () {
     const t = tuning();
     const playBonus = Math.round(
       (5 + Math.min(30, Math.floor(Math.max(0, num(timeSec)) / 10)) + (pipesPassed >= 10 ? 5 : 0)) *
-        (num(t.playBonus) > 0 ? num(t.playBonus) : 1) *
+        (num(t.playBonus) >= 0 && t.playBonus != null ? num(t.playBonus) : 1) *
         (num(t.coinMul) > 0 ? num(t.coinMul) : 1),
     );
     if (playBonus > 0) addCoins(playBonus);
@@ -2327,6 +2398,7 @@ window.SAVE = (function () {
       seed: Math.max(1, Math.floor(Number(c.seed) || 1)),
       target: Math.max(1, Math.floor(Number(c.target) || 30)),
       coins: Math.max(0, Math.floor(Number(c.coins) || 0)),
+      mode: ['zen', 'boss', 'wind'].indexOf(c.mode) !== -1 ? c.mode : '',
     };
     return Object.assign({}, remoteDaily);
   }
@@ -2616,7 +2688,7 @@ window.SAVE = (function () {
   function buyPassPremium() {
     ensurePassSeason();
     if (passPremiumActive()) return { ok: false, msg: 'active' };
-    const price = DAT.PASS_PREMIUM_PRICE;
+    const price = DAT.passPremiumPrice();
     if (data.coins < price) return { ok: false, msg: 'no_money' };
     data.coins -= price;
     data.stats.spent = (data.stats.spent || 0) + price;
@@ -2884,6 +2956,7 @@ window.SAVE = (function () {
     defaults,
     exportData,
     importData,
+    applyPanelOps,
     addCoins,
     spendCoins,
     addXp,

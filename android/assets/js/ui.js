@@ -830,6 +830,7 @@ window.UI = (function () {
       else msg += ' Tu primer vuelo te espera.';
       const rb = effectiveUi().homeBanner;
       tg.textContent = rb ? '📣 ' + rb : msg;
+      tg.classList.toggle('has-banner', !!rb); // el aviso del equipo también se ve en móviles
     }
     const nmEl = document.getElementById('homeName');
     if (nmEl) nmEl.textContent = SAVE.getProfile().name || 'Jugador';
@@ -1173,7 +1174,9 @@ window.UI = (function () {
     try {
       const eu = effectiveUi();
       const sig = JSON.stringify([eu.homeBanner, eu.forceLite, eu.sectionsOff, eu.themeForce, eu.themeOff]);
-      document.documentElement.classList.toggle('pv-forcelite', !!eu.forceLite);
+      const root = document.documentElement;
+      if (root.classList.contains('pv-forcelite') && !eu.forceLite) root.classList.remove('pv-lite');
+      root.classList.toggle('pv-forcelite', !!eu.forceLite);
       window.PV_WORLD = eu.world || {};
       if (window.DAT && DAT.setThemeOverride) DAT.setThemeOverride({ force: eu.themeForce, off: eu.themeOff });
       applyThemeLook();
@@ -1347,9 +1350,16 @@ window.UI = (function () {
         (typeof SAVE.getRemoteDailyChallenge === 'function' && SAVE.getRemoteDailyChallenge()) ||
         null;
       const maxCoins = rc && rc.coins > 0 ? rc.coins : 150;
+      const rules = { zen: ' en Zen', boss: ' con jefes', wind: ' con viento' }[rc && rc.mode] || '';
       out.push({
         icon: '🌙',
-        text: 'Desafío diario sin jugar · hasta ' + maxCoins + ' monedas',
+        text:
+          'Desafío diario' +
+          rules +
+          (rc ? ' · llega a ' + rc.target + ' puntos' : ' sin jugar · hasta') +
+          (rc ? ' y gana ' : ' ') +
+          maxCoins +
+          ' monedas',
         kind: 'info',
         action: 'dailyrun',
       });
@@ -1425,13 +1435,28 @@ window.UI = (function () {
           toast(getRemoteConfig().maintenanceMsg || 'Juego en mantenimiento', 'warning');
           return;
         }
+        if (isAppOutdated()) {
+          updateApp();
+          return;
+        }
         G.setMode('challenge');
         G.startPlay();
       };
       if (typeof window.__pioFirstRunGuard === 'function') window.__pioFirstRunGuard(start);
       else start();
     } else if (action === 'inventory') openGeneric('inventory');
-    else if (action === 'updateapp') location.reload();
+    else if (action === 'updateapp') updateApp();
+  }
+
+  // En la web basta con recargar; la app instalada (APK) no puede actualizarse
+  // sola: hay que instalar el APK nuevo encima.
+  function isInstalledApp() {
+    return location.protocol === 'file:' || / wv\)/.test(navigator.userAgent || '');
+  }
+  function updateApp() {
+    if (isInstalledApp())
+      toast('⬆️ Descarga el APK nuevo de Pío Vuelo e instálalo para seguir jugando', 'info');
+    else location.reload();
   }
 
   // Pequeños contadores de novedad en los accesos rápidos.
@@ -2253,16 +2278,29 @@ window.UI = (function () {
         return;
       }
     } catch (e) {}
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard
-          .writeText(text)
-          .then(() => toast('Invitación copiada, pégala en tu chat', 'good'))
-          .catch(() => toast(text, 'info'));
-        return;
-      }
-    } catch (e) {}
-    toast(text, 'info');
+    copyText(text, 'Invitación copiada, pégala en tu chat', text);
+  }
+
+  // Copia un texto en cualquier entorno. En la app instalada no existe
+  // navigator.clipboard, así que se usa la copia clásica; si nada funciona,
+  // el texto se muestra en pantalla.
+  function copyText(text, okMsg, failMsg) {
+    const classic = () => {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;opacity:0;top:0';
+      document.body.appendChild(ta);
+      ta.select();
+      let done = false;
+      try {
+        done = document.execCommand('copy');
+      } catch (e) {}
+      ta.remove();
+      toast(done ? okMsg : failMsg, done ? 'good' : 'info');
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText)
+      navigator.clipboard.writeText(text).then(() => toast(okMsg, 'good'), classic);
+    else classic();
   }
 
 
@@ -2515,20 +2553,12 @@ window.UI = (function () {
         const txt = '🐤 Agrégame en Pío Vuelo: Amigos → escribe mi código ' + code;
         cp.onclick = () => {
           SND.sfx.click();
-          try {
-            navigator.clipboard.writeText(code).then(() => toast('Código copiado: ' + code, 'good'));
-          } catch (e) {
-            toast('Tu código: ' + code, 'info');
-          }
+          copyText(code, 'Código copiado: ' + code, 'Tu código: ' + code);
         };
         sh.onclick = () => {
           SND.sfx.click();
-          try {
-            if (navigator.share) return navigator.share({ title: 'Pío Vuelo', text: txt }).catch(() => {});
-            navigator.clipboard.writeText(txt).then(() => toast('Invitación copiada', 'good'));
-          } catch (e) {
-            toast(txt, 'info');
-          }
+          if (navigator.share) return navigator.share({ title: 'Pío Vuelo', text: txt }).catch(() => {});
+          copyText(txt, 'Invitación copiada', txt);
         };
       })
       .catch((e) => toast('⚠️ ' + ((e && e.message) || 'No se pudo cargar tu código'), 'warning'));
@@ -2868,12 +2898,8 @@ window.UI = (function () {
     cp.textContent = '📤 Invitar';
     cp.onclick = () => {
       const txt = '🛡️ Únete a mi clan en Pío Vuelo: Amigos → Clan → código ' + cs.id;
-      try {
-        if (navigator.share) navigator.share({ text: txt });
-        else navigator.clipboard.writeText(txt).then(() => toast('Invitación copiada', 'good'));
-      } catch (e) {
-        toast(txt, 'info');
-      }
+      if (navigator.share) navigator.share({ text: txt }).catch(() => {});
+      else copyText(txt, 'Invitación copiada', txt);
     };
     const lv = document.createElement('button');
     lv.className = 'btn btn-small';
@@ -3012,6 +3038,17 @@ window.UI = (function () {
       return;
     }
 
+    // Modos que el panel de administración tiene abiertos en este momento.
+    const open = mpModes();
+    if (!open.arena && !open.duels && !open.squad) {
+      const off = document.createElement('div');
+      off.className = 'mpx-card';
+      off.innerHTML =
+        '<h4>🛠️ Multijugador cerrado</h4><p class="mpx-note">Los modos online están desactivados temporalmente. Vuelve en un rato.</p>';
+      body.appendChild(off);
+      return;
+    }
+
     const tabs = document.createElement('div');
     tabs.className = 'mpx-tabs';
     [
@@ -3063,7 +3100,23 @@ window.UI = (function () {
     return sel;
   }
 
+  function mpModes() {
+    const on = (k) => !window.CLOUD || !CLOUD.featureEnabled || CLOUD.featureEnabled(k);
+    return { arena: on('arena'), duels: on('duels'), squad: on('squad') };
+  }
+  function mpClosedCard(body, text) {
+    const card = document.createElement('div');
+    card.className = 'mpx-card';
+    card.innerHTML = '<h4>🛠️ Cerrado por ahora</h4><p class="mpx-note">' + esc(text) + '</p>';
+    body.appendChild(card);
+  }
+
   function mpRenderCreate(body) {
+    const open = mpModes();
+    if (!open.duels && !open.squad) {
+      mpClosedCard(body, 'Los duelos y las salas están desactivados temporalmente. La Arena sigue abierta.');
+      return;
+    }
     const s = SAVE.get();
     const ownedMaps = DAT.MAPS.filter((m) => SAVE.owns(s.mapsOwned, m.id));
     const mapOpts = (ownedMaps.length ? ownedMaps : [DAT.getMap('day')]).map((m) => [
@@ -3117,8 +3170,8 @@ window.UI = (function () {
         ['2', '🆚 2 jugadores · duelo'],
         ['3', '👥 3 jugadores'],
         ['4', '👥 4 jugadores'],
-      ],
-      '2',
+      ].filter((o) => (o[0] === '2' ? open.duels : open.squad)),
+      open.duels ? '2' : '3',
     );
     mpField(form, 'Jugadores', playersSel, true);
     const listedLab = document.createElement('label');
@@ -3368,6 +3421,10 @@ window.UI = (function () {
   }
 
   function mpRenderArena(body) {
+    if (!mpModes().arena) {
+      mpClosedCard(body, 'La Arena está desactivada temporalmente. Vuelve en un rato.');
+      return;
+    }
     const set = window.CLOUD && CLOUD.arenaSettings ? CLOUD.arenaSettings() : { max: 15, min: 2, lobbySec: 25 };
     const card = document.createElement('div');
     card.className = 'mpx-arena';
@@ -3536,11 +3593,7 @@ window.UI = (function () {
       copy.textContent = '📋 Copiar';
       copy.onclick = () => {
         SND.sfx.click();
-        try {
-          navigator.clipboard.writeText(room.code).then(() => toast('Código copiado: ' + room.code, 'good'));
-        } catch (e) {
-          toast('Código de sala: ' + room.code, 'info');
-        }
+        copyText(room.code, 'Código copiado: ' + room.code, 'Código de sala: ' + room.code);
       };
       const share = document.createElement('button');
       share.className = 'btn btn-small';
@@ -3744,16 +3797,7 @@ window.UI = (function () {
     copy.textContent = '📋 Copiar';
     copy.onclick = () => {
       SND.sfx.click();
-      try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard
-            .writeText(room.code)
-            .then(() => toast('Código copiado: ' + room.code, 'good'))
-            .catch(() => toast('Código de sala: ' + room.code, 'info'));
-        } else toast('Código de sala: ' + room.code, 'info');
-      } catch (e) {
-        toast('Código de sala: ' + room.code, 'info');
-      }
+      copyText(room.code, 'Código copiado: ' + room.code, 'Código de sala: ' + room.code);
     };
     const share = document.createElement('button');
     share.className = 'btn btn-small';
@@ -5760,7 +5804,9 @@ window.UI = (function () {
     const grid = document.createElement('div');
     grid.className = 'items';
     const s = SAVE.get();
-    DAT.MAPS.forEach((m) => {
+    DAT.MAPS.filter(
+      (m) => !m.adminDisabled || SAVE.owns(s.mapsOwned, m.id) || eventMapUnlock(m.id),
+    ).forEach((m) => {
       const div = document.createElement('div');
       div.className = 'item' + (DAT.isExclusive(m) ? ' exclusive-item' : '');
       const prev = document.createElement('div');
@@ -8012,6 +8058,12 @@ window.UI = (function () {
     records: 'Ver récords',
     profile: 'Abrir perfil',
     pvp: 'Ir al multijugador',
+    friends: 'Ver amigos',
+    clan: 'Ver el clan',
+    album: 'Ver el álbum',
+    home: 'Ir al nido',
+    inventory: 'Ver el inventario',
+    support: 'Escribir a soporte',
   };
   const NEWS_SEEN_KEY = 'pio.news.seen';
   function newsSeenSet() {
@@ -9640,7 +9692,7 @@ window.UI = (function () {
         ptiers.length +
         ' recompensas exclusivas de esta temporada.</div></div></div>' +
         '<div class="ppc-price"><span class="coin-ico"></span> ' +
-        DAT.PASS_PREMIUM_PRICE +
+        DAT.passPremiumPrice() +
         ' 🪙 · dura toda la temporada</div>' +
         '<div class="ppc-note">Aves, sombreros, estelas, herramientas y un mapa exclusivos. Al cambiar de temporada se vuelve a comprar.</div>';
       const buy = document.createElement('button');
@@ -9658,7 +9710,7 @@ window.UI = (function () {
           } else if (res.msg === 'no_money') {
             SND.sfx.deny();
             toast(
-              'Necesitas ' + DAT.PASS_PREMIUM_PRICE + ' 🪙 (tienes ' + SAVE.get().coins + ')',
+              'Necesitas ' + DAT.passPremiumPrice() + ' 🪙 (tienes ' + SAVE.get().coins + ')',
               '',
             );
           } else if (res.msg === 'active') {
@@ -9669,7 +9721,7 @@ window.UI = (function () {
           confirmAction(
             'Pase Prémium ' + DAT.seasonKey(),
             'Precio: ' +
-              DAT.PASS_PREMIUM_PRICE +
+              DAT.passPremiumPrice() +
               ' 🪙 · Saldo: ' +
               SAVE.get().coins +
               ' 🪙\nSe activa para toda la temporada actual.',
@@ -10053,6 +10105,9 @@ window.UI = (function () {
     setRemoteState,
     getRemoteConfig,
     isAppOutdated,
+    copyText,
+    updateApp,
+    isInstalledApp,
     getRemoteBan,
     activeRemoteEvents,
     renderEvents,

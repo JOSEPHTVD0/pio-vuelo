@@ -1581,6 +1581,12 @@
                   <option value="records">Ver récords</option>
                   <option value="profile">Abrir perfil</option>
                   <option value="pvp">Ir al multijugador</option>
+                  <option value="friends">Ver amigos</option>
+                  <option value="clan">Ver el clan</option>
+                  <option value="album">Ver el álbum</option>
+                  <option value="home">Ir al nido</option>
+                  <option value="inventory">Ver el inventario</option>
+                  <option value="support">Escribir a soporte</option>
                 </select>
               </label>
               <label>Vence (vacío = no vence)<input id="nwExpires" type="datetime-local" /></label>
@@ -1777,7 +1783,10 @@
               <label>Clave<input id="seCurrentKey" maxlength="32" /></label>
               <label>Nombre<input id="seCurrentName" maxlength="48" /></label>
             </div>
-            <button class="btn" id="seCurrentSave">Fijar actual</button>
+            <div class="row wrap">
+              <button class="btn" id="seCurrentSave">Fijar actual</button>
+              <button class="btn" id="seCurrentClear">Automática (según la fecha)</button>
+            </div>
           </div>
           <div class="card">
             <div class="card-head">
@@ -1821,11 +1830,10 @@
               /></label>
               <label
                 >Modo<select id="chMode">
-                  <option value="challenge">challenge</option>
-                  <option value="free">free</option>
-                  <option value="zen">zen</option>
-                  <option value="boss">boss</option>
-                  <option value="wind">wind</option>
+                  <option value="challenge">Normal</option>
+                  <option value="zen">Zen (sin tubos)</option>
+                  <option value="boss">Jefes</option>
+                  <option value="wind">Viento fuerte</option>
                 </select></label
               >
               <label
@@ -2109,18 +2117,12 @@
               <label
                 >Tipo<select id="sanType">
                   <option value="aviso">Aviso</option>
-                  <option value="silencio">Silencio</option>
                   <option value="suspension">Suspensión</option>
                 </select></label
               >
               <label>Motivo<input id="sanReason" maxlength="160" /></label>
               <label
-                >Hasta (ms epoch, 0 = indefinida)<input
-                  id="sanUntil"
-                  type="number"
-                  min="0"
-                  value="0"
-              /></label>
+                >Suspensión hasta (vacío = indefinida)<input id="sanUntil" type="datetime-local" /></label>
             </div>
             <div class="row wrap">
               <button class="btn primary" id="sanAdd">Añadir sanción</button
@@ -2717,7 +2719,7 @@
               <button class="btn" id="toolsImportConfig">
                 Restaurar configuración (JSON)
               </button>
-              <input id="toolsImportFile" type="file" accept="application/json" class="hidden" />
+              <input id="toolsImportConfigFile" type="file" accept="application/json" class="hidden" />
               <button class="btn" id="toolsCleanNews">
                 Borrar novedades caducadas
               </button>

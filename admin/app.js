@@ -20,6 +20,7 @@ import {
   doc,
   setDoc,
   updateDoc,
+  deleteField,
   deleteDoc,
   query,
   orderBy,
@@ -271,6 +272,10 @@ function rewardChipsHtml(rewards) {
 
 async function audit(action, targetType, targetId, summary, details = '', severity = 'info') {
   if (!me) return;
+  if (action === 'configuracion') {
+    formDirty = false;
+    configSavedAt = Date.now();
+  }
   try {
     await setDoc(doc(collection(db, 'adminAudit')), {
       at: Date.now(),
@@ -285,7 +290,7 @@ async function audit(action, targetType, targetId, summary, details = '', severi
       severity,
     });
   } catch (e) {
-    toast('No se pudo registrar la auditoría: ' + e.message, true);
+    if (role !== 'support') toast('No se pudo registrar la auditoría: ' + e.message, true);
   }
 }
 
@@ -415,10 +420,47 @@ async function writeSave(uid, save, meta, extra) {
 function resetMarker() {
   return { resetAt: Date.now() };
 }
-async function patchSave(uid, label, fn) {
+// Diferencias entre dos guardados, en el formato que entiende el juego
+// (SAVE.applyPanelOps): '+' suma, '=' fija, 'a'/'r' añade/quita de una lista y
+// 'x' borra. El juego las aplica sobre su progreso, sin perder lo jugado.
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const listKey = (e) => (e && typeof e === 'object' ? 'i:' + e.id : 'v:' + e);
+const isKeyed = (l) => l.every((e) => (isObj(e) ? e.id != null : true));
+function diffSave(a, b, path, out, exact) {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  keys.forEach((k) => {
+    if (!path.length && (k === 'panelOps' || k === 'panelDone' || k === 'panelName')) return;
+    const p = path.concat(k);
+    const x = a[k];
+    const y = b[k];
+    if (JSON.stringify(x) === JSON.stringify(y)) return;
+    if (y === undefined) out.push(['x', p]);
+    else if (typeof y === 'number' && !exact) out.push(['+', p, y - num(x)]);
+    else if (Array.isArray(y) && isKeyed(y) && isKeyed(Array.isArray(x) ? x : [])) {
+      const old = Array.isArray(x) ? x : [];
+      const had = new Set(old.map(listKey));
+      const has = new Set(y.map(listKey));
+      const add = y.filter((e) => !had.has(listKey(e)));
+      const del = old.filter((e) => !has.has(listKey(e)));
+      if (del.length) out.push(['r', p, del]);
+      if (add.length) out.push(['a', p, add]);
+    } else if (isObj(y)) diffSave(isObj(x) ? x : {}, y, p, out, exact);
+    else out.push(['=', p, y]);
+  });
+}
+// opts.exact: los números se fijan tal cual en vez de sumarse a lo jugado.
+async function patchSave(uid, label, fn, opts) {
   const cur = await loadSave(uid);
+  const before = JSON.parse(JSON.stringify(cur.data));
   const next = fn(cur.data);
   if (!next || typeof next !== 'object') throw new Error('La copia de progreso no es válida');
+  const d = [];
+  diffSave(before, next, [], d, opts && opts.exact);
+  if (d.length) {
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    next.panelOps = (Array.isArray(next.panelOps) ? next.panelOps : []).concat([{ id, d }]).slice(-50);
+    next.panelDone = (Array.isArray(next.panelDone) ? next.panelDone : []).concat([id]).slice(-200);
+  }
   await writeSave(uid, next, cur.meta);
   await audit(label, 'account', uid, 'Modificó la copia de progreso');
   return next;
@@ -584,7 +626,17 @@ const LIVE_SOURCES = {
   challenges: [['fs', 'dailyChallenges']],
   seasons: [['fs', 'seasons']],
   audit: [['fs', 'adminAudit'], ['fs', 'admins']],
+  economy: [['doc', 'config/app']],
+  maint: [['doc', 'config/app']],
+  config: [['doc', 'config/app']],
+  uicfg: [['doc', 'config/app']],
+  mpcfg: [['doc', 'config/app']],
 };
+// Con cambios a medio escribir no se recarga el formulario desde la nube.
+let formDirty = false;
+let configSavedAt = 0; // el eco de lo que uno mismo guarda no recarga el formulario
+document.addEventListener('input', () => (formDirty = true), true);
+document.addEventListener('change', () => (formDirty = true), true);
 let liveUnsubs = [];
 let liveTimer = null;
 function stopLive() {
@@ -599,13 +651,16 @@ function stopLive() {
 }
 function startLive(section) {
   stopLive();
+  formDirty = false;
   const src = LIVE_SOURCES[section];
+  const isForm = !!src && src.some((x) => x[0] === 'doc');
   if (!src || typeof onSnapshot !== 'function') return;
   const fire = () => {
     if (liveTimer) return;
     liveTimer = setTimeout(() => {
       liveTimer = null;
       if (currentSection !== section || document.hidden) return;
+      if (isForm && (formDirty || Date.now() - configSavedAt < 4000)) return;
       // no pisar lo que el equipo está escribiendo
       const ae = document.activeElement;
       const view = $('view-' + section);
@@ -625,6 +680,7 @@ function startLive(section) {
     };
     try {
       if (kind === 'fs') liveUnsubs.push(onSnapshot(collection(db, path), onChange, () => {}));
+      else if (kind === 'doc') liveUnsubs.push(onSnapshot(doc(db, path), onChange, () => {}));
       else liveUnsubs.push(onValue(ref(rtdb, path), onChange, () => {}));
     } catch (e) {}
   });
@@ -640,7 +696,8 @@ function loadSection(fromLive) {
     return;
   }
   if (currentSection === 'calendar') loadCalendar();
-  if (currentSection === 'guide') return; // sección estática, no carga datos
+  // Secciones estáticas: no cargan datos.
+  if (currentSection === 'guide' || currentSection === 'bcast') return;
   if (currentSection === 'control') loadControl();
   if (currentSection === 'mproom') loadMpRooms();
   if (currentSection === 'mpcfg') loadMpCfg();
@@ -1252,7 +1309,50 @@ $('playerSave').onclick = async () => {
     },
     updatedAt: Date.now(),
   };
+  // Solo lo que se cambió en el formulario pasa al progreso real del jugador.
+  const was = currentPlayer;
+  const eqWas = was.equipped || {};
+  const changed = [
+    ['level', patch.level, num(was.level, 1)],
+    ['xp', patch.xp, num(was.xp)],
+    ['coins', patch.coins, num(was.coins)],
+    ['parts', patch.parts, num(was.parts)],
+    ['shields', patch.shields, num(was.shields)],
+    ['stats.best', patch.best, num(was.best)],
+    ['stats.flights', patch.flights, num(was.flights)],
+    ['stats.pipes', patch.pipes, num(was.pipes || was.pipesDone)],
+    ['stats.dist', patch.distance, num(was.distance)],
+    ['skin', patch.equipped.skin, was.skin || eqWas.skin || 'classic'],
+    ['hat', patch.equipped.hat, was.hat || eqWas.hat || null],
+    ['fx', patch.equipped.fx, was.fx || eqWas.fx || 'fx-none'],
+    ['map', patch.equipped.map, was.map || eqWas.map || 'day'],
+  ].filter((c) => c[1] !== c[2]);
+  const renamed = patch.name !== (was.name || 'Jugador');
+  if (renamed && patch.name.length < 3) {
+    toast('El nombre necesita al menos 3 letras', true);
+    return;
+  }
+  const OWNED = { skin: 'skinsOwned', hat: 'hatsOwned', fx: 'fxOwned', map: 'mapsOwned' };
   try {
+    if (changed.length || renamed)
+      await patchSave(
+        was.uid,
+        'editar_progreso',
+        (s) => {
+          s.stats = isObj(s.stats) ? s.stats : {};
+          changed.forEach(([key, v]) => {
+            if (key.startsWith('stats.')) s.stats[key.slice(6)] = v;
+            else s[key] = v;
+            if (OWNED[key] && v) {
+              const own = Array.isArray(s[OWNED[key]]) ? s[OWNED[key]] : [];
+              s[OWNED[key]] = own.some((e) => e && e.id === v) ? own : own.concat([{ id: v }]);
+            }
+          });
+          if (renamed) s.panelName = { id: Date.now().toString(36), name: patch.name };
+          return s;
+        },
+        { exact: true },
+      );
     await updateDoc(doc(db, 'players', currentPlayer.uid), patch);
     await updateDoc(doc(db, 'leaderboards/global/entries', currentPlayer.uid), {
       name: patch.name,
@@ -1287,8 +1387,8 @@ $('playerBan').onclick = async () => {
   try {
     const uid = currentPlayer.uid;
     await updateDoc(doc(db, 'players', uid), {
-      banned: banning,
-      bannedAt: banning ? Date.now() : null,
+      banned: banning ? true : deleteField(),
+      bannedAt: banning ? Date.now() : deleteField(),
       updatedAt: Date.now(),
     });
     await set(ref(rtdb, 'bans/' + uid), {
@@ -1377,7 +1477,9 @@ $('rawSaveBtn').onclick = async () => {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
       throw new Error('Debe ser un objeto JSON');
     const cur = await loadSave(currentPlayer.uid);
-    await writeSave(currentPlayer.uid, parsed, cur.meta);
+    delete parsed.panelOps;
+    // Reemplazo completo: manda sobre lo que tenga el dispositivo del jugador.
+    await writeSave(currentPlayer.uid, parsed, cur.meta, resetMarker());
     await audit('editar_progreso', 'player', currentPlayer.uid, 'Reemplazó la copia de progreso');
     toast('Copia de progreso guardada');
   } catch (e) {
@@ -1523,7 +1625,7 @@ $('progGrant').onclick = async () => {
       s.xp = num(s.xp) + xp;
       s.parts = num(s.parts) + parts;
       s.shields = num(s.shields) + shields;
-      s.dailyStreak = streak || num(s.dailyStreak);
+      if (streak) s.dailyStreak = streak;
       s.items = s.items && typeof s.items === 'object' ? s.items : {};
       Object.keys(s.items).forEach((k) => {
         s.items[k] = num(s.items[k]) + tools;
@@ -1578,20 +1680,19 @@ $('progUnlockAll').onclick = async () => {
         ids.forEach((x) => {
           if (!arr.some((a) => (a && a.id) === x)) arr.push({ id: x });
         });
-        if (!arr.some((a) => a && a.id === fallbackId)) arr.push({ id: fallbackId });
+        if (fallbackId && !arr.some((a) => a && a.id === fallbackId)) arr.push({ id: fallbackId });
         s[key] = arr;
       };
       all('skinsOwned', skins, 'classic');
-      all('hatsOwned', hats, 'none');
+      all('hatsOwned', hats, '');
       all('fxOwned', effects, 'fx-none');
       all('mapsOwned', maps, 'day');
-      all('decorOwned', decor, 'bg-cielo');
-      s.decor = s.decor || {};
-      s.decor.decorOwned = s.decorOwned;
-      s.achieved = Array.isArray(s.achieved) ? s.achieved : [];
-      achievements.forEach((a) => {
-        if (!s.achieved.some((x) => (x && x.id) === a)) s.achieved.push({ id: a });
-      });
+      // En el juego la decoración vive en el nido y tanto ella como los logros
+      // se guardan como una lista de identificadores.
+      s.nest = isObj(s.nest) ? s.nest : {};
+      const ids = (l) => (Array.isArray(l) ? l : []).map((e) => (isObj(e) ? e.id : e)).filter(Boolean);
+      s.nest.decorOwned = [...new Set([...ids(s.nest.decorOwned), ...decor])];
+      s.achieved = [...new Set([...ids(s.achieved), ...achievements])];
       return s;
     });
     toast('Objetos desbloqueados');
@@ -1600,6 +1701,7 @@ $('progUnlockAll').onclick = async () => {
   }
 };
 
+const TOOL_MAX_LEVEL = 8; // DAT.TOOL_MAX_LEVEL del juego
 $('progMaxTools').onclick = async () => {
   if (!currentPlayer) {
     toast('Selecciona un jugador', true);
@@ -1610,10 +1712,10 @@ $('progMaxTools').onclick = async () => {
     await patchSave(currentPlayer.uid, 'herramientas_max', (s) => {
       s.toolUp = s.toolUp && typeof s.toolUp === 'object' ? s.toolUp : {};
       Object.keys(s.items || {}).forEach((k) => {
-        s.toolUp[k] = 10;
+        s.toolUp[k] = TOOL_MAX_LEVEL;
       });
       tools.forEach((k) => {
-        s.toolUp[k] = 10;
+        s.toolUp[k] = TOOL_MAX_LEVEL;
       });
       return s;
     });
@@ -1623,6 +1725,7 @@ $('progMaxTools').onclick = async () => {
   }
 };
 
+const ALL_TIERS = Array.from({ length: 100 }, (_, i) => i); // el juego numera los niveles desde 0
 $('progPassAll').onclick = async () => {
   if (!currentPlayer) {
     toast('Selecciona un jugador', true);
@@ -1630,9 +1733,9 @@ $('progPassAll').onclick = async () => {
   }
   try {
     await patchSave(currentPlayer.uid, 'pase_completo', (s) => {
-      s.passClaimed = Array.from({ length: 100 }, (_, i) => i + 1);
-      s.passPremiumClaimed = Array.from({ length: 100 }, (_, i) => i + 1);
-      s.seasonClaimed = Array.from({ length: 100 }, (_, i) => i + 1);
+      s.passClaimed = ALL_TIERS.slice();
+      s.passPremiumClaimed = ALL_TIERS.slice();
+      s.seasonClaimed = ALL_TIERS.slice();
       return s;
     });
     toast('Pase y temporada completos');
@@ -1759,10 +1862,6 @@ $('itemGrantSend').onclick = async () => {
         const arr = Array.isArray(s[key]) ? s[key] : [];
         if (!arr.some((a) => a && a.id === id)) arr.push({ id });
         s[key] = arr;
-        if (key === 'decorOwned') {
-          s.decor = s.decor || {};
-          s.decor.decorOwned = arr;
-        }
       };
       items.forEach((it) => {
         if (it.type === 'skin') addOwned('skinsOwned', it.id);
@@ -2171,6 +2270,7 @@ $('resetKills').onclick = async () => {
   }
 };
 
+const GAME_VERSION = '3.32.0'; // versión del juego que acompaña a este panel
 const DEFAULT_CFG = {
   coinMul: 1,
   xpMul: 1,
@@ -2181,6 +2281,7 @@ const DEFAULT_CFG = {
   xpCurve: 1.45,
   xpFlat: 40,
   playBonus: 1,
+  version: GAME_VERSION,
   events: true,
   maintenance: false,
   maintenanceShop: false,
@@ -2211,7 +2312,7 @@ async function loadConfig() {
     if ($('cfgXpCurve')) $('cfgXpCurve').value = c.xpCurve ?? 1.45;
     if ($('cfgXpFlat')) $('cfgXpFlat').value = c.xpFlat ?? 40;
     if ($('cfgPlayBonus')) $('cfgPlayBonus').value = c.playBonus ?? 1;
-    $('cfgVersion').value = c.version || '3.7.0';
+    $('cfgVersion').value = c.version || GAME_VERSION;
     $('cfgMinVersion').value = c.minVersion || '2.5.0';
     $('cfgEvents').checked = c.events !== false;
     $('cfgFeatLeaderboard').checked = feat.leaderboard !== false;
@@ -2246,7 +2347,7 @@ async function saveConfig(extra = {}) {
     xpCurve: $('cfgXpCurve') ? Math.max(1, Math.min(3, num($('cfgXpCurve').value, 1.45))) : 1.45,
     xpFlat: $('cfgXpFlat') ? Math.max(0, Math.min(1000, num($('cfgXpFlat').value, 40))) : 40,
     playBonus: $('cfgPlayBonus') ? Math.max(0, Math.min(10, num($('cfgPlayBonus').value, 1))) : 1,
-    version: $('cfgVersion').value.trim().slice(0, 16) || '3.7.0',
+    version: $('cfgVersion').value.trim().slice(0, 16) || GAME_VERSION,
     minVersion: $('cfgMinVersion').value.trim().slice(0, 16) || '2.5.0',
     events: $('cfgEvents').checked,
     maintenance: $('maintGlobal') ? $('maintGlobal').checked : false,
@@ -3798,6 +3899,19 @@ $('seSave').onclick = async () => {
     toast('No se pudo guardar: ' + e.message, true);
   }
 };
+$('seCurrentClear').onclick = async () => {
+  if (!(await confirmAsk('Temporada automática', 'El juego usará el pase activo de la fecha de hoy (' + todaySeasonKey() + ').'))) return;
+  try {
+    await deleteDoc(doc(db, 'seasons', 'current'));
+    await audit('temporada_actual', 'season', 'current', 'Temporada actual: automática');
+    $('seCurrentKey').value = '';
+    $('seCurrentName').value = '';
+    toast('Temporada automática activada');
+    loadSeasons();
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
 $('seCurrentSave').onclick = async () => {
   const key = $('seCurrentKey').value.trim();
   if (!key) {
@@ -3805,6 +3919,10 @@ $('seCurrentSave').onclick = async () => {
     return;
   }
   try {
+    if (!(await getDoc(doc(db, 'seasons', key))).exists()) {
+      toast('No existe ninguna temporada con esa clave', true);
+      return;
+    }
     await setDoc(
       doc(db, 'seasons', 'current'),
       {
@@ -4052,6 +4170,11 @@ $('pgYear').value = new Date().getFullYear();
 $('pgGenerate').onclick = () => pgRun(false);
 $('pgGenerateSave').onclick = () => pgRun(true);
 
+function todaySeasonKey() {
+  const d = new Date();
+  const m = d.getMonth();
+  return d.getFullYear() + '-' + (m >= 11 || m <= 1 ? 'winter' : m <= 4 ? 'spring' : m <= 7 ? 'summer' : 'autumn');
+}
 $('seGrantPremium').onclick = async () => {
   const uid = $('seUid').value.trim();
   if (!uid) {
@@ -4059,8 +4182,7 @@ $('seGrantPremium').onclick = async () => {
     return;
   }
   try {
-    const cur = await getDoc(doc(db, 'seasons', 'current'));
-    const key = cur.exists() ? cur.data().key || 'current' : 'current';
+    const key = todaySeasonKey(); // el juego compara siempre con la temporada de hoy
     await patchSave(uid, 'pase_premium', (s) => {
       s.passPremiumSeason = key;
       s.passPremiumClaimed = Array.isArray(s.passPremiumClaimed) ? s.passPremiumClaimed : [];
@@ -4079,9 +4201,9 @@ $('seClaimAll').onclick = async () => {
   }
   try {
     await patchSave(uid, 'pase_reclamado', (s) => {
-      s.passClaimed = Array.from({ length: 100 }, (_, i) => i + 1);
-      s.passPremiumClaimed = Array.from({ length: 100 }, (_, i) => i + 1);
-      s.seasonClaimed = Array.from({ length: 100 }, (_, i) => i + 1);
+      s.passClaimed = ALL_TIERS.slice();
+      s.passPremiumClaimed = ALL_TIERS.slice();
+      s.seasonClaimed = ALL_TIERS.slice();
       return s;
     });
     toast('Todos los niveles reclamados');
@@ -4151,7 +4273,7 @@ async function loadChallenges() {
             const c = rows.find((x) => x.date === b.dataset.chEdit);
             $('chDate').value = c.date;
             $('chSeed').value = num(c.seed);
-            $('chMode').value = c.mode || 'challenge';
+            $('chMode').value = ['zen', 'boss', 'wind'].includes(c.mode) ? c.mode : 'challenge';
             $('chTarget').value = num(c.target, 30);
             $('chCoins').value = num(c.coins, 150);
             $('chActive').checked = c.active !== false;
@@ -4304,12 +4426,11 @@ $('chNotify').onclick = async () => {
 // dependían de que el panel ya hubiera visitado la pestaña Catálogo con
 // ese tipo seleccionado (window.PIO_ADMIN_CATALOG); si no, desbloqueaban
 // casi nada sin avisar. Ahora se piden directo, siempre están completos.
-const _catalogCache = {};
 async function catalogIds(type) {
-  if (_catalogCache[type]) return _catalogCache[type];
   const snap = await getDocs(collection(db, 'catalog', type, 'items'));
-  const ids = snap.docs.map((d) => d.id);
-  _catalogCache[type] = ids;
+  // Se suma la lista de fábrica: la nube solo tiene lo que se editó o importó.
+  const master = MASTER_CATALOG[type === 'effects' ? 'fx' : type] || [];
+  const ids = [...new Set([...snap.docs.map((d) => d.id), ...master.map((o) => o.id)])];
   window.PIO_ADMIN_CATALOG = window.PIO_ADMIN_CATALOG || {};
   window.PIO_ADMIN_CATALOG[type] = ids;
   return ids;
@@ -4451,7 +4572,6 @@ async function loadCatalog() {
     rows.sort((a, b) => String(a.id).localeCompare(String(b.id)));
     catRows = rows;
     catSelected = new Set();
-    _catalogCache[type] = rows.map((r) => r.id);
     window.PIO_ADMIN_CATALOG = window.PIO_ADMIN_CATALOG || {};
     window.PIO_ADMIN_CATALOG[type] = rows.map((r) => r.id);
     renderCatTable();
@@ -4515,7 +4635,7 @@ $('catSave').onclick = async () => {
         if (
           !(await confirmAsk(
             '¿Guardar con precio 0?',
-            `"${id}" se guardará sin precio (gratis). Si no era la intención, escribe un precio antes de guardar.`,
+            `Con precio 0 el juego usa el precio original de "${id}" (si lo creaste tú, será gratis). Para casi regalarlo escribe 1.`,
           ))
         )
           return;
@@ -4557,7 +4677,11 @@ $('catSave').onclick = async () => {
       const emoji = $('catHatEmoji').value.trim();
       if (emoji) patch.emoji = emoji.slice(0, 8);
     } else if (type === 'effects') {
-      patch.color = $('catFxColor').value;
+      // El color del formulario solo se guarda si es un objeto nuevo o si se
+      // cambió: así editar el precio no recolorea una estela del juego.
+      const c = $('catFxColor').value;
+      const builtIn = MASTER_CATALOG.fx.some((o) => o.id === id);
+      if (!builtIn || (before && before.color) || c !== '#ffd54f') patch.color = c;
     }
     await setDoc(doc(db, 'catalog', type, 'items', id), patch, { merge: true });
     await audit(
@@ -4692,7 +4816,22 @@ $('catBulkPriceApply').onclick = () => catBulkSelected('price');
 /* ==================================================================
    SANCIONES
    ================================================================== */
+// Fecha de fin legible para el juego: al llegar, desbloquea la cuenta solo.
+function banUntilTag(ms) {
+  return ms ? ' (hasta ' + new Date(ms).toISOString().slice(0, 16) + 'Z)' : '';
+}
+// Quita del todo las suspensiones vencidas (la ficha y las reglas las ven).
+async function liftExpiredBans(rows) {
+  const val = (await get(ref(rtdb, 'bans'))).val() || {};
+  for (const uid of Object.keys(val)) {
+    const m = /\(hasta (\S+Z)\)$/.exec((val[uid] && val[uid].reason) || '');
+    if (!val[uid] || !val[uid].active || !m || Date.parse(m[1]) > Date.now()) continue;
+    await set(ref(rtdb, 'bans/' + uid), { uid, active: false, at: Date.now(), reason: 'Suspensión cumplida', by: me.uid });
+    await updateDoc(doc(db, 'players', uid), { banned: deleteField(), bannedAt: deleteField() }).catch(() => null);
+  }
+}
 async function loadSanctions() {
+  liftExpiredBans().catch(() => null);
   try {
     const snap = await getDocs(collection(db, 'adminSanctions')).catch(() => ({
       docs: [],
@@ -4738,13 +4877,19 @@ $('sanAdd').onclick = async () => {
     name,
     type: $('sanType').value,
     reason: $('sanReason').value.trim().slice(0, 160),
-    until: Math.max(0, num($('sanUntil').value)),
+    until: $('sanUntil').value ? Math.max(0, new Date($('sanUntil').value).getTime() || 0) : 0,
     at: Date.now(),
     active: true,
     by: me.uid,
   };
+  if (payload.until && payload.until <= Date.now()) {
+    toast('La fecha de fin ya pasó', true);
+    return;
+  }
   try {
     await setDoc(doc(collection(db, 'adminSanctions')), payload);
+    if (payload.type === 'aviso')
+      await sendNotice(uid, '⚠️ Aviso del equipo', payload.reason || 'Respeta las normas del juego.', 'admin');
     if (payload.type === 'suspension') {
       await updateDoc(doc(db, 'players', uid), {
         banned: true,
@@ -4755,7 +4900,7 @@ $('sanAdd').onclick = async () => {
         uid,
         active: true,
         at: Date.now(),
-        reason: payload.reason || 'Suspensión',
+        reason: (payload.reason || 'Suspensión') + banUntilTag(payload.until),
         by: me.uid,
       }).catch(() => null);
       await sendNotice(
@@ -4818,8 +4963,8 @@ $('sanUnbanPlayer').onclick = async () => {
       by: me.uid,
     });
     await updateDoc(doc(db, 'players', uid), {
-      banned: false,
-      bannedAt: null,
+      banned: deleteField(),
+      bannedAt: deleteField(),
       updatedAt: Date.now(),
     }).catch(() => null);
     await audit('unban', 'player', uid, 'Desbaneó a ' + uid);
@@ -5812,7 +5957,12 @@ $('playerFileBtn').onclick = async () => {
     get(ref(rtdb, 'presence/' + uid)).catch(() => null),
     get(ref(rtdb, 'reports')).catch(() => null),
   ]);
-  const save = (acc && acc.exists() && acc.data().save) || {};
+  let save = {};
+  try {
+    save = JSON.parse((acc && acc.exists() && acc.data().save) || '{}') || {};
+  } catch (e) {
+    /* copia dañada: se muestra la ficha sin movimientos */
+  }
   const hist = Array.isArray(save.history) ? save.history : [];
   const reps = Object.values((repSnap && repSnap.val()) || {});
   const against = reps.filter((r) => r.target === uid);
@@ -5822,7 +5972,7 @@ $('playerFileBtn').onclick = async () => {
   const st = save.stats || {};
   const albumFound = Object.keys((save.album && save.album.found) || {});
   const albumTxt = albumFound.length + ' hallazgos (' + albumFound.filter((k) => k.startsWith('m_')).length + ' mapas · ' + albumFound.filter((k) => k.startsWith('b_')).length + ' aves)';
-  const banned = ban && ban.val();
+  const banned = !!(ban && ban.val() && ban.val().active === true);
   const online = pres && pres.val();
   const li = (arr, f, empty) => (arr.length ? '<ul style="margin:6px 0;padding-left:18px">' + arr.map((x) => '<li>' + f(x) + '</li>').join('') + '</ul>' : '<div class="muted">' + empty + '</div>');
   box.innerHTML = `
@@ -5838,9 +5988,9 @@ $('playerFileBtn').onclick = async () => {
       ${li(sans, (x) => esc(x.type) + ' · ' + esc(x.reason || '') + ' · ' + (x.until ? 'hasta ' + fmt(num(x.until)) : 'indefinida'), 'Sin sanciones.')}
       <h4>🛡️ Acciones del equipo sobre este jugador</h4>
       ${li(auds, (a) => esc(a.summary) + ' <small>(' + esc(a.actorEmail || a.actorRole) + ' · ' + ago(a.at) + ' atrás)</small>', 'Sin acciones registradas.')}
-      <div class="row wrap"><button class="btn" id="pfClose">Cerrar ficha</button></div>
+      <div class="row wrap"><button class="btn" data-close>Cerrar ficha</button></div>
     </div>`;
-  $('pfClose').onclick = () => box.classList.add('hidden');
+  box.querySelector('[data-close]').onclick = () => box.classList.add('hidden');
 };
 
 /* ====================== Calendario de eventos ====================== */
@@ -6016,11 +6166,19 @@ const UI_KINDS = [
   ['inventory', '🎒 Inventario'],
   ['help', '❓ Ayuda'],
   ['profile', '👤 Perfil'],
+  ['pvp', '🆚 Multijugador'],
+  ['friends', '👥 Amigos'],
+  ['clan', '🛡️ Clan'],
+  ['album', '📖 Álbum'],
+  ['support', '💬 Soporte'],
 ];
 function paintUiCfg(c) {
   const u = c.ui || {};
-  $('uiBanner').value = u.homeBanner || '';
-  $('uiBannerHours').value = 0;
+  // Un mensaje con caducidad se muestra con las horas que le quedan.
+  const left = num(u.homeBannerUntil) - Date.now();
+  const expired = num(u.homeBannerUntil) > 0 && left <= 0;
+  $('uiBanner').value = expired ? '' : u.homeBanner || '';
+  $('uiBannerHours').value = left > 0 ? Math.max(1, Math.ceil(left / 3600000)) : 0;
   $('uiSectionsMsg').value = u.sectionsMsg || '';
   $('uiForceLite').checked = u.forceLite === true;
   const wd = u.world || {};
@@ -6078,6 +6236,15 @@ async function loadUiCfg() {
     toast(e.message, true);
   }
 }
+// Cada ajuste se reemplaza entero: con una mezcla normal, desmarcar una sección
+// o vaciar un aviso no lo quitaría de la nube.
+function writeUi(ui) {
+  return setDoc(
+    doc(db, 'config', 'app'),
+    { ui, updatedAt: Date.now() },
+    { mergeFields: Object.keys(ui).map((k) => 'ui.' + k).concat('updatedAt') },
+  );
+}
 $('uiSave').onclick = async () => {
   const sectionsOff = {};
   document.querySelectorAll('#uiSections input[data-off]').forEach((i) => {
@@ -6106,7 +6273,7 @@ $('uiSave').onclick = async () => {
   };
   if (Object.keys(sectionsOff).length && !(await confirmAsk('Apagar secciones', 'Los jugadores no podrán abrir: ' + Object.keys(sectionsOff).join(', ') + '.'))) return;
   try {
-    await setDoc(doc(db, 'config', 'app'), { ui, updatedAt: Date.now() }, { merge: true });
+    await writeUi(ui);
     await audit('configuracion', 'config', 'app', 'Actualizó interfaz y secciones', JSON.stringify(ui));
     toast('Interfaz guardada');
     loadUiCfg();
@@ -6152,7 +6319,7 @@ function paintSchedule() {
 }
 async function saveSchedule(list, msg) {
   try {
-    await setDoc(doc(db, 'config', 'app'), { ui: { schedule: list }, updatedAt: Date.now() }, { merge: true });
+    await writeUi({ schedule: list });
     await audit('configuracion', 'config', 'app', msg, JSON.stringify(list).slice(0, 400));
     uiSched = list;
     paintSchedule();
@@ -6204,8 +6371,8 @@ $('toolsExportConfig').onclick = async () => {
     toast(e.message, true);
   }
 };
-$('toolsImportConfig').onclick = () => $('toolsImportFile').click();
-$('toolsImportFile').onchange = async (ev) => {
+$('toolsImportConfig').onclick = () => $('toolsImportConfigFile').click();
+$('toolsImportConfigFile').onchange = async (ev) => {
   const f = ev.target.files && ev.target.files[0];
   ev.target.value = '';
   if (!f) return;
@@ -6214,7 +6381,7 @@ $('toolsImportFile').onchange = async (ev) => {
     if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('El archivo no es una configuración válida');
     if (!(await confirmAsk('Restaurar configuración', 'Se sobrescribirán los valores de config/app con los del archivo (' + Object.keys(data).length + ' campos).'))) return;
     data.updatedAt = Date.now();
-    await setDoc(doc(db, 'config', 'app'), data, { merge: true });
+    await setDoc(doc(db, 'config', 'app'), data, { mergeFields: Object.keys(data) });
     await audit('configuracion', 'config', 'app', 'Restauró la configuración desde un archivo', Object.keys(data).join(', '));
     logTool('Configuración restaurada');
     toast('Configuración restaurada');

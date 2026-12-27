@@ -124,6 +124,19 @@ window.APP = (function () {
     banStop = CLOUD.watchMyBan(applyBanState);
   }
 
+  // Lo que el equipo entrega o cambia en el progreso llega con el juego abierto.
+  let accountStop = null;
+  function startAccountWatch() {
+    if (!window.CLOUD || typeof CLOUD.watchMyAccount !== 'function') return;
+    if (accountStop) accountStop();
+    accountStop = CLOUD.watchMyAccount(showPanelGrant);
+  }
+  function showPanelGrant() {
+    UI.toast('🎁 El equipo actualizó tu progreso', 'good');
+    rerenderOpenScreenIfAny();
+    if (UI.refreshHome) UI.refreshHome();
+  }
+
   function localDateStr() {
     const d = new Date();
     return (
@@ -150,6 +163,49 @@ window.APP = (function () {
     if (notice) UI.toast(notice, 'info');
   }
 
+  // Multiplicador de monedas de los eventos activos (1 si el panel apagó los eventos).
+  function applyEventBoost() {
+    if (typeof SAVE.setEventBoost !== 'function' || !UI.activeRemoteEvents) return;
+    SAVE.setEventBoost(
+      UI.activeRemoteEvents().reduce((m, e) => Math.max(m, Number(e.mult) || 1), 1),
+    );
+  }
+
+  // Catálogo del panel. Se guarda la última copia en el dispositivo para
+  // aplicarla antes de leer el progreso: los objetos creados desde el panel no
+  // existen en el código del juego y, sin esto, se perderían al reabrir.
+  const CATALOG_KEY = 'piovuelo_catalogo_panel';
+  let lastCatalog = null;
+  function applyCatalog(catalog, cfg) {
+    if (!catalog || !window.DAT || typeof DAT.applyAdminCatalog !== 'function') return;
+    lastCatalog = catalog;
+    const on = !cfg || !cfg.features || cfg.features.catalog !== false;
+    DAT.applyAdminCatalog(on ? catalog : createdOnly(catalog));
+    try {
+      localStorage.setItem(CATALOG_KEY, JSON.stringify(catalog));
+    } catch (e) {}
+  }
+  // Con el catálogo remoto apagado rigen los valores de fábrica, pero lo que
+  // ya compró un jugador debe seguir existiendo (oculto en la tienda).
+  function createdOnly(catalog) {
+    const out = {};
+    DAT.applyAdminCatalog({});
+    [['skins', DAT.SKINS], ['hats', DAT.HATS], ['effects', DAT.EFFECTS]].forEach((p) => {
+      out[p[0]] = {};
+      Object.keys(catalog[p[0]] || {}).forEach((id) => {
+        if (!p[1].some((x) => x.id === id))
+          out[p[0]][id] = Object.assign({}, catalog[p[0]][id], { enabled: false });
+      });
+    });
+    return out;
+  }
+  function applyCachedCatalog() {
+    try {
+      const c = JSON.parse(localStorage.getItem(CATALOG_KEY) || 'null');
+      if (c && typeof c === 'object') applyCatalog(c, null);
+    } catch (e) {}
+  }
+
   // Configuración global, eventos activos y bloqueo publicados por el panel.
   async function refreshRemoteState() {
     if (!window.CLOUD || typeof CLOUD.configured !== 'function' || !CLOUD.configured()) return;
@@ -165,10 +221,6 @@ window.APP = (function () {
           : null;
       if (typeof SAVE.setRemoteDailyChallenge === 'function') SAVE.setRemoteDailyChallenge(daily);
       if (cfg && typeof SAVE.applyRemoteConfig === 'function') SAVE.applyRemoteConfig(cfg);
-      if (typeof SAVE.setEventBoost === 'function') {
-        const maxMult = (events || []).reduce((m, e) => Math.max(m, Number(e.mult) || 1), 1);
-        SAVE.setEventBoost(maxMult);
-      }
       // Mapa exclusivo de eventos con reto especial: si el evento que lo
       // concedía ya no está activo, se revierte el mapa equipado si hace
       // falta (ver SAVE.equipEventMap / js/ui.js renderMaps).
@@ -176,16 +228,8 @@ window.APP = (function () {
         const exclusiveIds = (events || []).map((e) => e.exclusiveMapId).filter(Boolean);
         SAVE.ensureMapOwnershipOrFallback(exclusiveIds);
       }
-      const catalogOn = !cfg || !cfg.features || cfg.features.catalog !== false;
-      if (
-        catalogOn &&
-        typeof CLOUD.fetchAdminCatalog === 'function' &&
-        window.DAT &&
-        typeof DAT.applyAdminCatalog === 'function'
-      ) {
-        const catalog = await CLOUD.fetchAdminCatalog();
-        DAT.applyAdminCatalog(catalog);
-      }
+      if (typeof CLOUD.fetchAdminCatalog === 'function')
+        applyCatalog(await CLOUD.fetchAdminCatalog(), cfg);
       if (
         typeof CLOUD.fetchActiveSeason === 'function' &&
         window.DAT &&
@@ -200,6 +244,7 @@ window.APP = (function () {
           events: events || [],
           ban: ban || { active: false },
         });
+      applyEventBoost();
       showConfigNotices(cfg);
       if (ban && ban.active) applyBanState(ban);
       if (UI.refreshHome) UI.refreshHome();
@@ -251,6 +296,8 @@ window.APP = (function () {
       CLOUD.watchAppConfig((cfg) => {
         if (cfg && typeof SAVE.applyRemoteConfig === 'function') SAVE.applyRemoteConfig(cfg);
         if (UI.setRemoteState) UI.setRemoteState({ config: cfg || {} });
+        applyEventBoost();
+        applyCatalog(lastCatalog, cfg);
         // El primer aviso llega justo al conectar (refreshRemoteState() ya
         // mostró el mantenimiento/aviso en el arranque); solo se avisa de
         // nuevo si cambia mientras se está jugando.
@@ -265,15 +312,12 @@ window.APP = (function () {
     let firstEvents = true;
     if (typeof CLOUD.watchActiveEvents === 'function') {
       CLOUD.watchActiveEvents((events) => {
-        if (typeof SAVE.setEventBoost === 'function') {
-          const maxMult = (events || []).reduce((m, e) => Math.max(m, Number(e.mult) || 1), 1);
-          SAVE.setEventBoost(maxMult);
-        }
         if (typeof SAVE.ensureMapOwnershipOrFallback === 'function') {
           const exclusiveIds = (events || []).map((e) => e.exclusiveMapId).filter(Boolean);
           SAVE.ensureMapOwnershipOrFallback(exclusiveIds);
         }
         if (UI.setRemoteState) UI.setRemoteState({ events: events || [] });
+        applyEventBoost();
         if (!firstEvents) rerenderOpenScreenIfAny();
         firstEvents = false;
         if (UI.refreshHome) UI.refreshHome();
@@ -302,11 +346,7 @@ window.APP = (function () {
     let firstCatalog = true;
     if (typeof CLOUD.watchAdminCatalog === 'function') {
       CLOUD.watchAdminCatalog((catalog) => {
-        const cfg = UI.getRemoteConfig ? UI.getRemoteConfig() : null;
-        const catalogOn = !cfg || !cfg.features || cfg.features.catalog !== false;
-        if (catalogOn && window.DAT && typeof DAT.applyAdminCatalog === 'function') {
-          DAT.applyAdminCatalog(catalog);
-        }
+        applyCatalog(catalog, UI.getRemoteConfig ? UI.getRemoteConfig() : null);
         if (!firstCatalog) {
           rerenderOpenScreenIfAny();
           if (UI.refreshHome) UI.refreshHome();
@@ -337,6 +377,7 @@ window.APP = (function () {
   function finishLoading() {
     $('loadFill').style.width = '100%';
     SND.ensure();
+    applyCachedCatalog();
     const first = SAVE.load();
     // Avisos de almacenamiento: nunca fallar en silencio
     let lastSaveWarn = 0;
@@ -377,12 +418,15 @@ window.APP = (function () {
       if (UI.current() === 'profile') UI.openGeneric('profile');
       startNotifications();
       startBanWatch();
+      startAccountWatch();
       refreshRemoteState();
     });
     // Escucha el buzón privado: el backend entrega ahí los avisos de récord
     // y los mensajes del panel. Sin nube configurada no se hace ninguna red.
     startNotifications();
     startBanWatch();
+    startAccountWatch();
+    window.addEventListener('piovuelo:panelgrant', showPanelGrant);
     refreshRemoteState();
     startLiveAdminSync();
     const st = SAVE.get().set;
@@ -527,12 +571,14 @@ window.APP = (function () {
       if (UI.confirm)
         UI.confirm(
           '⬆️ Actualización necesaria',
-          'Hay una nueva versión de Pío Vuelo. Actualiza la página para poder seguir jugando.',
+          UI.isInstalledApp()
+            ? 'Hay una nueva versión de Pío Vuelo. Descarga el APK nuevo e instálalo para poder seguir jugando.'
+            : 'Hay una nueva versión de Pío Vuelo. Actualiza la página para poder seguir jugando.',
           [
             {
-              label: 'Actualizar ahora',
+              label: UI.isInstalledApp() ? 'Entendido' : 'Actualizar ahora',
               style: 'btn-play',
-              cb: () => location.reload(),
+              cb: () => UI.updateApp(),
             },
           ],
         );
@@ -802,16 +848,9 @@ window.APP = (function () {
         .share({ title: 'Pío Vuelo', text: msg })
         .then(done)
         .catch(() => UI.toast('Compartir cancelado', 'info'));
-    } else if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard
-        .writeText(msg)
-        .then(() => {
-          done();
-          UI.toast('📋 Marcador copiado al portapapeles', 'good');
-        })
-        .catch(() => UI.toast('No se pudo compartir', ''));
     } else {
-      UI.toast('Compartir no disponible en este dispositivo', '');
+      done();
+      UI.copyText(msg, '📋 Marcador copiado al portapapeles', msg);
     }
   }
 

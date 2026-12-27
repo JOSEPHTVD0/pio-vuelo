@@ -447,7 +447,7 @@ window.G = (function () {
     draftZoneLast = 0;
     giantsMade = 0;
     nextWindPts = 150;
-    windArrows = mode === 'wind';
+    windArrows = plays('wind');
     bossGroup = null;
     bossNext = false;
     bossPendAt = 20;
@@ -510,7 +510,7 @@ window.G = (function () {
     BG.init(mapId);
     BG.reset();
     if (SND.setMapTheme) SND.setMapTheme(mapId); // música propia del escenario
-    if (mode !== 'zen') preSpawnPipes(); // Zen: sin tubos, solo vuelo libre
+    if (!plays('zen')) preSpawnPipes(); // Zen: sin tubos, solo vuelo libre
   }
 
   // Obstáculos ya visibles en pantalla durante la fase "listo"
@@ -547,7 +547,7 @@ window.G = (function () {
     const w = big ? ip.width * 1.7 : ip.width;
     x = safePipeX(x, w, MIN_PIPE_PAD); // raíz: nunca dos tubos encima
     // Fase de jefe: el siguiente tubo se sustituye por la tubería gigante con vida
-    if (mode === 'boss' && bossNext && !bossGroup) {
+    if (plays('boss') && bossNext && !bossGroup) {
       bossNext = false;
       mkBoss(x, D);
       return;
@@ -1208,7 +1208,7 @@ window.G = (function () {
         }
         if (pvpTimeLimit > 0 && runSeconds >= pvpTimeLimit) pvpFinish('time');
       }
-      const D = curD(mode === 'zen' ? 0 : effScore()); // Zen: dificultad congelada, sin tubos ni enemigos
+      const D = curD(plays('zen') ? 0 : effScore()); // Zen: dificultad congelada, sin tubos ni enemigos
       lvl = D.level;
       worldSpeed += (D.speed * skinStats.spd - worldSpeed) * Math.min(1, dt * 1.6);
       const spd =
@@ -1227,9 +1227,9 @@ window.G = (function () {
       }
       // Tramo de viento lateral (cada 420 m; en modo Viento cada 260 m y más intenso)
       // (totalDist está en píxeles y 30 px = 1 m)
-      if (mode !== 'zen') {
+      if (!plays('zen')) {
         // El mapa puede activar viento propio (p. ej. Tormenta o Cielo Prémium).
-        const windSpan = mode === 'wind' ? 260 : mapCfgCur.wind ? 300 : 99999;
+        const windSpan = plays('wind') ? 260 : mapCfgCur.wind ? 300 : 99999;
         const wz = Math.floor(totalDist / (30 * windSpan));
         if (wz > windZoneLast) {
           windZoneLast = wz;
@@ -1237,14 +1237,14 @@ window.G = (function () {
           SAVE.save();
           wind.on = true;
           wind.t0 = t;
-          wind.dur = mode === 'wind' ? 6.5 : 5;
+          wind.dur = plays('wind') ? 6.5 : 5;
           wind.dir = rng() < 0.5 ? -1 : 1;
           FX.text(bird.x, bird.y - bird.r - 70, '💨 ¡Viento lateral!', 15, '#81d4fa');
         }
       }
       if (wind.on && t > wind.t0 + wind.dur) wind.on = false;
       if (wind.on) {
-        const wstr = mode === 'wind' ? 0.6 : 0.32;
+        const wstr = plays('wind') ? 0.6 : 0.32;
         birds.forEach((b) => {
           if (b.dead) return;
           b.x += wind.dir * spd * wstr * dt;
@@ -1254,7 +1254,7 @@ window.G = (function () {
       // Corrientes de aire verticales: columnas que empujan al ave hacia arriba o
       // abajo. Su sentido sale de un hash del número de tramo (no consume rng()),
       // así no altera la semilla de tubos ni los replays.
-      if (mode !== 'zen' && mode !== 'pvp' && mode !== 'duel' && !replayMode && !tut && score >= 6 && !(window.PV_WORLD && PV_WORLD.draftsOff)) {
+      if (!plays('zen') && mode !== 'pvp' && mode !== 'duel' && !replayMode && !tut && score >= 6 && !(window.PV_WORLD && PV_WORLD.draftsOff)) {
         const dz = Math.floor(totalDist / (30 * 380));
         if (dz > draftZoneLast) {
           draftZoneLast = dz;
@@ -1270,7 +1270,7 @@ window.G = (function () {
       }
       const dm = Math.floor(totalDist / 30);
       // Zen: cada metro volado suma 1 punto (no hay tubos ni enemigos)
-      if (mode === 'zen' && dm > zenLast) {
+      if (plays('zen') && dm > zenLast) {
         score += dm - zenLast;
         zenLast = dm;
         updateHUD();
@@ -1338,7 +1338,7 @@ window.G = (function () {
       });
 
       // generar obstáculos, enemigos y power-ups (Zen no genera nada)
-      if (mode !== 'zen') {
+      if (!plays('zen')) {
         const allowEnemies = !(mode === 'pvp' && pvp && pvp.cfg.enemies === false);
         const allowPowers = !(mode === 'pvp' && pvp && pvp.cfg.powers === false);
         spawnDist += spd * dt;
@@ -1388,7 +1388,7 @@ window.G = (function () {
         if (!p.passed && p.x + p.w < bird.x - bird.r) {
           p.passed = true;
           pipesDone++;
-          if (p.minClr !== undefined && p.minClr >= 0 && p.minClr < 7 && !tut && mode !== 'pvp' && mode !== 'zen') {
+          if (p.minClr !== undefined && p.minClr >= 0 && p.minClr < 7 && !tut && mode !== 'pvp' && !plays('zen')) {
             // ¡Roce! pasar rozando da una moneda de bonus y una racha de roces
             nearMissStreak++;
             const nb = Math.min(5, nearMissStreak);
@@ -1440,7 +1440,7 @@ window.G = (function () {
             if (rng() < rival.strength) rival.prog++;
             else if (rng() < 0.35) rival.prog++;
           }
-          if (mode === 'boss' && !bossGroup && !bossNext && pipesDone >= bossPendAt)
+          if (plays('boss') && !bossGroup && !bossNext && pipesDone >= bossPendAt)
             bossNext = true;
           if (p.boss && bossGroup && !bossGroup.dead) {
             bossGroup.hp--;
@@ -3067,7 +3067,11 @@ window.G = (function () {
     if (valid && m !== undefined) mode = m;
     SND.unlock();
     challengeMap = null;
-    if (mode === 'challenge') challengeMap = dailyChallengeMap();
+    if (mode === 'challenge') {
+      challengeMap = dailyChallengeMap();
+      const rc = SAVE.getRemoteDailyChallenge && SAVE.getRemoteDailyChallenge();
+      challengeRules = (rc && rc.mode) || '';
+    }
     newRun();
     state = 'play';
     if (window.RADAR) RADAR.setActive(true);
@@ -3125,6 +3129,17 @@ window.G = (function () {
     } catch (e) {
       UI.toast('🎬 Replay grabado (compártelo desde Descargas)', 'info');
     }
+  }
+
+  // Reglas de vuelo en curso: el desafío diario puede usar las de Zen, Jefes o
+  // Viento si el panel lo publica así.
+  let challengeRules = '';
+  function challengeTarget() {
+    const rc = SAVE.getRemoteDailyChallenge && SAVE.getRemoteDailyChallenge();
+    return (rc && rc.target) || 60;
+  }
+  function plays(m) {
+    return mode === m || (mode === 'challenge' && challengeRules === m);
   }
 
   // Escenario rotativo del desafío diario (cambia cada día)
@@ -3223,7 +3238,7 @@ window.G = (function () {
     SAVE.addCoins(val);
     if (c.big) SND.sfx.power();
     else SND.sfx.coin();
-    if (mode === 'zen') {
+    if (plays('zen')) {
       // sin monedas en modo Zen, pero la bala recompensa el reflejo
       score += 1;
     } else {
@@ -3786,9 +3801,9 @@ window.G = (function () {
     try {
       const wi = BG.weatherInfo();
       ENTS.setSnow(wi.snow);
-      ENTS.setPipeAge(state === 'play' || state === 'over' ? (mode === 'zen' ? 0 : Math.min(1, score / 140)) : 0);
+      ENTS.setPipeAge(state === 'play' || state === 'over' ? (plays('zen') ? 0 : Math.min(1, score / 140)) : 0);
       BG.setBird(bird && !bird.dead && state === 'play' ? bird.x : null, bird ? bird.y : 0);
-      BG.setDay((state === 'play' || state === 'over') && mode !== 'zen' && mode !== 'pvp' ? (score / 180) % 1 : 0);
+      BG.setDay((state === 'play' || state === 'over') && !plays('zen') && mode !== 'pvp' ? (score / 180) % 1 : 0);
     } catch (e) {}
     pipes.forEach((p) => ENTS.drawPipe(ctx, p, BG.getMap(), groundH, W, H, t));
     if (rt.mirilla && state === 'play') drawMirilla(ctx);
@@ -3832,7 +3847,7 @@ window.G = (function () {
       });
     });
     if (mode === 'pvp' && pvp) drawPvpRival();
-    if (mode === 'boss' && bossGroup && !bossGroup.dead) drawBossBar();
+    if (plays('boss') && bossGroup && !bossGroup.dead) drawBossBar();
 
     if (wind.on && !bird.dead && state === 'play') drawWind();
     if (mode === 'duel' && rival && bird && !bird.dead) drawRival();
@@ -4238,7 +4253,7 @@ window.G = (function () {
     if (mode === 'challenge') {
       levelText = '🌱 Semilla ' + dayKey();
       grad = 'linear-gradient(90deg,#b39ddb,#7c4dff)';
-      prog = Math.max(0, Math.min(100, (score / 60) * 100));
+      prog = Math.max(0, Math.min(100, (score / challengeTarget()) * 100));
     } else if (mode === 'goal') {
       levelText = '🎯 Meta ' + pipesDone + '/' + (goalTarget || SAVE.getGoalPipes());
       grad = 'linear-gradient(90deg,#ffe066,#ff9800)';

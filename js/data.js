@@ -6247,7 +6247,17 @@ window.DAT = (function () {
     return now.getFullYear() + '-' + SEASON_ORDER[seasonIndex(now)];
   }
   function seasonInfo(d) {
-    return SEASONS[seasonIndex(d)];
+    const base = SEASONS[seasonIndex(d)];
+    const m = ADMIN_SEASON && ADMIN_SEASON.meta;
+    if (!m) return base;
+    // Lo que el panel deje vacío conserva el valor de fábrica.
+    return Object.assign({}, base, {
+      name: m.name || base.name,
+      icon: m.icon || base.icon,
+      accent: /^#[0-9a-f]{3,8}$/i.test(m.accent || '') ? m.accent : base.accent,
+      months: m.months || base.months,
+      pass: { icon: base.pass.icon, name: m.passName || base.pass.name },
+    });
   }
 
   /* Pase rotativo: más niveles, umbrales más altos y más recompensas por temporada
@@ -6381,6 +6391,11 @@ window.DAT = (function () {
    * recompensas son EXCLUSIVAS: no se venden en tienda ni salen en cajas.
    * ------------------------------------------------------------------ */
   const PASS_PREMIUM_PRICE = 6000;
+  // Precio vigente: el que fija el panel para la temporada o el de fábrica.
+  function passPremiumPrice() {
+    const p = Number(ADMIN_SEASON && ADMIN_SEASON.meta && ADMIN_SEASON.meta.premiumPrice);
+    return p > 0 ? Math.floor(p) : PASS_PREMIUM_PRICE;
+  }
   function passPremiumTiers() {
     if (ADMIN_SEASON && ADMIN_SEASON.premiumTiers) return ADMIN_SEASON.premiumTiers;
     return PASS_XP.map((xp, idx) => {
@@ -6515,6 +6530,41 @@ window.DAT = (function () {
   // publicados por el panel en catalog/{type}/items/{id}. Para los tipos
   // sencillos (skins/hats/effects) también puede dar de alta objetos nuevos
   // que no existían en el código del juego; el resto solo se puede editar.
+  // Valores de fábrica de todo lo que el panel puede sobrescribir. Se guardan
+  // antes del primer cambio y se restauran en cada aplicación, para que borrar
+  // o deshacer algo en el panel también lo deshaga en el juego.
+  const CATALOG_FIELDS = [
+    'price', 'basePrice', 'adminDisabled', 'name', 'rarity', 'icon', 'emoji', 'color',
+    'gapMul', 'speedMul', 'gravityMul', 'spawnMul', 'coinMul',
+  ];
+  let catalogOriginals = null;
+  function resetAdminCatalog() {
+    if (!catalogOriginals) {
+      catalogOriginals = [SKINS, HATS, EFFECTS, MAPS, TOOLS, EGGS, DECOR, ACH, MISSIONS, DIFFS].map(
+        (list) => ({
+          list: list,
+          items: list.map((it) => ({
+            it: it,
+            v: CATALOG_FIELDS.map((k) => (k in it ? it[k] : undefined)),
+          })),
+        }),
+      );
+      return;
+    }
+    catalogOriginals.forEach((g) => {
+      // Los objetos creados desde el panel salen de la lista; si siguen
+      // publicados, se vuelven a crear justo después con sus datos actuales.
+      const known = new Set(g.items.map((o) => o.it));
+      for (let i = g.list.length - 1; i >= 0; i--) if (!known.has(g.list[i])) g.list.splice(i, 1);
+      g.items.forEach((o) => {
+        CATALOG_FIELDS.forEach((k, i) => {
+          if (o.v[i] === undefined) delete o.it[k];
+          else o.it[k] = o.v[i];
+        });
+        if (o.it.basePrice > 0) o.it.price = ECONOMY.price(o.it.basePrice * shopFactor);
+      });
+    });
+  }
   function applyAdminCatalog(overrides) {
     if (!overrides || typeof overrides !== 'object') return;
     const priceLists = {
@@ -6526,6 +6576,7 @@ window.DAT = (function () {
       eggs: EGGS,
       decor: DECOR,
     };
+    resetAdminCatalog();
     Object.keys(priceLists).forEach((type) => {
       const group = overrides[type];
       if (!group || typeof group !== 'object') return;
@@ -6663,6 +6714,7 @@ window.DAT = (function () {
     SEASON_TIERS,
     PASS_PREMIUM_TIERS,
     PASS_PREMIUM_PRICE,
+    passPremiumPrice,
     passPremiumTiers,
     SEASONS,
     SEASON_ORDER,
