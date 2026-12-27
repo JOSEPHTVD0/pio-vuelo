@@ -25,6 +25,7 @@ import {
   orderBy,
   limit,
   where,
+  onSnapshot,
   connectFirestoreEmulator,
 } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js';
 import {
@@ -35,6 +36,7 @@ import {
   get,
   remove,
   update,
+  onValue,
   connectDatabaseEmulator,
 } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-database.js';
 
@@ -570,8 +572,67 @@ function refreshAll() {
   loadDashboard();
   loadSection();
 }
-function loadSection() {
+/* ---------- Tiempo real: la sección abierta se actualiza sola ---------- */
+const LIVE_SOURCES = {
+  reports: [['rtdb', 'reports']],
+  support: [['rtdb', 'support']],
+  mproom: [['rtdb', 'rooms']],
+  events: [['fs', 'adminEvents']],
+  news: [['fs', 'announcements']],
+  coupons: [['fs', 'coupons']],
+  sanctions: [['fs', 'adminSanctions']],
+  challenges: [['fs', 'dailyChallenges']],
+  seasons: [['fs', 'seasons']],
+  audit: [['fs', 'adminAudit'], ['fs', 'admins']],
+};
+let liveUnsubs = [];
+let liveTimer = null;
+function stopLive() {
+  liveUnsubs.forEach((u) => {
+    try {
+      u();
+    } catch (e) {}
+  });
+  liveUnsubs = [];
+  if (liveTimer) clearTimeout(liveTimer);
+  liveTimer = null;
+}
+function startLive(section) {
+  stopLive();
+  const src = LIVE_SOURCES[section];
+  if (!src || typeof onSnapshot !== 'function') return;
+  const fire = () => {
+    if (liveTimer) return;
+    liveTimer = setTimeout(() => {
+      liveTimer = null;
+      if (currentSection !== section || document.hidden) return;
+      // no pisar lo que el equipo está escribiendo
+      const ae = document.activeElement;
+      const view = $('view-' + section);
+      if (ae && view && view.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
+      loadDashboard();
+      loadSection(true);
+    }, 1200);
+  };
+  src.forEach(([kind, path]) => {
+    let first = true;
+    const onChange = () => {
+      if (first) {
+        first = false;
+        return;
+      }
+      fire();
+    };
+    try {
+      if (kind === 'fs') liveUnsubs.push(onSnapshot(collection(db, path), onChange, () => {}));
+      else liveUnsubs.push(onValue(ref(rtdb, path), onChange, () => {}));
+    } catch (e) {}
+  });
+}
+
+function loadSection(fromLive) {
   stopAutoTimers();
+  if (!fromLive) startLive(currentSection);
   if (!sectionAllowed(currentSection)) {
     toast('No tienes permiso para esta sección', true);
     currentSection = 'players';

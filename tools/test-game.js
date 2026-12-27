@@ -3069,6 +3069,24 @@ section('v3.30: álbum de hallazgos y modo ahorro');
   ok(SAVE.get().set.lowpower === 'auto' || SAVE.get().set.lowpower === undefined || ['auto', 'on', 'off'].includes(SAVE.get().set.lowpower), 'ajuste lowpower con valor válido');
 }
 
+/* ---------------- Herramientas equipadas (máx. 3) ---------------- */
+section('v3.32: herramientas equipadas: máximo 3 tipos');
+{
+  SAVE.reset();
+  const keys = DAT.TOOLS.slice(0, 5).map((t) => t.key);
+  keys.forEach((k) => (SAVE.get().items[k] = 2));
+  const eq = SAVE.toolEquipList();
+  ok(eq.length === 3, 'solo 3 herramientas se equipan solas (' + eq.length + ')');
+  ok(keys.filter((k) => SAVE.toolEquipped(k)).length === 3, 'toolEquipped respeta el límite de 3');
+  const extra = keys.find((k) => !SAVE.toolEquipped(k));
+  ok(SAVE.equipTool(extra).ok === false, 'no se puede equipar una cuarta');
+  SAVE.unequipTool(eq[0]);
+  ok(SAVE.equipTool(extra).ok === true && SAVE.toolEquipped(extra), 'al quitar una se puede equipar otra');
+  ok(!SAVE.toolEquipped(eq[0]), 'la quitada no vuelve sola');
+  SAVE.get().items[extra] = 0;
+  ok(!SAVE.toolEquipList().includes(extra), 'sin existencias libera la casilla');
+}
+
 /* ---------------- Resumen ---------------- */
 console.log('\n────────────────────────────────────────');
 console.log('Pruebas superadas: ' + pass + ' · fallidas: ' + fail);

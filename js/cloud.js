@@ -4380,6 +4380,67 @@ window.CLOUD = (function () {
     }
   }
 
+  // Tiempo real del reto diario: se vuelve a suscribir solo al cambiar el día.
+  function watchDailyChallenge(dateFn, cb) {
+    if (typeof cb !== 'function') return function () {};
+    let unsub = null;
+    let curId = '';
+    let timer = null;
+    let stopped = false;
+    function localId() {
+      return String(typeof dateFn === 'function' ? dateFn() : dateFn || '').slice(0, 10);
+    }
+    function parse(c, id) {
+      c = c || {};
+      return {
+        date: id,
+        seed: Math.max(1, Math.floor(Number(c.seed) || 1)),
+        mode: cleanMode(c.mode || 'challenge'),
+        target: clampInt(c.target, 1, 1000),
+        coins: clampInt(c.coins, 0, 999999),
+        active: c.active !== false,
+      };
+    }
+    function sub() {
+      const id = localId();
+      if (stopped || !/^\d{4}-\d{2}-\d{2}$/.test(id) || id === curId) return;
+      curId = id;
+      if (unsub) {
+        try {
+          unsub();
+        } catch (e) {}
+        unsub = null;
+      }
+      unsub = M.fsMod.onSnapshot(
+        M.fsMod.doc(db, 'dailyChallenges', id),
+        function (snap) {
+          cb(snap.exists() ? parse(snap.data(), id) : null);
+        },
+        function (err) {
+          warn('watchDailyChallenge:', err);
+        },
+      );
+    }
+    init()
+      .then(function () {
+        if (stopped || !state.ready || !db) return;
+        sub();
+        timer = setInterval(sub, 60000);
+      })
+      .catch(function (err) {
+        warn('watchDailyChallenge init:', err);
+      });
+    return function () {
+      stopped = true;
+      if (timer) clearInterval(timer);
+      if (unsub) {
+        try {
+          unsub();
+        } catch (e) {}
+      }
+    };
+  }
+
   async function getMyBan() {
     await init();
     if (!state.ready || !rtdb || !state.uid) return { active: false };
@@ -4734,6 +4795,7 @@ window.CLOUD = (function () {
     fetchActiveSeason: fetchActiveSeason,
     watchActiveSeason: watchActiveSeason,
     fetchDailyChallenge: fetchDailyChallenge,
+    watchDailyChallenge: watchDailyChallenge,
     fetchAdminCatalog: fetchAdminCatalog,
     watchAdminCatalog: watchAdminCatalog,
     redeemCoupon: redeemCoupon,

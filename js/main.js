@@ -312,6 +312,13 @@ window.APP = (function () {
         firstCatalog = false;
       });
     }
+    if (typeof CLOUD.watchDailyChallenge === 'function') {
+      CLOUD.watchDailyChallenge(localDateStr, (daily) => {
+        if (typeof SAVE.setRemoteDailyChallenge === 'function') SAVE.setRemoteDailyChallenge(daily);
+        rerenderOpenScreenIfAny();
+        if (UI.refreshHome) UI.refreshHome();
+      });
+    }
     let firstSeason = true;
     if (typeof CLOUD.watchActiveSeason === 'function') {
       CLOUD.watchActiveSeason((season) => {

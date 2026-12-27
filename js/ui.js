@@ -7054,6 +7054,108 @@ window.UI = (function () {
       '</b><span>escudos</span></div>';
     body.appendChild(head);
 
+    /* Panel "Tu equipo": vista grande del ave + 3 casillas de herramientas */
+    const loadout = document.createElement('div');
+    loadout.className = 'inv-loadout';
+    const lcv = document.createElement('canvas');
+    lcv.width = 220;
+    lcv.height = 130;
+    lcv.className = 'inv-lcv';
+    const ltxt = document.createElement('div');
+    ltxt.className = 'inv-ltxt';
+    const slotsBox = document.createElement('div');
+    slotsBox.className = 'inv-slots';
+    loadout.appendChild(lcv);
+    loadout.appendChild(ltxt);
+    loadout.appendChild(slotsBox);
+    body.appendChild(loadout);
+    let previewSel = null; // { skin?, hat?, fx? } lo que se está probando
+
+    function drawBirdPrev(c, w, h, o, r) {
+      const sk = o.skin ? DAT.getSkin(o.skin) : DAT.getSkin(s.skin);
+      const hatId = o.hat !== undefined ? o.hat : s.hat;
+      const fx = o.fx ? DAT.getFx(o.fx) : DAT.getFx(s.fx);
+      c.clearRect(0, 0, w, h);
+      if (fx && fx.color) {
+        c.fillStyle = fx.color;
+        for (let i = 1; i <= 5; i++) {
+          c.globalAlpha = 0.2;
+          c.beginPath();
+          c.arc(w / 2 - r * 0.6 - i * r * 0.62, h / 2 + (i % 2 ? 4 : -3), r * (0.95 - i * 0.14), 0, Math.PI * 2);
+          c.fill();
+        }
+        c.globalAlpha = 1;
+      }
+      ENTS.drawBird(c, w / 2 + r * 0.3, h / 2 + 2, {
+        skin: sk,
+        hat: hatId,
+        t: 1.2,
+        wingPhase: 1.1,
+        squash: 1,
+        rot: 0,
+        r: r,
+        stage: SAVE.skinStage(sk.id),
+        golden: !!sk.golden,
+      });
+    }
+
+    function pv(sel, r) {
+      const f = (c, w, h) => drawBirdPrev(c, w, h, Object.assign({ fx: 'fx-none' }, sel), r || 20);
+      f.pick = sel;
+      return f;
+    }
+
+    function drawLoadout() {
+      const c = lcv.getContext('2d');
+      drawBirdPrev(c, lcv.width, lcv.height, previewSel || {}, 30);
+      const sk = DAT.getSkin(previewSel && previewSel.skin ? previewSel.skin : s.skin);
+      const hid = previewSel && previewSel.hat !== undefined ? previewSel.hat : s.hat;
+      const ht = hid ? DAT.getHat(hid) : null;
+      const fxo = DAT.getFx(previewSel && previewSel.fx ? previewSel.fx : s.fx);
+      ltxt.innerHTML =
+        '<b>' + (previewSel ? '👀 Probando' : '✔ Tu equipo') + '</b>' +
+        '<span>🐤 ' + esc(sk.name) + '</span>' +
+        '<span>🎩 ' + esc(ht ? ht.name : 'Sin sombrero') + '</span>' +
+        '<span>💫 ' + esc(fxo ? fxo.name : 'Sin estela') + '</span>';
+      slotsBox.innerHTML = '';
+      const eq = SAVE.toolEquipList();
+      const maxT = SAVE.MAX_TOOL_EQUIP || 3;
+      const title = document.createElement('div');
+      title.className = 'inv-slots-t';
+      title.textContent = '🛠 Herramientas equipadas ' + eq.length + '/' + maxT;
+      slotsBox.appendChild(title);
+      const row = document.createElement('div');
+      row.className = 'inv-slot-row';
+      for (let i = 0; i < maxT; i++) {
+        const t = eq[i] ? DAT.TOOLS.find((x) => x.key === eq[i]) : null;
+        const b = document.createElement('button');
+        b.className = 'inv-slot' + (t ? ' full' : '');
+        if (t) {
+          const d = SAVE.toolDurInfo(t.key);
+          b.innerHTML =
+            '<span class="is-ico">' + t.icon + '</span><span class="is-n">' + esc(t.name) + '</span>' +
+            '<span class="td-bar inv-dur' + (d.broken ? ' broken' : d.pct <= 25 ? ' low' : '') + '"><i style="width:' + d.pct + '%"></i></span>';
+          b.onclick = () => {
+            SAVE.unequipTool(t.key);
+            SND.sfx.click();
+            toast(t.name + ' guardada en la bolsa', 'info');
+            drawLoadout();
+            drawGrid();
+          };
+        } else {
+          b.innerHTML = '<span class="is-ico">＋</span><span class="is-n">Libre</span>';
+          b.onclick = () => {
+            active = 'tools';
+            SND.sfx.click();
+            drawTabs();
+            drawGrid();
+          };
+        }
+        row.appendChild(b);
+      }
+      slotsBox.appendChild(row);
+    }
+
     const cats = [
       ['all', '📦', 'Todo'],
       ['skins', '🐤', 'Aves'],
@@ -7090,19 +7192,47 @@ window.UI = (function () {
       });
     }
 
-    function card(emoji, name, sub, equipped, actions) {
+    function card(emoji, name, sub, equipped, actions, opts) {
+      opts = opts || {};
       const d = document.createElement('div');
-      d.className = 'inv-card' + (equipped ? ' equipped' : '');
-      d.innerHTML =
-        '<div class="inv-ico">' +
-        emoji +
-        '</div>' +
-        '<div class="inv-txt"><b>' +
-        esc(name) +
-        '</b><span>' +
-        sub +
-        '</span></div>' +
-        (equipped ? '<span class="inv-eq">✔ En uso</span>' : '');
+      d.className = 'inv-card' + (equipped ? ' equipped' : '') + (opts.wide ? ' wide' : '');
+      let ico;
+      if (typeof emoji === 'function') {
+        if (emoji.pick && !opts.onPick)
+          opts.onPick = () => {
+            previewSel = emoji.pick;
+            drawLoadout();
+            lcv.scrollIntoView && lcv.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          };
+        ico = document.createElement('canvas');
+        ico.width = 112;
+        ico.height = 76;
+        ico.className = 'inv-pv';
+        emoji(ico.getContext('2d'), ico.width, ico.height);
+        if (opts.onPick) {
+          ico.title = 'Toca para ver cómo se ve';
+          ico.onclick = () => {
+            SND.sfx.click();
+            opts.onPick();
+          };
+        }
+        d.appendChild(ico);
+      } else {
+        const e = document.createElement('div');
+        e.className = 'inv-ico';
+        e.textContent = emoji;
+        d.appendChild(e);
+      }
+      const tx = document.createElement('div');
+      tx.className = 'inv-txt';
+      tx.innerHTML = '<b>' + esc(name) + '</b><span>' + sub + '</span>';
+      d.appendChild(tx);
+      if (equipped) {
+        const q = document.createElement('span');
+        q.className = 'inv-eq';
+        q.textContent = '✔ En uso';
+        d.appendChild(q);
+      }
       if (actions && actions.length) {
         const row = document.createElement('div');
         row.className = 'inv-actions';
@@ -7124,15 +7254,16 @@ window.UI = (function () {
     function drawGrid() {
       grid.innerHTML = '';
       let shown = 0;
+      drawLoadout();
       if (active === 'all' || active === 'skins') {
         const list = s.skinsOwned.map((o) => DAT.getSkin(o.id)).filter(Boolean);
         list.forEach((it) => {
           shown++;
           grid.appendChild(
             card(
-              '🐤',
+              pv({ skin: it.id, hat: null }),
               it.name,
-              it.desc + (it.golden ? ' ✨' : ''),
+              esc(it.desc || '') + (it.golden ? ' ✨' : ''),
               s.skin === it.id,
               s.skin === it.id
                 ? []
@@ -7160,7 +7291,7 @@ window.UI = (function () {
           shown++;
           grid.appendChild(
             card(
-              '🎩',
+              pv({ hat: it.id }),
               it.name,
               'Sombrero',
               s.hat === it.id,
@@ -7196,7 +7327,7 @@ window.UI = (function () {
           shown++;
           grid.appendChild(
             card(
-              '💫',
+              pv({ fx: it.id }),
               it.name,
               'Estela',
               s.fx === it.id,
@@ -7222,7 +7353,21 @@ window.UI = (function () {
           shown++;
           grid.appendChild(
             card(
-              it.icon || '🗺',
+              (c, w, h) => {
+                c.clearRect(0, 0, w, h);
+                const m = it.sky || it.colors || null;
+                const g = c.createLinearGradient(0, 0, 0, h);
+                const top = (it.bg && it.bg[0]) || (Array.isArray(m) && m[0]) || '#5aa9ff';
+                const bot = (it.bg && it.bg[1]) || (Array.isArray(m) && m[1]) || '#b6e3ff';
+                g.addColorStop(0, top);
+                g.addColorStop(1, bot);
+                c.fillStyle = g;
+                c.fillRect(0, 0, w, h);
+                c.font = '34px serif';
+                c.textAlign = 'center';
+                c.textBaseline = 'middle';
+                c.fillText(it.icon || '🗺', w / 2, h / 2 + 2);
+              },
               it.name,
               'Escenario',
               s.map === it.id,
@@ -7423,7 +7568,41 @@ window.UI = (function () {
               cb: () => openGeneric('shop', 'tools'),
             });
           }
-          const c = card(t.icon, t.name, sub, false, acts);
+          const eqd = SAVE.toolEquipped(t.key);
+          acts.unshift({
+            label: eqd ? '✖ Quitar del equipo' : '✔ Equipar',
+            style: eqd ? '' : 'chip-repair',
+            cb: () => {
+              if (eqd) {
+                SAVE.unequipTool(t.key);
+                toast(t.name + ' guardada en la bolsa', 'info');
+              } else {
+                const r = SAVE.equipTool(t.key);
+                if (!r.ok) {
+                  SND.sfx.deny();
+                  toast('Solo puedes llevar ' + SAVE.MAX_TOOL_EQUIP + ' herramientas distintas. Quita una primero.', 'warning');
+                  return;
+                }
+                SND.sfx.buy();
+                toast('✔ ' + t.name + ' equipada', 'good');
+              }
+              refreshHome();
+              drawGrid();
+            },
+          });
+          acts.push({
+            label: SAVE.toolModeVal(t.key) === 'manual' ? '🅰 Pasar a auto' : '👆 Pasar a manual',
+            cb: () => {
+              SAVE.setToolMode(t.key, SAVE.toolModeVal(t.key) === 'manual' ? 'auto' : 'manual');
+              drawGrid();
+            },
+          });
+          const c = card(t.icon, t.name, esc(t.desc || '') + '<br>' + sub, eqd, acts, { wide: true });
+          if (eqd) {
+            const q = c.querySelector('.inv-eq');
+            if (q) q.textContent = '✔ Equipada';
+          }
+          c.classList.add('inv-tool');
           const bar = document.createElement('div');
           bar.className = 'td-bar inv-dur' + (d.broken ? ' broken' : d.pct <= 25 ? ' low' : '');
           bar.innerHTML = '<i style="width:' + d.pct + '%"></i>';

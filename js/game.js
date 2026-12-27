@@ -1259,7 +1259,7 @@ window.G = (function () {
         const dz = Math.floor(totalDist / (30 * 380));
         if (dz > draftZoneLast) {
           draftZoneLast = dz;
-          const up = ((Math.imul(dz, 2654435761) >>> 7) & 1) === 0;
+          const up = false; // sin corrientes ascendentes: solo descendentes (ayudan a bajar, nunca bloquean)
           const top = H * 0.2;
           drafts.push({ x: W + 30, w: Math.max(96, W * 0.17), top: top, bot: H - groundH, up: up, hit: false });
           FX.text(W * 0.5, H * 0.18, up ? '⬆️ Corriente ascendente' : '⬇️ Corriente descendente', 14, up ? '#80deea' : '#ffcc80');
@@ -1314,9 +1314,18 @@ window.G = (function () {
         if (drafts.length && !b.dead) {
           for (let di = 0; di < drafts.length; di++) {
             const dr = drafts[di];
-            if (b.x > dr.x && b.x < dr.x + dr.w) {
+            // la corriente nunca actúa cerca de un tubo: no puede dificultar un paso
+            let nearPipe = false;
+            for (let pi = 0; pi < pipes.length; pi++) {
+              const pp = pipes[pi];
+              if (b.x > pp.x - 110 && b.x < pp.x + pp.w + 110) {
+                nearPipe = true;
+                break;
+              }
+            }
+            if (!nearPipe && b.x > dr.x && b.x < dr.x + dr.w) {
               // asciende: contrarresta la gravedad y empuja; desciende: tira hacia abajo
-              b.vy += (dr.up ? -2250 : 1150) * dt;
+              b.vy += 900 * dt;
               b.vy = Math.max(-420, Math.min(PHYS.maxFall, b.vy));
               if (!dr.hit && b === bird) {
                 dr.hit = true;
@@ -3168,6 +3177,7 @@ window.G = (function () {
     const broken = [];
     DAT.TOOLS.forEach((tool) => {
       if (SAVE.toolModeVal(tool.key) !== 'auto') return;
+      if (!SAVE.toolEquipped(tool.key)) return;
       if ((s.items[tool.key] || 0) <= 0) return;
       // Una herramienta rota no se gasta ni se pierde: hay que repararla.
       if (!SAVE.toolUsable(tool.key)) {
@@ -3595,7 +3605,7 @@ window.G = (function () {
     const s = SAVE.get();
     const out = [];
     DAT.TOOLS.forEach((t) => {
-      if (SAVE.toolModeVal(t.key) === 'manual' && (s.items[t.key] || 0) > 0) out.push(t);
+      if (SAVE.toolEquipped(t.key) && SAVE.toolModeVal(t.key) === 'manual' && (s.items[t.key] || 0) > 0) out.push(t);
     });
     return out;
   }
@@ -3612,7 +3622,7 @@ window.G = (function () {
       return;
     }
     const tool = DAT.TOOLS.find((t) => t.key === key);
-    if (!tool || !SAVE.get() || (SAVE.get().items[key] || 0) < 1) return;
+    if (!tool || !SAVE.get() || (SAVE.get().items[key] || 0) < 1 || !SAVE.toolEquipped(key)) return;
     if (!SAVE.toolUsable(key)) {
       SND.sfx.deny();
       UI.toast('🔧 ' + tool.name + ' está rota · repárala en la tienda', 'warning');
@@ -4102,6 +4112,7 @@ window.G = (function () {
     const s = SAVE.get();
     const mine = [];
     DAT.TOOLS.forEach((t) => {
+      if (!SAVE.toolEquipped(t.key)) return;
       if (SAVE.toolModeVal(t.key) === 'auto' && (s.items[t.key] || 0) > 0) mine.push(t.icon);
       else if (SAVE.toolModeVal(t.key) === 'manual' && (s.items[t.key] || 0) > 0)
         mine.push(t.icon + '?');

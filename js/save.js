@@ -1,6 +1,7 @@
 /* Progreso persistente: monedas, XP, niveles, logros, tienda, ajustes */
 window.SAVE = (function () {
   'use strict';
+  const MAX_TOOL_EQUIP = 3; // herramientas equipadas a la vez
 
   const KEY = 'piovuelo_v1';
   const DEFAULT_PERKS = { coins: 80 };
@@ -197,6 +198,8 @@ window.SAVE = (function () {
       },
       toolUp: {}, // nivel de mejora por herramienta (0..8)
       toolMode: {}, // 'auto' | 'manual' por herramienta (default auto)
+      toolSeen: null, // herramientas ya consideradas para equipar solas
+      toolEquip: null, // herramientas equipadas (máx. 3 tipos); null = sin migrar
       toolDur: {}, // durabilidad actual por herramienta
       dailyC: { date: '', best: 0, played: false },
       dailyH: {},
@@ -569,6 +572,23 @@ window.SAVE = (function () {
           data.stats.toolsRepaired = 0;
         if (typeof data.toolUp !== 'object' || !data.toolUp) data.toolUp = {};
         if (typeof data.toolMode !== 'object' || !data.toolMode) data.toolMode = {};
+        // Equipadas: máximo 3 tipos distintos. Partidas antiguas: se equipan las 3 primeras que tenga.
+        if (!Array.isArray(data.toolEquip)) {
+          data.toolEquip = [];
+          DAT.TOOLS.forEach((t) => {
+            if (data.toolEquip.length < MAX_TOOL_EQUIP && (data.items[t.key] || 0) > 0)
+              data.toolEquip.push(t.key);
+          });
+        }
+        if (!Array.isArray(data.toolSeen)) {
+          data.toolSeen = [];
+          DAT.TOOLS.forEach((t) => {
+            if ((data.items[t.key] || 0) > 0) data.toolSeen.push(t.key);
+          });
+        }
+        data.toolEquip = data.toolEquip
+          .filter((k, i, a) => a.indexOf(k) === i && DAT.TOOLS.some((t) => t.key === k))
+          .slice(0, MAX_TOOL_EQUIP);
         if (typeof data.toolDur !== 'object' || !data.toolDur) data.toolDur = {};
         // valida niveles y durabilidad; las herramientas nuevas arrancan al máximo
         DAT.TOOLS.forEach((t) => {
@@ -1572,6 +1592,7 @@ window.SAVE = (function () {
     data.stats.spent = (data.stats.spent || 0) + tool.price;
     data.stats.toolsBought = (data.stats.toolsBought || 0) + 1;
     data.items[tool.key] = (data.items[tool.key] || 0) + 1;
+    if (Array.isArray(data.toolEquip) && data.toolEquip.length < MAX_TOOL_EQUIP && data.toolEquip.indexOf(tool.key) === -1) data.toolEquip.push(tool.key);
     // comprar también deja la herramienta un poco más entera (nunca pasa del máximo)
     const max = DAT.toolMaxDur(tool.key, toolLevel(tool.key));
     data.toolDur[tool.key] = Math.min(max, toolDur(tool.key) + 1);
@@ -1688,6 +1709,51 @@ window.SAVE = (function () {
       max: newMax,
       wear: toolWear(key),
     };
+  }
+  // Una herramienta que llega por primera vez (compra, pase, regalo) se equipa
+  // sola si hay casilla libre; si el jugador la quita, no vuelve sola.
+  function autoEquipNew(key) {
+    if (!Array.isArray(data.toolEquip)) data.toolEquip = [];
+    if (!Array.isArray(data.toolSeen)) data.toolSeen = [];
+    if ((data.items[key] || 0) <= 0) {
+      // sin existencias: libera la casilla y, al volver a tenerla, se equipa de nuevo
+      const i = data.toolEquip.indexOf(key);
+      if (i !== -1) data.toolEquip.splice(i, 1);
+      const j = data.toolSeen.indexOf(key);
+      if (j !== -1) data.toolSeen.splice(j, 1);
+      return;
+    }
+    if (data.toolSeen.indexOf(key) !== -1) return;
+    data.toolSeen.push(key);
+    if (data.toolEquip.length < MAX_TOOL_EQUIP && data.toolEquip.indexOf(key) === -1)
+      data.toolEquip.push(key);
+  }
+  function toolEquipped(key) {
+    autoEquipNew(key);
+    return data.toolEquip.indexOf(key) !== -1;
+  }
+  function toolEquipList() {
+    DAT.TOOLS.forEach((t) => autoEquipNew(t.key));
+    return data.toolEquip.slice();
+  }
+  function equipTool(key) {
+    if (!DAT.TOOLS.some((t) => t.key === key)) return { ok: false, msg: 'No existe' };
+    if (!Array.isArray(data.toolEquip)) data.toolEquip = [];
+    if (!Array.isArray(data.toolSeen)) data.toolSeen = [];
+    if (data.toolSeen.indexOf(key) === -1) data.toolSeen.push(key);
+    if (data.toolEquip.indexOf(key) !== -1) return { ok: true, list: toolEquipList() };
+    if (data.toolEquip.length >= MAX_TOOL_EQUIP) return { ok: false, msg: 'full', list: toolEquipList() };
+    data.toolEquip.push(key);
+    save();
+    return { ok: true, list: toolEquipList() };
+  }
+  function unequipTool(key) {
+    if (!Array.isArray(data.toolEquip)) data.toolEquip = [];
+    if (!Array.isArray(data.toolSeen)) data.toolSeen = [];
+    if (data.toolSeen.indexOf(key) === -1) data.toolSeen.push(key);
+    data.toolEquip = data.toolEquip.filter((k) => k !== key);
+    save();
+    return toolEquipList();
   }
   function toolModeVal(key) {
     return data.toolMode[key] === 'manual' ? 'manual' : 'auto';
@@ -2845,6 +2911,11 @@ window.SAVE = (function () {
     toolUpParts,
     upToolLevel,
     toolModeVal,
+    toolEquipped,
+    toolEquipList,
+    equipTool,
+    unequipTool,
+    MAX_TOOL_EQUIP,
     setToolMode,
     noteToolUse,
     toolMaxDur,
