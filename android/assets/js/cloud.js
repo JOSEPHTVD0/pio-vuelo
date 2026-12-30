@@ -3787,156 +3787,14 @@ window.CLOUD = (function () {
     return c.features[name] !== false;
   }
 
-  // Repetición automática de eventos: en vez de que el admin tenga que
-  // reactivar un evento a mano cada semana, el evento guarda una regla y el
-  // cliente calcula si "ahora" cae dentro de una de sus repeticiones.
-  // Devuelve null si el evento no tiene (o no entiende) una regla de
-  // repetición, para que fetchActiveEvents siga usando start/end como antes.
-  function isRecurrenceActiveNow(rec, now) {
-    if (!rec || !rec.type || rec.type === 'none') return null;
-    if (rec.type === 'weekly') {
-      const days = Array.isArray(rec.days) ? rec.days : [];
-      if (!days.length) return false;
-      const startHour = Math.max(0, Math.min(23, Math.floor(Number(rec.startHour)) || 0));
-      const durationHours = Math.max(1, Math.min(24 * 14, Number(rec.durationHours) || 24));
-      // Revisa hoy y los días anteriores que podrían seguir activos si la
-      // duración cruza la medianoche (p. ej. "todo el fin de semana").
-      const lookback = Math.ceil(durationHours / 24) + 1;
-      for (let back = 0; back <= lookback; back++) {
-        const dayCheck = new Date(now - back * 86400000);
-        if (days.indexOf(dayCheck.getDay()) === -1) continue;
-        const occStart = new Date(
-          dayCheck.getFullYear(),
-          dayCheck.getMonth(),
-          dayCheck.getDate(),
-          startHour,
-          0,
-          0,
-          0,
-        ).getTime();
-        const occEnd = occStart + durationHours * 3600000;
-        if (now >= occStart && now < occEnd) return true;
-      }
-      return false;
-    }
-    if (rec.type === 'interval') {
-      const anchor = Math.max(0, Number(rec.anchorDate) || 0);
-      const everyDays = Math.max(1, Math.min(365, Number(rec.everyDays) || 7));
-      const durationHours = Math.max(1, Math.min(24 * 30, Number(rec.durationHours) || 24));
-      if (!anchor || now < anchor) return false;
-      const cycleMs = everyDays * 86400000;
-      const sinceCycleStart = (now - anchor) % cycleMs;
-      return sinceCycleStart < durationHours * 3600000;
-    }
-    return null;
-  }
-  function sanitizeRecurrence(rec) {
-    if (!rec || typeof rec !== 'object' || !rec.type || rec.type === 'none') return null;
-    if (rec.type === 'weekly') {
-      const days = Array.isArray(rec.days)
-        ? rec.days.map((d) => clampInt(d, 0, 6)).filter((d, i, a) => a.indexOf(d) === i)
-        : [];
-      if (!days.length) return null;
-      return {
-        type: 'weekly',
-        days: days.slice(0, 7),
-        startHour: clampInt(rec.startHour, 0, 23),
-        durationHours: Math.max(1, Math.min(24 * 14, Number(rec.durationHours) || 24)),
-      };
-    }
-    if (rec.type === 'interval') {
-      const anchor = Math.max(0, Number(rec.anchorDate) || 0);
-      if (!anchor) return null;
-      return {
-        type: 'interval',
-        anchorDate: anchor,
-        everyDays: Math.max(1, Math.min(365, Number(rec.everyDays) || 7)),
-        durationHours: Math.max(1, Math.min(24 * 30, Number(rec.durationHours) || 24)),
-      };
-    }
-    return null;
-  }
-  // Meta comunitaria: todos los jugadores suman al mismo contador mientras el
-  // evento está activo (ver contributeEventProgress), y se reparten
-  // recompensas por tramos cuando se alcanza cada meta.
-  function sanitizeCommunityGoal(cg) {
-    if (!cg || typeof cg !== 'object') return null;
-    const metric = ['runs', 'pipes', 'coins'].indexOf(cg.metric) !== -1 ? cg.metric : null;
-    if (!metric) return null;
-    const tiers = (Array.isArray(cg.tiers) ? cg.tiers : [])
-      .filter((t) => t && typeof t.at === 'number' && t.at > 0)
-      .slice(0, 10)
-      .map((t) => ({
-        at: clampInt(t.at, 1, 999999999),
-        reward: sanitizeSeasonReward(t.reward),
-      }))
-      .filter((t) => t.reward)
-      .sort((a, b) => a.at - b.at);
-    if (!tiers.length) return null;
-    return { metric, tiers };
-  }
-
-  // Convierte un doc crudo de adminEvents en el objeto que consume el juego.
-  // Compartido por fetchActiveEvents (lectura única) y watchActiveEvents
-  // (tiempo real), para que ambos se comporten exactamente igual.
-  function parseEventDoc(d) {
-    const e = d.data() || {};
-    // Recompensas de catálogo elegidas con el selector múltiple del panel
-    // (skins/sombreros/estelas/herramientas concretos, no solo monedas/XP).
-    const rewardsRaw = Array.isArray(e.rewards) ? e.rewards : [];
-    const rewards = rewardsRaw
-      .filter(function (r) {
-        return r && ['skin', 'hat', 'fx', 'tool'].indexOf(r.type) !== -1 && r.id;
-      })
-      .slice(0, 12)
-      .map(function (r) {
-        return {
-          type: String(r.type),
-          id: String(r.id).slice(0, 64),
-          qty: clampInt(r.qty, 1, 20) || 1,
-        };
-      });
-    const recurrence = sanitizeRecurrence(e.recurrence);
-    const exclusiveMapId = e.exclusiveMapId ? String(e.exclusiveMapId).slice(0, 64) : null;
-    const communityGoal = sanitizeCommunityGoal(e.communityGoal);
-    return {
-      id: d.id,
-      name: String(e.name || 'Evento').slice(0, 48),
-      icon: String(e.icon || '🎉').slice(0, 4),
-      desc: String(e.desc || '').slice(0, 160),
-      kind: String(e.kind || 'reto').slice(0, 16),
-      coins: clampInt(e.coins, 0, 999999),
-      xp: clampInt(e.xp, 0, 999999),
-      mult: Math.max(1, Math.min(5, Number(e.mult) || 1)),
-      rewards: rewards,
-      active: e.active !== false,
-      start: Math.max(0, Number(e.start) || 0),
-      end: Math.max(0, Number(e.end) || 0),
-      // Repetición automática (semanal/intervalo): si el evento la
-      // define, manda sobre start/end para decidir si está activo
-      // ahora mismo, pero start/end se conservan para mostrarlos.
-      recurrence: recurrence,
-      // Reto especial: mapa exclusivo jugable gratis mientras dura el
-      // evento, y/o meta comunitaria con recompensas por tramos.
-      exclusiveMapId: exclusiveMapId,
-      communityGoal: communityGoal,
-    };
-  }
+  // Eventos en curso (y próximos, para anunciarlos). La lectura de cada
+  // documento y las fechas viven en js/events.js, que también usa el panel.
+  let upcoming = [];
   function activeEventsFromDocs(docs, max) {
-    const now = Date.now();
-    const lim = clampInt(max, 1, 20);
-    return docs
-      .map(parseEventDoc)
-      .filter(function (e) {
-        if (!e.active) return false;
-        const recActive = isRecurrenceActiveNow(e.recurrence, now);
-        if (recActive !== null) return recActive;
-        return (!e.start || e.start <= now) && (!e.end || e.end >= now);
-      })
-      .sort(function (a, b) {
-        return (a.start || 0) - (b.start || 0);
-      })
-      .slice(0, lim);
+    const all = docs.map((d) => EVT.normalize(d.data(), d.id));
+    const now = EVT.split(all, Date.now(), clampInt(max, 1, 20));
+    upcoming = now.upcoming;
+    return now.active;
   }
   async function fetchActiveEvents(max) {
     if (!configured()) return [];
@@ -3947,7 +3805,7 @@ window.CLOUD = (function () {
       return activeEventsFromDocs(snap.docs, max);
     } catch (err) {
       warn('fetchActiveEvents:', err);
-      return [];
+      return null; // sin red: se conservan los eventos ya cargados
     }
   }
 
@@ -4887,6 +4745,7 @@ window.CLOUD = (function () {
     getAppConfig: getAppConfig,
     featureEnabled: featureEnabled,
     fetchActiveEvents: fetchActiveEvents,
+    upcomingEvents: () => upcoming,
     watchActiveEvents: watchActiveEvents,
     watchAnnouncements: watchAnnouncements,
     fetchEventCommunityProgress: fetchEventCommunityProgress,

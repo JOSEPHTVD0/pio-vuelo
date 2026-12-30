@@ -1,0 +1,77 @@
+/* Tarjetas de eventos (js/events.js). La misma hoja se usa en el juego y en la
+   vista previa del panel, así que aquí no se depende de estilos de ninguno. */
+.evx, .evx-sec { --e1: #7b2ff7; --e2: #f107a3; --e3: #ffb03a; }
+.evx { margin: 0 0 18px; border-radius: 24px; overflow: hidden; background: #111936; color: #fff; border: 1px solid color-mix(in srgb, var(--e2) 55%, #ffffff22); box-shadow: 0 14px 34px rgba(3, 6, 20, .45); text-align: left; }
+.evx * { box-sizing: border-box; }
+.evx-hero { position: relative; overflow: hidden; display: flex; align-items: center; gap: 14px; padding: 20px 18px; min-height: 148px; color: #fff; background: radial-gradient(120% 140% at 100% 0, var(--e3), transparent 46%), linear-gradient(120deg, var(--e1), var(--e2)); }
+.evx-hero::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(5, 8, 25, .5), rgba(5, 8, 25, .18) 70%, transparent); }
+.evx-hero > span { position: absolute; font-size: 30px; opacity: .6; animation: evxFloat 6s ease-in-out infinite; }
+.evx-hero > .f0 { right: 6%; top: 10%; font-size: 40px; }
+.evx-hero > .f1 { right: 26%; bottom: 6%; animation-delay: -2s; }
+.evx-hero > .f2 { right: 3%; bottom: 10%; animation-delay: -4s; font-size: 26px; }
+.evx-hero > .f3 { right: 42%; top: 4%; animation-delay: -1s; font-size: 22px; }
+@keyframes evxFloat { 50% { transform: translateY(-9px) rotate(8deg); } }
+.evx-ico { position: relative; z-index: 1; flex: 0 0 auto; width: 76px; height: 76px; display: grid; place-items: center; font-size: 44px; border-radius: 22px; background: rgba(255, 255, 255, .2); border: 1.5px solid rgba(255, 255, 255, .45); box-shadow: 0 8px 20px rgba(0, 0, 0, .28); }
+.evx-head { position: relative; z-index: 1; min-width: 0; flex: 1; }
+.evx-hero h3 { margin: 6px 0 4px; font-size: clamp(20px, 5.6vw, 28px); line-height: 1.1; font-weight: 900; color: #fff; text-align: left; letter-spacing: 0; text-shadow: 0 2px 8px rgba(0, 0, 0, .45); overflow-wrap: anywhere; }
+.evx-hero p { margin: 0; font-size: 13.5px; line-height: 1.4; color: #fff; text-shadow: 0 1px 4px rgba(0, 0, 0, .5); overflow-wrap: anywhere; }
+.evx-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.evx-tags span { padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 800; background: rgba(6, 10, 30, .5); color: #fff; }
+.evx-time { display: inline-flex; flex-wrap: wrap; gap: 5px; margin-top: 10px; padding: 5px 12px; border-radius: 999px; background: rgba(6, 10, 30, .6); font-size: 12.5px; font-weight: 700; color: #fff; }
+.evx-time b { font-variant-numeric: tabular-nums; color: #ffe27a; }
+.evx-body { padding: 4px 16px 18px; }
+.evx-body h4 { display: flex; align-items: center; gap: 8px; margin: 16px 0 9px; font-size: 15px; font-weight: 900; color: #fff; }
+.evx-count { margin-left: auto; padding: 2px 10px; border-radius: 999px; font-size: 12px; background: rgba(255, 255, 255, .14); }
+.evx-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.evx-steps li { display: flex; align-items: center; gap: 11px; padding: 10px 12px; border-radius: 16px; background: rgba(255, 255, 255, .06); }
+.evx-steps li > i { flex: 0 0 34px; height: 34px; display: grid; place-items: center; border-radius: 11px; font-style: normal; font-size: 19px; background: linear-gradient(140deg, var(--e1), var(--e2)); }
+.evx-steps li > div { flex: 1; min-width: 0; }
+.evx-steps b, .evx-m-main > b { display: block; font-size: 14.5px; font-weight: 800; color: #fff; }
+.evx-steps p, .evx-m-main > p { margin: 2px 0 0; font-size: 12.5px; line-height: 1.4; color: #c6d2f5; }
+.evx-ms, .evx-com { display: grid; gap: 9px; }
+.evx-m { display: flex; gap: 12px; padding: 12px; border-radius: 18px; background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .1); }
+.evx-m-ico { flex: 0 0 44px; height: 44px; display: grid; place-items: center; font-size: 24px; border-radius: 14px; background: rgba(255, 255, 255, .1); }
+.evx-m-main { flex: 1; min-width: 0; }
+.evx-prog { display: flex; align-items: center; gap: 10px; margin-top: 9px; }
+.evx-prog > span { font-size: 12px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
+.evx-bar { flex: 1; min-width: 60px; height: 10px; border-radius: 99px; overflow: hidden; background: rgba(255, 255, 255, .14); }
+.evx-bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--e2), var(--e3)); transition: width .4s; }
+.evx-com .evx-prog { flex-wrap: wrap; margin-top: 0; }
+.evx-com .evx-bar { flex-basis: 100%; height: 14px; }
+.evx-m-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+.evx-rws { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+.evx-rw { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px 4px 6px; border-radius: 11px; background: rgba(255, 226, 122, .13); color: #ffe9a3; font-size: 12px; }
+.evx-rw i { font-style: normal; display: inline-flex; }
+.evx-rw canvas { display: block; border-radius: 8px; background: linear-gradient(#5fb0e6, #a9dcf5); }
+.evx-rw.big { flex-direction: column; padding: 8px; gap: 5px; min-width: 88px; text-align: center; font-size: 12.5px; }
+.evx-rw.big .ico { height: 64px; align-items: center; font-size: 38px; }
+.evx-btn { flex: 0 0 auto; min-height: 40px; padding: 8px 16px; border: 0; border-radius: 13px; font: inherit; font-size: 13.5px; font-weight: 900; color: #1b1230; background: linear-gradient(180deg, #ffe27a, #ffb52e); box-shadow: 0 4px 12px rgba(255, 181, 46, .32); cursor: pointer; }
+.evx-btn.alt { color: #fff; background: rgba(255, 255, 255, .15); box-shadow: none; }
+.evx-btn.wide { width: 100%; min-height: 48px; font-size: 15px; }
+.evx-btn:disabled { color: #b9c4e6; background: rgba(255, 255, 255, .1); box-shadow: none; cursor: default; }
+.evx-btn:active:not(:disabled) { transform: scale(.97); }
+.evx-btn:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.evx-ok { font-size: 12.5px; font-weight: 800; color: #7ef0a8; }
+.evx-lock { opacity: .7; }
+.evx-m.ready, .evx-tier.ready, .evx-prize.ready { border-color: #ffd34d; background: rgba(255, 211, 77, .12); }
+.evx-m.got, .evx-tier.got { opacity: .72; }
+.evx-tier { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 15px; background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .1); }
+.evx-at { flex: 0 0 auto; font-size: 13px; font-weight: 900; }
+.evx-prize { display: grid; gap: 12px; padding: 14px; border-radius: 18px; background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .14); }
+.evx-prize .evx-rws { justify-content: center; }
+.evx.soon .evx-hero { filter: saturate(.8); }
+/* Secciones de la pantalla de eventos */
+.evx-sum { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.evx-sum span { padding: 7px 13px; border-radius: 999px; font-size: 12.5px; font-weight: 800; color: #fff; background: rgba(255, 255, 255, .1); }
+.evx-sum .hot { color: #1b1230; background: linear-gradient(180deg, #ffe27a, #ffb52e); }
+.evx-title { margin: 18px 2px 10px; font-size: 16px; font-weight: 900; color: #fff; text-align: left; }
+.evx-empty { padding: 26px 18px; margin-bottom: 16px; text-align: center; border-radius: 22px; color: #c6d2f5; background: rgba(255, 255, 255, .06); border: 1px dashed rgba(255, 255, 255, .25); }
+.evx-empty b { display: block; margin: 6px 0 3px; font-size: 16px; color: #fff; }
+.evx-fold > summary { list-style: none; cursor: pointer; position: relative; }
+.evx-fold > summary::-webkit-details-marker { display: none; }
+.evx .th-shop, .evx .th-tiers { margin-top: 0; }
+@media (min-width: 700px) { .evx-ms { grid-template-columns: 1fr 1fr; } .evx-hero { min-height: 170px; padding: 24px; } .evx-ico { width: 96px; height: 96px; font-size: 56px; } }
+@media (max-width: 380px) { .evx-ico { width: 58px; height: 58px; font-size: 34px; } .evx-hero { gap: 11px; padding: 16px 14px; } .evx-body { padding-inline: 12px; } }
+@media (prefers-reduced-motion: reduce) { .evx-hero > span { animation: none; } }
+.pv-lite .evx-hero > span { animation: none; }
+.pv-lite .evx { box-shadow: none; }

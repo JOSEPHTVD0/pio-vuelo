@@ -9,6 +9,7 @@
     <meta name="theme-color" content="#0b1224" />
     <title>Pío Vuelo · Panel de Control</title>
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="game/events.css" />
   </head>
   <body>
     <div id="login" class="login-wrap">
@@ -1216,254 +1217,131 @@
         <section class="view hidden" id="view-events">
           <div class="card">
             <div class="card-head">
-              <h3>Eventos activos y programados</h3>
-              <span class="muted">adminEvents · visibles en la portada</span>
+              <h3>🎪 Eventos</h3>
+              <span class="row wrap">
+                <button class="btn small" id="evToggle" type="button">Módulo de eventos</button>
+                <button class="btn primary" id="evNew" type="button">➕ Nuevo evento</button>
+              </span>
             </div>
-            <div class="row wrap" style="margin-bottom: 10px">
-              <select id="evTemplatePick" class="grow">
-                <option value="">
-                  🎲 Plantillas rápidas: elige una idea de evento…
-                </option>
-              </select>
-              <button class="btn small" id="evTemplateUse" type="button">
-                Usar plantilla
-              </button>
+            <p class="muted">Todo lo que publiques o cambies aquí aparece en el juego en segundos, en la pantalla Eventos y en la portada.</p>
+            <div class="seg" id="evFilter">
+              <button type="button" class="btn small active" data-kind="">Todos</button>
+              <button type="button" class="btn small" data-kind="live">🟢 En curso</button>
+              <button type="button" class="btn small" data-kind="soon">🔵 Programados</button>
+              <button type="button" class="btn small" data-kind="end">⚪ Terminados</button>
+              <button type="button" class="btn small" data-kind="off">⛔ Apagados</button>
             </div>
-            <div class="form-grid">
-              <label
-                >Nombre<input
-                  id="evName"
-                  maxlength="48"
-                  placeholder="Semana del récord"
-              /></label>
-              <label
-                >Tipo<select id="evKind">
-                  <option value="temporada">Temporada</option>
-                  <option value="reto">Reto</option>
-                  <option value="bonus">Bonus</option>
-                  <option value="comunidad">Comunidad</option>
-                </select></label
-              >
-              <label
-                >Icono<input
-                  id="evIcon"
-                  maxlength="4"
-                  placeholder="🎉"
-                  value="🎉"
-              /></label>
-              <label
-                >Descripción<input
-                  id="evDesc"
-                  maxlength="160"
-                  placeholder="Consigue 20 tubos"
-              /></label>
-              <label
-                >Monedas de recompensa (una vez por jugador)<input
-                  id="evCoins"
-                  type="number"
-                  min="0"
-                  value="0"
-              /></label>
-              <label
-                >XP de recompensa (una vez por jugador)<input
-                  id="evXp"
-                  type="number"
-                  min="0"
-                  value="0"
-              /></label>
-              <label
-                >Multiplicador de monedas en partidas (1 = normal, 2 =
-                doble)<input
-                  id="evMult"
-                  type="number"
-                  min="1"
-                  max="5"
-                  step="0.1"
-                  value="1"
-              /></label>
-              <label class="check"
-                ><input id="evActive" type="checkbox" checked /> Activo</label
-              >
-              <label>Inicio<input id="evStart" type="datetime-local" /></label>
-              <label
-                >Fin (vacío = sin fin)<input id="evEnd" type="datetime-local"
-              /></label>
+            <div id="evList" class="ev-list"><span class="muted">Cargando…</span></div>
+          </div>
+          <div class="card hidden" id="evEditor">
+            <div class="card-head">
+              <h3 id="evEditorTitle">➕ Nuevo evento</h3>
+              <span class="row wrap">
+                <select id="evTemplatePick" aria-label="Plantilla"></select>
+                <button class="btn small" id="evTemplateUse" type="button">Usar plantilla</button>
+              </span>
             </div>
-            <div class="reward-field">
-              <div class="row">
-                <span class="muted grow"
-                  >🎁 Recompensas de catálogo (además de monedas/XP)</span
-                ><button class="btn small" id="evPickRewards" type="button">
-                  Elegir del catálogo
-                </button>
+            <div class="ev-edit">
+              <div class="ev-form">
+                <details class="ev-step" open>
+                  <summary><b>1</b> Lo básico <small>nombre, tipo y aspecto</small></summary>
+                  <div class="form-grid">
+                    <label>Nombre<input id="evName" maxlength="48" placeholder="Semana del récord" /></label>
+                    <label>Icono (emoji)<input id="evIcon" maxlength="8" value="🎉" /></label>
+                    <label>Tipo<select id="evKind"></select></label>
+                  </div>
+                  <p class="muted" id="evKindHelp"></p>
+                  <label>Descripción<textarea id="evDesc" maxlength="300" rows="2" placeholder="Cuenta en una frase de qué va el evento"></textarea></label>
+                  <span class="muted">Colores de la tarjeta</span>
+                  <div class="ev-styles" id="evStyles"></div>
+                </details>
+                <details class="ev-step" open>
+                  <summary><b>2</b> Cuándo <small>fechas y repetición</small></summary>
+                  <div class="form-grid">
+                    <label>¿Se repite?<select id="evRecType">
+                        <option value="none">No, una sola vez</option>
+                        <option value="weekly">Sí, ciertos días de la semana</option>
+                        <option value="interval">Sí, cada varios días</option>
+                      </select></label>
+                    <label class="ev-once">Inicio (vacío = ahora)<input id="evStart" type="datetime-local" /></label>
+                    <label class="ev-once">Fin (vacío = sin fin)<input id="evEnd" type="datetime-local" /></label>
+                    <label id="evRecHourWrap">Hora de inicio (0 a 23)<input id="evRecHour" type="number" min="0" max="23" value="0" /></label>
+                    <label id="evRecDurationWrap">Duración (horas)<input id="evRecDuration" type="number" min="1" max="336" value="24" /></label>
+                    <label id="evRecEveryWrap">Cada cuántos días<input id="evRecEvery" type="number" min="1" max="365" value="7" /></label>
+                    <label id="evRecAnchorWrap">Primera vez<input id="evRecAnchor" type="datetime-local" /></label>
+                  </div>
+                  <div id="evRecDaysWrap" class="row wrap">
+                    <label class="check"><input type="checkbox" class="evRecDay" value="1" /> Lun</label>
+                    <label class="check"><input type="checkbox" class="evRecDay" value="2" /> Mar</label>
+                    <label class="check"><input type="checkbox" class="evRecDay" value="3" /> Mié</label>
+                    <label class="check"><input type="checkbox" class="evRecDay" value="4" /> Jue</label>
+                    <label class="check"><input type="checkbox" class="evRecDay" value="5" /> Vie</label>
+                    <label class="check"><input type="checkbox" class="evRecDay" value="6" /> Sáb</label>
+                    <label class="check"><input type="checkbox" class="evRecDay" value="0" /> Dom</label>
+                  </div>
+                  <p class="muted" id="evWhen"></p>
+                  <div class="row wrap">
+                    <label class="check"><input id="evActive" type="checkbox" checked /> Encendido</label>
+                    <label class="check"><input id="evTeaser" type="checkbox" checked /> Anunciarlo en "Próximamente" antes de que empiece</label>
+                  </div>
+                </details>
+                <details class="ev-step" open>
+                  <summary><b>3</b> Ventajas y misiones <small>qué hace el jugador</small></summary>
+                  <div class="form-grid">
+                    <label>Monedas en partidas (1 = normal, 2 = doble)<input id="evMult" type="number" min="1" max="5" step="0.1" value="1" /></label>
+                    <label>Experiencia en partidas (1 = normal, 2 = doble)<input id="evXpMult" type="number" min="1" max="5" step="0.1" value="1" /></label>
+                    <label>Mapa gratis mientras dure<select id="evExclusiveMap"><option value="">Ninguno</option></select></label>
+                  </div>
+                  <div class="row wrap ev-bar">
+                    <b class="grow">🎯 Misiones <span class="muted" id="evMissionCount"></span></b>
+                    <button class="btn small" id="evSuggest" type="button">✨ Sugerir misiones</button>
+                    <button class="btn small" id="evAddMission" type="button">➕ Añadir misión</button>
+                  </div>
+                  <div id="evMissions"></div>
+                </details>
+                <details class="ev-step" open>
+                  <summary><b>4</b> Premio final <small>una vez por jugador</small></summary>
+                  <div class="form-grid">
+                    <label>🪙 Monedas<input id="evCoins" type="number" min="0" value="0" /></label>
+                    <label>⭐ XP<input id="evXp" type="number" min="0" value="0" /></label>
+                    <label>¿Cuándo se entrega?<select id="evPrizeNeeds">
+                        <option value="all">Al completar todas las misiones</option>
+                        <option value="none">De regalo, sin completar nada</option>
+                      </select></label>
+                  </div>
+                  <div class="reward-field">
+                    <div class="row"><span class="muted grow">🎁 Objetos del catálogo</span><button class="btn small" id="evPickRewards" type="button">Elegir del catálogo</button></div>
+                    <div class="reward-chips" id="evRewardChips"></div>
+                  </div>
+                </details>
+                <details class="ev-step" id="evCgStep">
+                  <summary><b>5</b> Meta de la comunidad <small>opcional, suman todos los jugadores</small></summary>
+                  <label>Qué suman entre todos<select id="evCgMetric">
+                      <option value="">Sin meta comunitaria</option>
+                      <option value="runs">Partidas jugadas</option>
+                      <option value="pipes">Tubos superados</option>
+                      <option value="coins">Monedas recogidas</option>
+                    </select></label>
+                  <div class="row wrap ev-bar">
+                    <b class="grow">Metas y premios</b>
+                    <button class="btn small" id="evCgAddTier" type="button">➕ Añadir meta</button>
+                  </div>
+                  <div id="evCgTiersList"></div>
+                </details>
               </div>
-              <div class="reward-chips" id="evRewardChips">
-                <span class="muted">Ninguna seleccionada</span>
-              </div>
+              <aside class="ev-preview">
+                <div class="row wrap"><b class="grow">👁️ Así lo verá el jugador</b>
+                  <select id="evPreviewState" aria-label="Estado de la vista previa">
+                    <option value="mid">A medias</option>
+                    <option value="new">Recién empezado</option>
+                    <option value="done">Completado</option>
+                  </select></div>
+                <div id="evPreview" inert></div>
+              </aside>
             </div>
-            <div class="card" style="margin-top: 10px">
-              <div class="card-head">
-                <h3>🔁 Repetición automática</h3>
-                <span class="muted"
-                  >Opcional: el evento se reactiva solo, sin tocar nada</span
-                >
-              </div>
-              <div class="form-grid">
-                <label
-                  >Repetición<select id="evRecType">
-                    <option value="none">
-                      Ninguna (usar Inicio/Fin de arriba)
-                    </option>
-                    <option value="weekly">Semanal (ciertos días)</option>
-                    <option value="interval">Cada N días</option>
-                  </select></label
-                >
-                <label
-                  >Hora de inicio (0-23)<input
-                    id="evRecHour"
-                    type="number"
-                    min="0"
-                    max="23"
-                    value="0"
-                /></label>
-                <label
-                  >Duración (horas)<input
-                    id="evRecDuration"
-                    type="number"
-                    min="1"
-                    max="336"
-                    value="24"
-                /></label>
-                <label id="evRecEveryWrap"
-                  >Cada cuántos días<input
-                    id="evRecEvery"
-                    type="number"
-                    min="1"
-                    max="365"
-                    value="7"
-                /></label>
-                <label id="evRecAnchorWrap"
-                  >Fecha de referencia<input
-                    id="evRecAnchor"
-                    type="datetime-local"
-                /></label>
-              </div>
-              <div id="evRecDaysWrap" class="row wrap">
-                <span class="muted" style="width: 100%">Días (semanal):</span>
-                <label class="check"
-                  ><input type="checkbox" class="evRecDay" value="0" />
-                  Dom</label
-                >
-                <label class="check"
-                  ><input type="checkbox" class="evRecDay" value="1" />
-                  Lun</label
-                >
-                <label class="check"
-                  ><input type="checkbox" class="evRecDay" value="2" />
-                  Mar</label
-                >
-                <label class="check"
-                  ><input type="checkbox" class="evRecDay" value="3" />
-                  Mié</label
-                >
-                <label class="check"
-                  ><input type="checkbox" class="evRecDay" value="4" />
-                  Jue</label
-                >
-                <label class="check"
-                  ><input type="checkbox" class="evRecDay" value="5" />
-                  Vie</label
-                >
-                <label class="check"
-                  ><input type="checkbox" class="evRecDay" value="6" />
-                  Sáb</label
-                >
-              </div>
-            </div>
-            <div class="card" style="margin-top: 10px">
-              <div class="card-head">
-                <h3>🏆 Reto especial</h3>
-                <span class="muted"
-                  >Mapa exclusivo y/o meta comunitaria (opcional)</span
-                >
-              </div>
-              <div class="form-grid">
-                <label
-                  >Mapa exclusivo gratis mientras dure (vacío = ninguno)<input
-                    id="evExclusiveMap"
-                    list="evMapList"
-                    placeholder="id del mapa, p. ej. biolum"
-                /></label>
-                <datalist id="evMapList"></datalist>
-                <label
-                  >Meta comunitaria: métrica<select id="evCgMetric">
-                    <option value="">Ninguna</option>
-                    <option value="runs">Partidas jugadas</option>
-                    <option value="pipes">Tubos superados</option>
-                    <option value="coins">Monedas recogidas</option>
-                  </select></label
-                >
-              </div>
-              <div class="row wrap" style="margin-top: 6px">
-                <input
-                  id="evCgTierAt"
-                  type="number"
-                  min="1"
-                  placeholder="Meta (p. ej. 5000)"
-                  style="max-width: 160px"
-                /><input
-                  id="evCgTierCoins"
-                  type="number"
-                  min="0"
-                  placeholder="🪙"
-                  style="max-width: 90px"
-                /><input
-                  id="evCgTierParts"
-                  type="number"
-                  min="0"
-                  placeholder="🔩"
-                  style="max-width: 90px"
-                /><input
-                  id="evCgTierShields"
-                  type="number"
-                  min="0"
-                  placeholder="🛡️"
-                  style="max-width: 90px"
-                /><button class="btn small" id="evCgPickReward" type="button">
-                  🎁 + objetos
-                </button>
-                <span class="muted" id="evCgPendingReward"
-                  >Sin objetos elegidos</span
-                ><button class="btn small" id="evCgAddTier" type="button">
-                  + Añadir tramo
-                </button>
-              </div>
-              <div id="evCgTiersList" class="reward-chips">
-                <span class="muted">Sin tramos definidos</span>
-              </div>
-            </div>
-            <div class="row wrap">
-              <button class="btn primary" id="evSave">Publicar evento</button
-              ><button class="btn ghost" id="evClear">Limpiar formulario</button
-              ><button class="btn" id="evDup">Duplicar último</button
-              ><button class="btn" id="evToggle">
-                Activar/desactivar módulo
-              </button>
-            </div>
-            <div class="table-wrap">
-              <table id="eventsTable">
-                <thead>
-                  <tr>
-                    <th>Nombre</th>
-                    <th>Tipo</th>
-                    <th>Descripción</th>
-                    <th>Recompensa</th>
-                    <th>Estado</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody></tbody>
-              </table>
+            <div class="row wrap ev-save">
+              <button class="btn primary" id="evSave" type="button">Publicar evento</button>
+              <button class="btn ghost" id="evClear" type="button">Cancelar</button>
             </div>
           </div>
         </section>
@@ -2905,6 +2783,7 @@
     </div>
 
     <script src="game/data.js"></script>
+    <script src="game/events.js"></script>
     <script src="game/entities.js"></script>
     <script src="game/fx.js"></script>
     <script type="module" src="app.js"></script>

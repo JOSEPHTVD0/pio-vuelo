@@ -975,9 +975,44 @@ window.UI = (function () {
     const h = Math.floor((ms % 86400000) / 3600000);
     return d > 0 ? d + ' d ' + h + ' h' : h + ' h ' + Math.floor((ms % 3600000) / 60000) + ' min';
   }
+  // Evento del panel en la portada: el que tenga premios listos o el primero.
+  function paintHomeEvent() {
+    const ref = document.getElementById('homeTutorial');
+    if (!ref || !ref.parentNode) return;
+    let el = document.getElementById('homeEventCard');
+    const list = activeRemoteEvents();
+    const ev = list.find((e) => SAVE.eventsReady([e])) || list[0];
+    if (!ev) {
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement('button');
+      el.id = 'homeEventCard';
+      el.className = 'home-theme';
+      el.onclick = () => {
+        SND.sfx.click();
+        openGeneric('events');
+      };
+      ref.parentNode.insertBefore(el, ref.nextSibling);
+    }
+    const sty = EVT.STYLES[ev.style];
+    el.style.setProperty('--ac', sty.c[0]);
+    el.style.setProperty('--ac2', sty.c[1]);
+    const ready = SAVE.eventsReady([ev]);
+    const info = SAVE.eventInfo(ev);
+    const doneN = ev.missions.filter((m) => info.missions[m.id].done).length;
+    const bits = [];
+    if (ready) bits.push('🎁 ' + (ready === 1 ? '1 premio por reclamar' : ready + ' premios por reclamar'));
+    else if (ev.missions.length) bits.push('🎯 ' + doneN + ' / ' + ev.missions.length + ' misiones');
+    else bits.push(ev.desc || EVT.KINDS[ev.kind].what);
+    if (ev.win && ev.win.end) bits.push('quedan ' + EVT.left(ev.win.end - Date.now()));
+    el.innerHTML = '<span class="ht-ico">' + esc(ev.icon) + '</span><span class="ht-txt"><b>' + esc(ev.name) + '</b><small>' + esc(bits.join(' · ')) + '</small></span><span class="ht-go">›</span>';
+  }
   function paintHomeTheme() {
     const home = document.getElementById('screen-home');
     if (!home) return;
+    paintHomeEvent();
     let el = document.getElementById('homeThemeCard');
     const a = DAT.activeTheme && DAT.activeTheme();
     if (!a) {
@@ -1029,10 +1064,20 @@ window.UI = (function () {
     const info = SAVE.themeInfo();
     const coins = info ? info.coins : 0;
     const max = th.tiers[th.tiers.length - 1].need;
-    let h = '<h3>' + th.icon + ' EVENTO DE ' + esc(th.name.toUpperCase()) + '</h3>' +
-      '<div class="set-note">' + esc(th.blurb) + ' Recoge monedas en vuelo para ganar premios. ⏳ Quedan <b>' + fmtThemeLeft(Math.max(0, a.end - Date.now())) + '</b>.</div>' +
-      '<div class="th-bar"><i style="width:' + Math.min(100, Math.round((coins / max) * 100)) + '%"></i><span>' + coins + ' / ' + max + ' 🪙</span></div>';
-    card.innerHTML = h;
+    card.className = 'evx';
+    card.style.setProperty('--e1', th.accent2);
+    card.style.setProperty('--e2', th.accent);
+    card.style.setProperty('--e3', '#ffd54a');
+    const next = th.tiers.find((t, i) => coins < t.need && info.claimed.indexOf(i) === -1);
+    card.innerHTML =
+      EVT.banner({ icon: th.icon, name: 'Evento de ' + th.name, desc: th.blurb, tags: ['🎪 Temporada'], c: [th.accent2, th.accent, '#ffd54a'], fx: th.fx, until: a.end }) +
+      '<div class="evx-body"><h4>📖 Qué hacer</h4><ol class="evx-steps">' +
+      '<li><i>🪙</i><div><b>Recoge monedas en vuelo</b><p>Cada moneda que ganas jugando suma para el evento, en cualquier modo. No se gastan.</p></div></li>' +
+      '<li><i>🎁</i><div><b>Reclama cada premio</b><p>Al llegar a cada meta, toca su casilla. Hazlo antes de que termine la cuenta atrás.</p></div></li></ol>' +
+      '<h4>🎯 Tu progreso <span class="evx-count">' + coins + ' / ' + max + ' 🪙</span></h4>' +
+      '<div class="th-bar"><i style="width:' + Math.min(100, Math.round((coins / max) * 100)) + '%"></i><span>' +
+      (next ? 'Te faltan ' + (next.need - coins) + ' 🪙 para el próximo premio' : '¡Todos los premios alcanzados!') + '</span></div></div>';
+    const inner = card.querySelector('.evx-body');
     const tiers = document.createElement('div');
     tiers.className = 'th-tiers';
     th.tiers.forEach((t, i) => {
@@ -1056,10 +1101,10 @@ const rw = rewardParts(t)[0];
       };
       tiers.appendChild(b);
     });
-    card.appendChild(tiers);
+    inner.appendChild(tiers);
     const sh = document.createElement('div');
     sh.className = 'th-shop';
-    sh.innerHTML = '<h4>🛍️ Tienda de temporada <small>(solo mientras dura)</small></h4>';
+    sh.innerHTML = '<h4>🛍️ Tienda de temporada</h4><p class="set-note">Estos artículos se compran con tus monedas y solo están a la venta mientras dura el evento. Lo que compres es tuyo para siempre.</p>';
     const grid = document.createElement('div');
     grid.className = 'th-grid';
     const s = SAVE.get();
@@ -1100,7 +1145,7 @@ const rw = rewardParts(t)[0];
       });
     });
     sh.appendChild(grid);
-    if (grid.children.length) card.appendChild(sh);
+    if (grid.children.length) inner.appendChild(sh);
     return card;
   }
 
@@ -1221,8 +1266,9 @@ const rw = rewardParts(t)[0];
     if (nav) nav.classList.toggle('hidden', !eventsEnabled());
     const el = document.getElementById('badgeEvents');
     if (!el) return;
-    const n = activeRemoteEvents().length;
-    el.textContent = n > 99 ? '99+' : String(n);
+    const ready = SAVE.get && SAVE.get() ? SAVE.eventsReady(activeRemoteEvents()) : 0;
+    const n = ready || activeRemoteEvents().length;
+    el.textContent = n > 99 ? '99+' : ready ? '🎁' + ready : String(n);
     el.classList.toggle('hidden', !n);
   }
 
@@ -1306,11 +1352,11 @@ const rw = rewardParts(t)[0];
         action: 'news',
       });
     const events = activeRemoteEvents();
-    if (events.length) {
-      var extra = events.length > 1 ? ' +' + (events.length - 1) + ')' : '';
+    const ready = SAVE.eventsReady(events); // sin premios basta con la tarjeta de la portada
+    if (ready) {
       out.push({
-        icon: '🎪',
-        text: events[0].name + extra,
+        icon: '🎁',
+        text: ready === 1 ? 'Tienes 1 premio de evento por reclamar' : 'Tienes ' + ready + ' premios de evento por reclamar',
         kind: 'good',
         action: 'events',
       });
@@ -8183,246 +8229,113 @@ const rw = rewardParts(t)[0];
   }
 
   /* ---------- AYUDA ---------- */
+  // Progreso de las metas comunitarias ya leído de la nube, por evento.
+  const communityProg = {};
+  function evCard(ev, soon) {
+    const st = soon ? {} : SAVE.eventInfo(ev);
+    if (ev.communityGoal) {
+      st.community = soon ? null : communityProg[ev.id];
+      st.tiersClaimed = ev.communityGoal.tiers.map((t, i) => SAVE.communityTierClaimed(ev.id, i));
+    }
+    return EVT.card(ev, st, { soon: soon, art: (type, def, w, h) => itemCanvas(type, def, w, h, h * 0.29), on: evAction });
+  }
+  function evAction(act, id, ev) {
+    SND.sfx.click();
+    if (act === 'go') {
+      if (id === 'play') {
+        closeGeneric();
+        showModePick();
+      } else if (id === 'daily') {
+        closeGeneric();
+        openDailyStreak();
+      } else openGeneric(id);
+      return;
+    }
+    if (act === 'map') {
+      if (SAVE.get().map === ev.exclusiveMapId) return toast('Ya estás usando este mapa', 'info');
+      SAVE.equipEventMap(ev.exclusiveMapId);
+      refreshHome();
+      toast('🗺️ Mapa listo: ' + DAT.getMap(ev.exclusiveMapId).name, 'good');
+      return;
+    }
+    // El evento pudo terminar o cambiar con la pantalla abierta.
+    const live = activeRemoteEvents().find((e) => e.id === ev.id);
+    if (!live || (live.win && live.win.end && live.win.end < Date.now())) {
+      toast('Este evento ya terminó', 'info');
+      return keepPlace(renderEvents);
+    }
+    let r = null;
+    if (act === 'mission') r = SAVE.claimEventMission(live, id);
+    else if (act === 'prize') r = SAVE.claimEvent(live) && live;
+    else if (act === 'tier') {
+      const t = live.communityGoal && live.communityGoal.tiers[Number(id)];
+      r = t && communityProg[live.id] >= t.at && SAVE.claimCommunityTier(live.id, Number(id), t.reward) && t.reward;
+    }
+    if (!r) return toast('Esta recompensa todavía no está lista', 'info');
+    SND.sfx.power();
+    toast('🎁 ' + EVT.rewardList(r).map((p) => p.name).join(' · '), 'good');
+    keepPlace(renderEvents);
+    $('genCoins').textContent = SAVE.get().coins;
+    refreshHome();
+    updateEventBadge();
+  }
   function renderEvents() {
     const body = $('genBody');
     body.innerHTML = '';
-    const card = document.createElement('div');
-    card.className = 'prog-card';
     const list = activeRemoteEvents();
-    const notice = remoteConfig && remoteConfig.notice ? String(remoteConfig.notice) : '';
-    const maint = remoteConfig && remoteConfig.maintenance;
-    const ban = remoteBan && remoteBan.active;
-    let h = '<h3>🎪 EVENTOS Y AVISOS</h3>';
-    try {
-      body.appendChild(themeCard());
-    } catch (e) {}
-    if (!eventsEnabled())
-      h +=
-        '<div class="set-note" style="border-left:4px solid #f59e0b">Los eventos están desactivados temporalmente.</div>';
-    if (ban)
-      h +=
-        '<div class="set-note" style="border-left:4px solid #ef4444">⛔ Tu cuenta está bloqueada. ' +
-        (remoteBan.reason ? 'Motivo: ' + remoteBan.reason : 'Contacta al equipo.') +
-        '</div>';
-    if (maint)
-      h +=
-        '<div class="set-note" style="border-left:4px solid #f59e0b">🛠️ ' +
-        esc(
-          remoteConfig.maintenanceMsg ||
-            'El juego está en mantenimiento. Algunas funciones pueden no estar disponibles.',
-        ) +
-        '</div>';
-    if (!maint && remoteConfig && remoteConfig.maintenanceShop)
-      h +=
-        '<div class="set-note" style="border-left:4px solid #f59e0b">🛒 ' +
-        esc(remoteConfig.maintenanceMsg || 'La tienda está en mantenimiento por ahora.') +
-        '</div>';
-    if (!maint && remoteConfig && remoteConfig.maintenanceMaps)
-      h +=
-        '<div class="set-note" style="border-left:4px solid #f59e0b">🗺️ ' +
-        esc(remoteConfig.maintenanceMsg || 'Los mapas están en mantenimiento por ahora.') +
-        '</div>';
-    if (notice)
-      h += '<div class="set-note" style="border-left:4px solid #4ea1ff">📢 ' + notice + '</div>';
-    if (!list.length) {
-      h += '<div class="set-note">No hay eventos activos ahora mismo. Vuelve más tarde.</div>';
-    } else {
-      h += '<div class="map-grid">';
-      list.forEach((ev) => {
-        const reward = [];
-        if (ev.coins) reward.push('+' + ev.coins + ' monedas');
-        if (ev.xp) reward.push('+' + ev.xp + ' XP');
-        const mult = Math.max(1, Number(ev.mult) || 1);
-        if (mult > 1) reward.push('x' + mult + ' monedas en partidas');
-        // Recompensas de catálogo (skins/sombreros/estelas/herramientas) elegidas
-        // con el selector múltiple del panel de admin.
-        const rewardItems = Array.isArray(ev.rewards) ? ev.rewards : [];
-        rewardItems.forEach((r) => {
-          const ico =
-            r.type === 'hat' ? '🎩' : r.type === 'fx' ? '💫' : r.type === 'tool' ? '🎒' : '🐤';
-          const def =
-            r.type === 'skin'
-              ? DAT.getSkin(r.id)
-              : r.type === 'hat'
-                ? DAT.getHat(r.id)
-                : r.type === 'fx'
-                  ? DAT.getFx(r.id)
-                  : DAT.getTool(r.id);
-          if (def)
-            reward.push(
-              ico + ' ' + esc(def.name) + (r.type === 'tool' && r.qty > 1 ? ' x' + r.qty : ''),
-            );
-        });
-        const hasReward = !!(ev.coins || ev.xp || rewardItems.length);
-        const claimed = hasReward && SAVE.eventClaimed && SAVE.eventClaimed(ev.id);
-        const mapDef = ev.exclusiveMapId ? DAT.getMap(ev.exclusiveMapId) : null;
-        h +=
-          '<div class="map-card active">' +
-          '<div class="mname">' +
-          (ev.icon || '🎉') +
-          ' ' +
-          ev.name +
-          '</div>' +
-          '<div class="mneed">' +
-          (ev.desc || 'Evento especial') +
-          '</div>' +
-          '<div class="mstate">Tipo: ' +
-          (ev.kind || 'evento') +
-          (reward.length ? ' · ' + reward.join(' · ') : '') +
-          '</div>' +
-          (rewardItems.some((r) => r.type !== 'tool') ? '<div class="ev-arts" data-ev-arts="' + esc(ev.id) + '"></div>' : '') +
-          (mapDef
-            ? '<div class="mstate">🗺️ Mapa exclusivo gratis: ' +
-              mapDef.icon +
-              ' ' +
-              mapDef.name +
-              '</div>'
-            : '') +
-          (ev.communityGoal
-            ? '<div class="ev-community" data-ev-community="' +
-              ev.id +
-              '"><div class="set-note">Cargando progreso de la comunidad…</div></div>'
-            : '') +
-          (hasReward
-            ? '<button class="btn small' +
-              (claimed ? ' btn-ghost' : '') +
-              '" data-ev-claim="' +
-              ev.id +
-              '"' +
-              (claimed ? ' disabled' : '') +
-              '>' +
-              (claimed ? '✓ Reclamado' : 'Reclamar recompensa') +
-              '</button>'
-            : '') +
-          '</div>';
-      });
-      h += '</div>';
+    const soon = eventsEnabled() && window.CLOUD && CLOUD.upcomingEvents ? CLOUD.upcomingEvents() : [];
+    const cfg = remoteConfig || {};
+    const theme = DAT.activeTheme && DAT.activeTheme();
+    const add = (cls, html) => {
+      const d = document.createElement('div');
+      d.className = cls;
+      d.innerHTML = html;
+      body.appendChild(d);
+      return d;
+    };
+    const note = (color, text) => (add('set-note', text).style.borderLeft = '4px solid ' + color);
+    if (remoteBan && remoteBan.active)
+      note('#ef4444', '⛔ Tu cuenta está bloqueada. ' + (remoteBan.reason ? 'Motivo: ' + esc(remoteBan.reason) : 'Contacta al equipo.'));
+    if (cfg.maintenance) note('#f59e0b', '🛠️ ' + esc(cfg.maintenanceMsg || 'El juego está en mantenimiento. Algunas funciones pueden no estar disponibles.'));
+    else {
+      if (cfg.maintenanceShop) note('#f59e0b', '🛒 ' + esc(cfg.maintenanceMsg || 'La tienda está en mantenimiento por ahora.'));
+      if (cfg.maintenanceMaps) note('#f59e0b', '🗺️ ' + esc(cfg.maintenanceMsg || 'Los mapas están en mantenimiento por ahora.'));
     }
-    h +=
-      '<div class="set-note" style="margin-top:10px">Los eventos se actualizan desde el panel de control.</div>';
-    card.innerHTML = h;
-    body.appendChild(card);
-    card.querySelectorAll('[data-ev-arts]').forEach((box) => {
-      const ev = activeRemoteEvents().find((e) => e.id === box.dataset.evArts);
-      rewardParts({ items: (ev && ev.rewards) || [], parts: 0 }).forEach((p) => {
-        if (!p.def || p.type === 'tool') return;
-        const f = document.createElement('figure');
-        f.append(itemCanvas(p.type, p.def, 88, 60, 16));
-        const n = document.createElement('figcaption');
-        n.textContent = p.name;
-        f.append(n);
-        box.append(f);
-      });
-    });
-    card.querySelectorAll('[data-ev-claim]').forEach((btn) => {
-      btn.onclick = () => {
-        const ev = list.find((e) => e.id === btn.dataset.evClaim);
-        if (!ev) return;
-        const r = SAVE.claimEvent && SAVE.claimEvent(ev);
-        if (!r) {
-          toast('Ya reclamaste este evento');
-          return;
-        }
-        SND.sfx.coin && SND.sfx.coin();
-        const parts = [];
-        if (r.coins) parts.push('+' + r.coins + ' 🪙');
-        if (r.xp) parts.push('+' + r.xp + ' XP');
-        if (Array.isArray(r.items)) parts.push.apply(parts, r.items);
-        toast('🎉 ' + (parts.join(' · ') || 'Recompensa reclamada'));
-        keepPlace(renderEvents);
-        refreshHome();
-      };
-    });
-    // Metas comunitarias: el progreso es de TODOS los jugadores juntos, así
-    // que se pide a la nube (no hay forma de calcularlo solo con el save
-    // local). Si no hay nube configurada, simplemente no se muestra barra.
+    if (cfg.notice) note('#4ea1ff', '📢 ' + esc(cfg.notice));
+    if (!eventsEnabled()) note('#f59e0b', 'Los eventos especiales están en pausa por ahora.');
+
+    const ready = SAVE.eventsReady(list);
+    const total = list.length + (theme ? 1 : 0);
+    add('evx-sum',
+      '<span>🎪 ' + (total === 1 ? '1 evento en curso' : total + ' eventos en curso') + '</span>' +
+      (ready ? '<span class="hot">🎁 ' + (ready === 1 ? '1 premio por reclamar' : ready + ' premios por reclamar') + '</span>' : '') +
+      (soon.length ? '<span>📅 ' + (soon.length === 1 ? '1 próximo' : soon.length + ' próximos') + '</span>' : ''));
+
+    // Con premios listos primero; el resto conserva su orden.
     list
-      .filter((ev) => ev.communityGoal)
-      .forEach((ev) => {
-        const holder = card.querySelector('[data-ev-community="' + ev.id + '"]');
-        if (!holder || !window.CLOUD || typeof CLOUD.fetchEventCommunityProgress !== 'function')
-          return;
-        CLOUD.fetchEventCommunityProgress(ev.id).then((progress) => {
-          if (!holder.isConnected) return;
-          const goal = ev.communityGoal;
-          const metricLabel =
-            goal.metric === 'runs'
-              ? 'partidas jugadas'
-              : goal.metric === 'pipes'
-                ? 'tubos superados'
-                : 'monedas recogidas';
-          const topAt = goal.tiers[goal.tiers.length - 1].at;
-          const pct = Math.max(0, Math.min(100, Math.round((progress / topAt) * 100)));
-          let th =
-            '<div class="set-note">🤝 Meta comunitaria: ' +
-            progress.toLocaleString() +
-            ' / ' +
-            topAt.toLocaleString() +
-            ' ' +
-            metricLabel +
-            '</div>' +
-            '<div class="ev-bar"><div class="ev-bar-fill" style="width:' +
-            pct +
-            '%"></div></div>';
-          goal.tiers.forEach((t, i) => {
-            const reached = progress >= t.at;
-            const tClaimed =
-              reached && SAVE.communityTierClaimed && SAVE.communityTierClaimed(ev.id, i);
-            const bits = [];
-            if (t.reward.coins) bits.push('+' + t.reward.coins + ' 🪙');
-            if (t.reward.parts) bits.push('+' + t.reward.parts + ' 🔩');
-            if (t.reward.shields) bits.push('+' + t.reward.shields + ' 🛡️');
-            (t.reward.items || []).forEach((it) => {
-              const def =
-                it.type === 'skin'
-                  ? DAT.getSkin(it.id)
-                  : it.type === 'hat'
-                    ? DAT.getHat(it.id)
-                    : it.type === 'fx'
-                      ? DAT.getFx(it.id)
-                      : DAT.getTool(it.id);
-              if (def) bits.push(def.name + (it.qty > 1 ? ' x' + it.qty : ''));
-            });
-            th +=
-              '<div class="row" style="align-items:center;gap:8px;margin-top:4px">' +
-              '<span class="muted" style="flex:1">Tramo ' +
-              t.at.toLocaleString() +
-              ': ' +
-              (bits.join(' · ') || 'Recompensa') +
-              '</span>' +
-              (reached
-                ? '<button class="btn small' +
-                  (tClaimed ? ' btn-ghost' : '') +
-                  '" data-ev-tier-claim="' +
-                  ev.id +
-                  '|' +
-                  i +
-                  '"' +
-                  (tClaimed ? ' disabled' : '') +
-                  '>' +
-                  (tClaimed ? '✓' : 'Reclamar') +
-                  '</button>'
-                : '<span class="muted">🔒</span>') +
-              '</div>';
-          });
-          holder.innerHTML = th;
-          holder.querySelectorAll('[data-ev-tier-claim]').forEach((btn) => {
-            btn.onclick = () => {
-              const [eid, idxStr] = btn.dataset.evTierClaim.split('|');
-              const idx = Number(idxStr);
-              const tier = goal.tiers[idx];
-              if (!tier) return;
-              const ok = SAVE.claimCommunityTier && SAVE.claimCommunityTier(eid, idx, tier.reward);
-              if (!ok) {
-                toast('Ya reclamaste este tramo');
-                return;
-              }
-              SND.sfx.coin && SND.sfx.coin();
-              toast('🤝 ¡Recompensa de la comunidad reclamada!', 'good');
-              keepPlace(renderEvents);
-              refreshHome();
-            };
-          });
+      .map((ev, i) => ({ ev: ev, i: i, r: SAVE.eventsReady([ev]) ? 0 : 1 }))
+      .sort((a, b) => a.r - b.r || a.i - b.i)
+      .forEach((x) => body.appendChild(evCard(x.ev)));
+    try {
+      if (theme) body.appendChild(themeCard());
+    } catch (e) {}
+    if (!total) add('evx-empty', '<span style="font-size:40px">🎪</span><b>No hay eventos en curso</b>Los eventos aparecen aquí con sus misiones y premios. Mientras tanto, completa las misiones diarias.');
+    if (soon.length) {
+      add('evx-title', '📅 Próximamente');
+      soon.forEach((ev) => body.appendChild(evCard(ev, true)));
+    }
+    if (!theme && DAT.nextTheme && DAT.nextTheme()) body.appendChild(themeCard());
+    EVT.tick(() => window.dispatchEvent(new CustomEvent('piovuelo:eventend')));
+
+    // Metas comunitarias: el progreso es de TODOS los jugadores, así que se pide
+    // a la nube y solo se redibuja la tarjeta si cambió.
+    if (window.CLOUD && typeof CLOUD.fetchEventCommunityProgress === 'function')
+      list.filter((ev) => ev.communityGoal).forEach((ev) => {
+        CLOUD.fetchEventCommunityProgress(ev.id).then((n) => {
+          if (communityProg[ev.id] === n) return;
+          communityProg[ev.id] = n;
+          const old = body.querySelector('.evx[data-ev="' + CSS.escape(ev.id) + '"]:not(.soon)');
+          if (old && currentGeneric === 'events') old.replaceWith(evCard(ev));
         });
       });
   }

@@ -252,6 +252,7 @@ window.SAVE = (function () {
       specialM: { claimed: [] }, // misiones especiales de temporada (no rotan)
       specialBase: {}, // progreso de 0 para las misiones especiales
       passClaimed: [],
+      eventProg: {}, // progreso de las misiones de eventos (ver trackEvents)
       eventsClaimed: [], // ids de eventos del panel admin ya reclamados (evita duplicar recompensa)
       passSeason: '',
       passSeasonBaseXp: 0, // XP total al empezar la temporada (ver ensurePassSeason)
@@ -496,6 +497,7 @@ window.SAVE = (function () {
         if (!Array.isArray(data.specialM.claimed)) data.specialM.claimed = [];
         if (!data.specialBase || typeof data.specialBase !== 'object') data.specialBase = {};
         if (!Array.isArray(data.eventsClaimed)) data.eventsClaimed = [];
+        if (!data.eventProg || typeof data.eventProg !== 'object' || Array.isArray(data.eventProg)) data.eventProg = {};
         if (data.set && !data.set.artStyle) data.set.artStyle = 'classic';
         // Panel de administración local: rol, auditoría, sanciones y eventos.
         if (!data.admin || typeof data.admin !== 'object')
@@ -981,9 +983,11 @@ window.SAVE = (function () {
   // Multiplicador temporal de monedas publicado por un evento activo del panel
   // (adminEvents.mult). 1 = sin cambio. Se combina con el coinMul normal.
   let eventBoostMult = 1;
-  function setEventBoost(mult) {
-    const m = Number(mult);
-    eventBoostMult = Number.isFinite(m) ? Math.max(1, Math.min(5, m)) : 1;
+  let eventBoostXp = 1;
+  function setEventBoost(mult, xpMult) {
+    const fix = (v) => (Number.isFinite(Number(v)) ? Math.max(1, Math.min(5, Number(v))) : 1);
+    eventBoostMult = fix(mult);
+    eventBoostXp = fix(xpMult);
   }
   function getEventBoost() {
     return eventBoostMult;
@@ -991,9 +995,10 @@ window.SAVE = (function () {
   function tuning() {
     const base = (data && data.tuning) || {};
     const t = remoteTuning ? Object.assign({}, base, remoteTuning) : base;
-    if (eventBoostMult > 1) {
+    if (eventBoostMult > 1 || eventBoostXp > 1) {
       return Object.assign({}, t, {
         coinMul: (num(t.coinMul) > 0 ? num(t.coinMul) : 1) * eventBoostMult,
+        xpMul: (num(t.xpMul) > 0 ? num(t.xpMul) : 1) * eventBoostXp,
       });
     }
     return t;
@@ -1207,6 +1212,11 @@ window.SAVE = (function () {
         (num(t.coinMul) > 0 ? num(t.coinMul) : 1),
     );
     if (playBonus > 0) addCoins(playBonus);
+    trackedEvents.forEach((ev) => {
+      const st = eventState(ev);
+      st.s = Math.max(num(st.s), Math.floor(num(score)));
+    });
+    setTimeout(announceEventMissions, 700); // tras sumar los contadores de la partida
     return isRecord;
   }
 
@@ -2179,9 +2189,94 @@ window.SAVE = (function () {
   /* Eventos publicados desde el panel admin (colección adminEvents).
      Antes solo se mostraban como aviso: la recompensa nunca se entregaba.
      Se reclama una sola vez por evento (por id), igual que las misiones. */
-  function eventClaimed(id) {
+  function eventClaimed(ev) {
     if (!Array.isArray(data.eventsClaimed)) data.eventsClaimed = [];
-    return data.eventsClaimed.indexOf(id) !== -1;
+    return data.eventsClaimed.indexOf(typeof ev === 'string' ? ev : eventKey(ev)) !== -1;
+  }
+  /* Misiones de un evento. De cada contador del juego se guarda el valor que
+     tenía al empezar (b) y el progreso es la diferencia; s = mejor puntuación,
+     c = misiones cobradas, n = misiones ya avisadas. En un evento que se repite,
+     cada repetición tiene su propia clave y empieza de cero. */
+  let trackedEvents = [];
+  function eventKey(ev) {
+    return ev.recurrence && ev.missions && ev.missions.length && ev.win ? ev.id + '@' + ev.win.start : ev.id;
+  }
+  function eventStat(metric) {
+    return num(data.stats[EVT.METRICS[metric].stat]);
+  }
+  function eventState(ev) {
+    const k = eventKey(ev);
+    if (!data.eventProg[k]) data.eventProg[k] = { b: {}, c: [], n: [], s: 0 };
+    const st = data.eventProg[k];
+    st.at = Date.now();
+    ev.missions.forEach((m) => {
+      if (!EVT.METRICS[m.metric].stat) return;
+      const now = eventStat(m.metric);
+      // Un contador menor que el guardado es un progreso reiniciado.
+      if (st.b[m.metric] == null || st.b[m.metric] > now) st.b[m.metric] = now;
+    });
+    return st;
+  }
+  // Eventos en curso: fija el punto de partida de cada misión.
+  function trackEvents(list) {
+    trackedEvents = (list || []).filter((ev) => ev.missions && ev.missions.length);
+    if (!data) return;
+    const before = Object.keys(data.eventProg).length;
+    trackedEvents.forEach(eventState);
+    const keys = Object.keys(data.eventProg);
+    keys.forEach((k) => {
+      if (Date.now() - num(data.eventProg[k].at) > 90 * 86400000) delete data.eventProg[k];
+    });
+    if (keys.length !== before) scheduleSave();
+  }
+  function eventMissionState(ev, m) {
+    const st = eventState(ev);
+    const k = EVT.METRICS[m.metric];
+    const raw = k.stat ? Math.max(0, eventStat(m.metric) - num(st.b[m.metric])) : num(st.s);
+    const claimed = st.c.indexOf(m.id) !== -1;
+    const have = claimed ? m.goal : Math.min(m.goal, Math.floor(raw / (k.div || 1)));
+    return { have: have, done: have >= m.goal, claimed: claimed };
+  }
+  function eventInfo(ev) {
+    const missions = {};
+    ev.missions.forEach((m) => (missions[m.id] = eventMissionState(ev, m)));
+    const has = !!(ev.coins || ev.xp || ev.rewards.length);
+    const claimed = has && eventClaimed(ev);
+    const left = ev.needsAll ? ev.missions.filter((m) => !missions[m.id].done).length : 0;
+    return { missions: missions, prize: { claimed: claimed, left: left, ready: has && !claimed && !left } };
+  }
+  // Premios de eventos listos para reclamar (sin contar metas comunitarias).
+  function eventsReady(list) {
+    return (list || []).reduce((n, ev) => {
+      const i = eventInfo(ev);
+      return n + (i.prize.ready ? 1 : 0) + ev.missions.filter((m) => m.reward && i.missions[m.id].done && !i.missions[m.id].claimed).length;
+    }, 0);
+  }
+  function announceEventMissions() {
+    const fresh = [];
+    trackedEvents.forEach((ev) => {
+      const st = eventState(ev);
+      ev.missions.forEach((m) => {
+        if (st.n.indexOf(m.id) !== -1 || !eventMissionState(ev, m).done) return;
+        st.n.push(m.id);
+        fresh.push(EVT.missionTitle(m));
+      });
+    });
+    if (!fresh.length) return;
+    scheduleSave();
+    if (window.UI && UI.toast) UI.toast('🎯 ' + (fresh.length === 1 ? 'Misión de evento completada: ' + fresh[0] : fresh.length + ' misiones de evento completadas'), 'good');
+  }
+  function claimEventMission(ev, id) {
+    const m = ev && ev.missions.find((x) => x.id === id);
+    if (!m || !m.reward) return null;
+    const s = eventMissionState(ev, m);
+    if (!s.done || s.claimed) return null;
+    eventState(ev).c.push(m.id);
+    if (m.reward.xp) addXp(m.reward.xp);
+    grantReward(m.reward);
+    pushHistory('recompensa', ev.name, EVT.missionTitle(m));
+    save();
+    return m.reward;
   }
   // Recompensas de catálogo elegidas en el panel (selección múltiple de
   // Eventos/Pases): cada entrada es { type: 'skin'|'hat'|'fx'|'tool', id, qty }.
@@ -2235,12 +2330,13 @@ window.SAVE = (function () {
   function claimEvent(ev) {
     if (!ev || !ev.id) return null;
     if (!Array.isArray(data.eventsClaimed)) data.eventsClaimed = [];
-    if (data.eventsClaimed.indexOf(ev.id) !== -1) return null;
+    if (eventClaimed(ev)) return null;
+    if (ev.needsAll && eventInfo(ev).prize.left) return null;
     const coins = Math.max(0, Number(ev.coins) || 0);
     const xp = Math.max(0, Number(ev.xp) || 0);
     const rewardsIn = Array.isArray(ev.rewards) ? ev.rewards : [];
     if (!coins && !xp && !rewardsIn.length) return null;
-    data.eventsClaimed.push(ev.id);
+    data.eventsClaimed.push(eventKey(ev));
     if (data.eventsClaimed.length > 200) data.eventsClaimed.shift();
     if (coins) addCoins(coins);
     if (xp) addXp(xp);
@@ -2266,6 +2362,7 @@ window.SAVE = (function () {
     if (!Array.isArray(data.communityClaimed)) data.communityClaimed = [];
     const key = eventId + ':' + tierIdx;
     if (data.communityClaimed.indexOf(key) !== -1) return null;
+    if (reward.xp) addXp(reward.xp);
     data.communityClaimed.push(key);
     if (data.communityClaimed.length > 300) data.communityClaimed.shift();
     grantReward(reward);
@@ -3025,6 +3122,10 @@ window.SAVE = (function () {
     claimEvent,
     applyCouponResult,
     eventClaimed,
+    trackEvents,
+    eventInfo,
+    eventsReady,
+    claimEventMission,
     setEventBoost,
     getEventBoost,
     isShopMaintenance,

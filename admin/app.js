@@ -855,12 +855,7 @@ async function loadDashboard() {
       ],
     );
     const now = Date.now();
-    const activeEvents = events.docs.filter((d) => {
-      const e = d.data();
-      return (
-        e.active !== false && (!e.start || num(e.start) <= now) && (!e.end || num(e.end) >= now)
-      );
-    }).length;
+    const activeEvents = events.docs.filter((d) => evStatus({ id: d.id, ...d.data() }).k === 'live').length;
     const activeSanctions = sanctions.docs.filter((d) => {
       const s = d.data();
       return !s.until || num(s.until) >= now;
@@ -1016,8 +1011,7 @@ async function loadAnalytics() {
           () => null,
         );
         const progress = snap && snap.exists() ? num(snap.data().progress) : 0;
-        const live =
-          e.active !== false && (!e.start || num(e.start) <= now) && (!e.end || num(e.end) >= now);
+        const live = evStatus(e).k === 'live';
         return {
           name: e.name || e.id,
           progress,
@@ -2945,506 +2939,516 @@ async function undoAudit(i) {
 
 /* ==================================================================
    EVENTOS
+   La lectura del documento, los textos y la tarjeta son los del juego
+   (game/events.js): la vista previa es exactamente lo que verá el jugador.
    ================================================================== */
+EVT.lookup = artDef;
+const DAY_MS = 86400000;
 let evEditing = null;
+let evRows = [];
+let evFilter = '';
 let evRewards = [];
-function renderEvRewardChips() {
-  $('evRewardChips').innerHTML = evRewards.length
-    ? evRewards
-        .map((r) => {
-          return itemChip(r, qtyText(r));
+let evMissions = []; // [{id, metric, goal, title, desc, reward}]
+let evCgTiers = []; // [{at, reward}]
+let evStyle = ''; // '' = el color propio del tipo
+
+const evArt = (type, def, w, h) => {
+  const t = document.createElement('template');
+  t.innerHTML = artSlot(type, def.id, w, h);
+  return t.content.firstElementChild;
+};
+// Estado real de un evento, contando las repeticiones.
+function evStatus(raw) {
+  const ev = EVT.normalize(raw, raw.id);
+  const win = EVT.windowOf(ev);
+  if (!ev.active) return { k: 'off', t: '⛔ Apagado', win };
+  if (!win) return { k: 'end', t: '⚪ Terminado', win };
+  return win.live ? { k: 'live', t: '🟢 En curso', win } : { k: 'soon', t: '🔵 Programado', win };
+}
+
+/* --- Premios: monedas, XP, piezas, escudos y objetos en una sola fila --- */
+const RW_FIELDS = [
+  ['coins', '🪙', 'Monedas'],
+  ['xp', '⭐', 'XP'],
+  ['parts', '🔩', 'Piezas'],
+  ['shields', '🛡️', 'Escudos'],
+];
+function rewardRowHtml(r) {
+  return (
+    '<div class="ev-rw"><span class="muted">Premio</span>' +
+    RW_FIELDS.map(([k, ic, n]) => `<label title="${n}">${ic}<input type="number" min="0" data-rk="${k}" aria-label="${n}" value="${num(r[k]) || ''}" placeholder="0" /></label>`).join('') +
+    '<button type="button" class="btn small" data-rk-items>🎁 Objetos</button>' +
+    (r.items || []).map((it) => itemChip(it, qtyText(it))).join('') +
+    '</div>'
+  );
+}
+// Conecta las filas de misiones y de metas: cada campo guarda en su fila.
+function wireRows(box, list, redraw) {
+  box.querySelectorAll('[data-i]').forEach((row) => {
+    const it = list[Number(row.dataset.i)];
+    row.querySelectorAll('[data-f]').forEach((el) => {
+      el.oninput = () => {
+        it[el.dataset.f] = el.type === 'number' ? Math.max(0, Math.floor(num(el.value))) : el.value;
+        if (el.dataset.f === 'metric') redraw();
+      };
+      if (el.dataset.f === 'goal')
+        el.onchange = redraw; // actualiza el título automático
+    });
+    row.querySelectorAll('[data-rk]').forEach((el) => {
+      el.oninput = () => (it.reward[el.dataset.rk] = Math.max(0, Math.floor(num(el.value))));
+    });
+    row.querySelector('[data-rk-items]').onclick = () =>
+      openRewardPicker(it.reward.items || [], (sel) => {
+        it.reward.items = sel;
+        redraw();
+      });
+    row.querySelector('[data-rm]').onclick = () => {
+      list.splice(list.indexOf(it), 1);
+      redraw();
+    };
+  });
+  paintEvPreview();
+}
+const newMissionId = () => 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+function renderEvMissions() {
+  $('evMissionCount').textContent = evMissions.length ? evMissions.length + ' de 8' : '';
+  $('evMissions').innerHTML = evMissions.length
+    ? evMissions
+        .map((m, i) => {
+          const k = EVT.METRICS[m.metric];
+          return `<div class="ev-item" data-i="${i}"><div class="ev-item-h"><span class="ev-n">${k.icon}</span>
+          <label class="grow">Qué hay que hacer<select data-f="metric">${Object.entries(EVT.METRICS)
+            .map(([id, x]) => `<option value="${id}"${id === m.metric ? ' selected' : ''}>${x.icon} ${esc(x.name)}</option>`)
+            .join('')}</select></label>
+          <label class="ev-goal">Cantidad<input type="number" min="1" data-f="goal" value="${num(m.goal)}" /></label>
+          <button type="button" class="btn small danger" data-rm aria-label="Quitar misión">✕</button></div>
+          <p class="muted">ℹ️ ${esc(k.how)} Sugerido: ${k.rec.join(', ')}.</p>
+          <div class="form-grid"><label>Título<input data-f="title" maxlength="60" value="${esc(m.title || '')}" placeholder="${esc(EVT.missionTitle({ metric: m.metric, goal: num(m.goal) || 1 }))}" /></label>
+          <label>Explicación<input data-f="desc" maxlength="160" value="${esc(m.desc || '')}" placeholder="${esc(k.how)}" /></label></div>
+          ${rewardRowHtml(m.reward)}</div>`;
         })
         .join('')
-    : '<span class="muted">Ninguna seleccionada</span>';
+    : '<p class="muted">Sin misiones. Pulsa «Sugerir misiones» para empezar con unas ya explicadas.</p>';
+  wireRows($('evMissions'), evMissions, renderEvMissions);
 }
-$('evPickRewards').onclick = () => {
+function renderEvCgTiers() {
+  evCgTiers.length && ($('evCgStep').open = true);
+  $('evCgTiersList').innerHTML = evCgTiers.length
+    ? evCgTiers
+        .map(
+          (t, i) => `<div class="ev-item" data-i="${i}"><div class="ev-item-h"><span class="ev-n">${i + 1}</span>
+          <label class="grow">Al llegar entre todos a<input type="number" min="1" data-f="at" value="${num(t.at) || ''}" placeholder="5000" /></label>
+          <button type="button" class="btn small danger" data-rm aria-label="Quitar meta">✕</button></div>${rewardRowHtml(t.reward)}</div>`,
+        )
+        .join('')
+    : '<p class="muted">Sin metas. Añade al menos una con su premio.</p>';
+  wireRows($('evCgTiersList'), evCgTiers, renderEvCgTiers);
+}
+function renderEvRewardChips() {
+  $('evRewardChips').innerHTML = evRewards.length
+    ? evRewards.map((r) => itemChip(r, qtyText(r))).join('')
+    : '<span class="muted">Ninguno seleccionado</span>';
+  paintEvPreview();
+}
+$('evPickRewards').onclick = () =>
   openRewardPicker(evRewards, (sel) => {
     evRewards = sel;
     renderEvRewardChips();
   });
+function addMissions(list) {
+  evMissions = evMissions
+    .concat(list.map(([metric, goal, reward]) => ({ id: newMissionId(), metric, goal, title: '', desc: '', reward: { ...reward } })))
+    .slice(0, 8);
+  renderEvMissions();
+}
+$('evAddMission').onclick = () => {
+  if (evMissions.length >= 8) return toast('Un evento admite hasta 8 misiones', true);
+  addMissions([['runs', 5, { coins: 100 }]]);
+};
+const EV_SUGGEST = {
+  reto: [['score', 25, { coins: 150 }], ['pipes', 150, { coins: 200, xp: 50 }], ['bosses', 2, { parts: 2 }]],
+  bonus: [['runs', 5, { coins: 100 }], ['coins', 200, { xp: 80 }]],
+  temporada: [['daily', 2, { coins: 150 }], ['coins', 300, { coins: 250 }], ['powers', 15, { shields: 2 }]],
+  comunidad: [['runs', 10, { coins: 150 }], ['mp', 2, { coins: 200, xp: 60 }]],
+};
+$('evSuggest').onclick = () => {
+  const have = evMissions.map((m) => m.metric);
+  const list = EV_SUGGEST[$('evKind').value].filter((m) => have.indexOf(m[0]) === -1);
+  if (!list.length) return toast('Ya tienes las misiones sugeridas para este tipo', true);
+  addMissions(list);
+};
+$('evCgAddTier').onclick = () => {
+  if (evCgTiers.length >= 10) return toast('Puedes poner hasta 10 metas', true);
+  const last = evCgTiers[evCgTiers.length - 1];
+  if (!$('evCgMetric').value) $('evCgMetric').value = 'pipes';
+  evCgTiers.push({ at: last ? num(last.at) * 2 : 5000, reward: { coins: 200 } });
+  renderEvCgTiers();
 };
 
-/* --- Repetición automática (semanal / cada N días) ------------------- */
-function evRecDaysChecked() {
-  return Array.from(document.querySelectorAll('.evRecDay'))
-    .filter((c) => c.checked)
-    .map((c) => Number(c.value));
+/* --- Tipo, colores y fechas --- */
+$('evKind').innerHTML = Object.entries(EVT.KINDS).map(([id, k]) => `<option value="${id}">${k.icon} ${k.name}</option>`).join('');
+function renderEvStyles() {
+  const cur = evStyle || EVT.KINDS[$('evKind').value].style;
+  $('evKindHelp').textContent = 'ℹ️ ' + EVT.KINDS[$('evKind').value].what;
+  $('evStyles').innerHTML = Object.entries(EVT.STYLES)
+    .map(([id, s]) => `<button type="button" data-st="${id}" class="${id === cur ? 'on' : ''}" aria-pressed="${id === cur}" style="background:linear-gradient(120deg,${s.c.join(',')})">${s.fx[0]} ${s.name}</button>`)
+    .join('');
+  $('evStyles').querySelectorAll('[data-st]').forEach((b) => {
+    b.onclick = () => {
+      evStyle = b.dataset.st;
+      renderEvStyles();
+      paintEvPreview();
+    };
+  });
 }
+$('evKind').onchange = renderEvStyles;
 function setEvRecDaysChecked(days) {
-  const set = Array.isArray(days) ? days : [];
   document.querySelectorAll('.evRecDay').forEach((c) => {
-    c.checked = set.indexOf(Number(c.value)) !== -1;
+    c.checked = Array.isArray(days) && days.indexOf(Number(c.value)) !== -1;
   });
 }
 function updateEvRecFieldsVisibility() {
   const t = $('evRecType').value;
+  document.querySelectorAll('.ev-once').forEach((el) => el.classList.toggle('hidden', t !== 'none'));
   $('evRecDaysWrap').classList.toggle('hidden', t !== 'weekly');
+  $('evRecHourWrap').classList.toggle('hidden', t !== 'weekly');
+  $('evRecDurationWrap').classList.toggle('hidden', t === 'none');
   $('evRecEveryWrap').classList.toggle('hidden', t !== 'interval');
   $('evRecAnchorWrap').classList.toggle('hidden', t !== 'interval');
 }
 $('evRecType').onchange = updateEvRecFieldsVisibility;
+let evAnchorNow = Date.now(); // misma referencia mientras se edita
 function evRecurrenceFromForm() {
   const type = $('evRecType').value;
-  if (type === 'weekly') {
+  if (type === 'weekly')
     return {
       type: 'weekly',
-      days: evRecDaysChecked(),
+      days: Array.from(document.querySelectorAll('.evRecDay')).filter((c) => c.checked).map((c) => Number(c.value)),
       startHour: Math.max(0, Math.min(23, num($('evRecHour').value))),
       durationHours: Math.max(1, num($('evRecDuration').value, 24)),
     };
-  }
-  if (type === 'interval') {
+  if (type === 'interval')
     return {
       type: 'interval',
-      anchorDate: localInputToMs($('evRecAnchor').value) || Date.now(),
+      anchorDate: localInputToMs($('evRecAnchor').value) || evAnchorNow,
       everyDays: Math.max(1, num($('evRecEvery').value, 7)),
       durationHours: Math.max(1, num($('evRecDuration').value, 24)),
     };
-  }
   return null;
 }
-function fillEvRecurrenceForm(rec) {
-  $('evRecType').value = rec && rec.type ? rec.type : 'none';
+async function fillEvMaps() {
+  const cur = $('evExclusiveMap').value;
+  let ids = window.DAT.MAPS.map((m) => m.id);
+  try {
+    ids = await catalogIds('maps');
+  } catch (e) {
+    /* sin red: quedan los mapas de fábrica */
+  }
+  $('evExclusiveMap').innerHTML =
+    '<option value="">Ninguno</option>' +
+    ids
+      .map((id) => {
+        const m = artDef('map', id);
+        return `<option value="${esc(id)}">${m ? esc((m.exclusive ? '💎 ' : '') + (m.icon || '🗺️') + ' ' + m.name) : esc(id)}</option>`;
+      })
+      .join('');
+  setEvMap($('evExclusiveMap').dataset.want || cur);
+}
+// La lista llega de la nube: si aún no está, se recuerda lo que hay que elegir.
+function setEvMap(id) {
+  const sel = $('evExclusiveMap');
+  sel.dataset.want = id || '';
+  if (id && ![...sel.options].some((o) => o.value === id)) sel.add(new Option(id, id));
+  sel.value = id || '';
+}
+$('evExclusiveMap').onchange = () => ($('evExclusiveMap').dataset.want = $('evExclusiveMap').value);
+
+/* --- Formulario ↔ documento --- */
+const cleanRw = (r) => EVT.cleanReward(r) || {};
+function evFromForm() {
+  const recurrence = evRecurrenceFromForm();
+  const metric = $('evCgMetric').value;
+  return {
+    name: $('evName').value.trim().slice(0, 48),
+    icon: $('evIcon').value.trim() || '🎉',
+    desc: $('evDesc').value.trim().slice(0, 300),
+    kind: $('evKind').value,
+    style: evStyle || EVT.KINDS[$('evKind').value].style,
+    coins: Math.max(0, Math.floor(num($('evCoins').value))),
+    xp: Math.max(0, Math.floor(num($('evXp').value))),
+    mult: Math.max(1, Math.min(5, num($('evMult').value, 1))),
+    xpMult: Math.max(1, Math.min(5, num($('evXpMult').value, 1))),
+    active: $('evActive').checked,
+    teaser: $('evTeaser').checked,
+    start: recurrence ? 0 : localInputToMs($('evStart').value),
+    end: recurrence ? 0 : localInputToMs($('evEnd').value),
+    rewards: evRewards.map((r) => ({ type: r.type, id: r.id, qty: r.qty || 1 })),
+    missions: evMissions.map((m) => ({ id: m.id, metric: m.metric, goal: num(m.goal), title: (m.title || '').trim(), desc: (m.desc || '').trim(), reward: cleanRw(m.reward) })),
+    prizeNeeds: $('evPrizeNeeds').value,
+    recurrence,
+    exclusiveMapId: $('evExclusiveMap').value || null,
+    communityGoal:
+      metric && evCgTiers.length
+        ? { metric, tiers: evCgTiers.map((t) => ({ at: num(t.at), reward: cleanRw(t.reward) })).sort((a, b) => a.at - b.at) }
+        : null,
+  };
+}
+// Rellena el editor. Sirve para editar, duplicar, plantillas y evento nuevo.
+function fillEventForm(e, opts) {
+  const asCopy = opts && opts.asCopy;
+  const rec = e.recurrence && e.recurrence.type ? e.recurrence : null;
+  evAnchorNow = Date.now();
+  $('evName').value = (e.name || '') + (asCopy ? ' (copia)' : '');
+  $('evIcon').value = e.icon || '🎉';
+  $('evDesc').value = e.desc || '';
+  $('evKind').value = EVT.KINDS[e.kind] ? e.kind : 'reto';
+  evStyle = EVT.STYLES[e.style] ? e.style : '';
+  $('evCoins').value = num(e.coins);
+  $('evXp').value = num(e.xp);
+  $('evMult').value = Math.max(1, num(e.mult, 1));
+  $('evXpMult').value = Math.max(1, num(e.xpMult, 1));
+  $('evActive').checked = asCopy ? false : e.active !== false;
+  $('evTeaser').checked = e.teaser !== false;
+  $('evStart').value = msToLocalInput(num(e.start));
+  $('evEnd').value = msToLocalInput(num(e.end));
+  $('evRecType').value = rec ? rec.type : 'none';
   $('evRecHour').value = rec ? num(rec.startHour) : 0;
   $('evRecDuration').value = rec ? Math.max(1, num(rec.durationHours, 24)) : 24;
   $('evRecEvery').value = rec && rec.everyDays ? num(rec.everyDays) : 7;
   $('evRecAnchor').value = rec && rec.anchorDate ? msToLocalInput(num(rec.anchorDate)) : '';
   setEvRecDaysChecked(rec && rec.days);
   updateEvRecFieldsVisibility();
-}
-
-/* --- Reto especial: mapa exclusivo + meta comunitaria ----------------- */
-let evCgTiers = [];
-let evCgPendingItems = [];
-async function fillEvMapDatalist() {
-  try {
-    const ids = await catalogIds('maps');
-    $('evMapList').innerHTML = ids
-      .map((id) => {
-        const m = artDef('map', id);
-        return `<option value="${esc(id)}">${m ? esc((m.exclusive ? '💎 ' : '') + m.name) : ''}</option>`;
-      })
-      .join('');
-  } catch (e) {
-    /* sin red: el campo sigue funcionando como texto libre */
-  }
-}
-function renderEvCgPendingReward() {
-  $('evCgPendingReward').innerHTML = evCgPendingItems.length
-    ? evCgPendingItems.map((it) => itemChip(it, qtyText(it))).join('')
-    : 'Sin objetos elegidos';
-}
-$('evCgPickReward').onclick = () => {
-  openRewardPicker(evCgPendingItems, (sel) => {
-    evCgPendingItems = sel;
-    renderEvCgPendingReward();
-  });
-};
-function renderEvCgTiers() {
-  $('evCgTiersList').innerHTML = evCgTiers.length
-    ? evCgTiers
-        .map((t, i) => {
-          const bits = [];
-          if (t.reward.coins) bits.push('+' + t.reward.coins + ' 🪙');
-          if (t.reward.parts) bits.push('+' + t.reward.parts + ' 🔩');
-          if (t.reward.shields) bits.push('+' + t.reward.shields + ' 🛡️');
-          (t.reward.items || []).forEach((it) => {
-            const def = findCatalogDef(it.type, it.id);
-            if (def) bits.push(def.icon + ' ' + def.name);
-          });
-          return `<span class="reward-chip">Tramo ${t.at}: ${esc(bits.join(' · ') || 'recompensa')}<button type="button" data-cg-rm="${i}">✕</button></span>`;
-        })
-        .join('')
-    : '<span class="muted">Sin tramos definidos</span>';
-  $('evCgTiersList')
-    .querySelectorAll('[data-cg-rm]')
-    .forEach((b) => {
-      b.onclick = () => {
-        evCgTiers.splice(Number(b.dataset.cgRm), 1);
-        renderEvCgTiers();
-      };
-    });
-}
-$('evCgAddTier').onclick = () => {
-  const at = Math.max(1, num($('evCgTierAt').value));
-  if (!at) {
-    toast('Pon una meta mayor a 0', true);
-    return;
-  }
-  const reward = {
-    coins: Math.max(0, num($('evCgTierCoins').value)),
-    parts: Math.max(0, num($('evCgTierParts').value)),
-    shields: Math.max(0, num($('evCgTierShields').value)),
-    items: evCgPendingItems.slice(),
-  };
-  if (!reward.coins && !reward.parts && !reward.shields && !reward.items.length) {
-    toast('Agrega monedas, piezas, escudos u objetos a la recompensa', true);
-    return;
-  }
-  evCgTiers.push({ at, reward });
-  evCgTiers.sort((a, b) => a.at - b.at);
-  $('evCgTierAt').value = '';
-  $('evCgTierCoins').value = '';
-  $('evCgTierParts').value = '';
-  $('evCgTierShields').value = '';
-  evCgPendingItems = [];
-  renderEvCgPendingReward();
-  renderEvCgTiers();
-};
-fillEvMapDatalist();
-updateEvRecFieldsVisibility();
-
-// Rellena el formulario del editor de eventos con los datos de `e`. Se usa
-// tanto para "editar" (deja evEditing con el id real) como para "duplicar"
-// (evEditing queda en null desde el llamador, así al Publicar se crea un
-// documento nuevo en vez de pisar el original).
-function fillEventForm(e, opts) {
-  const asCopy = opts && opts.asCopy;
-  $('evName').value = (e.name || '') + (asCopy ? ' (copia)' : '');
-  $('evIcon').value = e.icon || '🎉';
-  $('evDesc').value = e.desc || '';
-  $('evKind').value = e.kind || 'reto';
-  $('evCoins').value = num(e.coins);
-  $('evXp').value = num(e.xp);
-  $('evMult').value = Math.max(1, num(e.mult, 1));
-  $('evActive').checked = asCopy ? false : e.active !== false;
-  $('evStart').value = msToLocalInput(num(e.start));
-  $('evEnd').value = msToLocalInput(num(e.end));
-  evRewards = Array.isArray(e.rewards) ? e.rewards.slice() : [];
-  renderEvRewardChips();
-  fillEvRecurrenceForm(e.recurrence || null);
-  $('evExclusiveMap').value = e.exclusiveMapId || '';
+  setEvMap(e.exclusiveMapId);
+  $('evPrizeNeeds').value = e.prizeNeeds === 'none' ? 'none' : 'all';
   $('evCgMetric').value = (e.communityGoal && e.communityGoal.metric) || '';
-  evCgTiers =
-    e.communityGoal && Array.isArray(e.communityGoal.tiers)
-      ? e.communityGoal.tiers.map((t) => ({ at: t.at, reward: t.reward || {} }))
-      : [];
-  evCgPendingItems = [];
-  renderEvCgPendingReward();
+  evRewards = Array.isArray(e.rewards) ? e.rewards.slice() : [];
+  const reward = (r) => ({ ...(r || {}), items: ((r && r.items) || []).slice() });
+  evMissions = EVT.normalize(e).missions.map((m) => ({ ...m, id: asCopy ? newMissionId() : m.id, reward: reward(m.reward) }));
+  evCgTiers = ((e.communityGoal && e.communityGoal.tiers) || []).map((t) => ({ at: num(t.at), reward: reward(t.reward) }));
+  $('evCgStep').open = evCgTiers.length > 0;
+  $('evEditorTitle').textContent = evEditing ? '✏️ Editar evento' : '➕ Nuevo evento';
+  $('evSave').textContent = evEditing ? 'Guardar cambios' : 'Publicar evento';
+  $('evEditor').classList.remove('hidden');
+  renderEvStyles();
+  renderEvMissions();
   renderEvCgTiers();
+  renderEvRewardChips();
 }
+function openEvEditor(e, opts) {
+  evEditing = opts && opts.id ? opts.id : null;
+  fillEventForm(e || {}, opts);
+  $('evEditor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+$('evNew').onclick = () => openEvEditor({ end: Date.now() + 7 * DAY_MS });
 
-// Plantillas rápidas para crear eventos variados sin partir de cero. Cada
-// una es un evento "a medio llenar": al elegirla se precargan nombre,
-// descripción, tipo, recompensas e inicio/fin relativos a "ahora" (el
-// admin siempre puede ajustar fechas antes de publicar). Los eventos de
-// tipo comunidad solo dejan precargada la métrica y la meta sugerida: el
-// tramo de recompensa en sí se añade con el botón "+ Añadir tramo" de
-// siempre, porque pide elegir objetos del catálogo en un modal aparte.
-const DAY_MS = 86400000;
-const EVENT_TEMPLATES = [
-  {
-    label: '🎉 Doble monedas de fin de semana',
-    kind: 'bonus',
-    icon: '🎉',
-    name: 'Doble Monedas',
-    desc: 'Todas las monedas que ganes en una partida cuentan el doble durante todo el fin de semana.',
-    coins: 0,
-    xp: 0,
-    mult: 2,
-    days: 3,
-  },
-  {
-    label: '🪙 Lluvia de monedas (x1.5, 1 semana)',
-    kind: 'bonus',
-    icon: '🪙',
-    name: 'Lluvia de Monedas',
-    desc: 'Monedas x1.5 en todas las partidas durante una semana completa.',
-    coins: 0,
-    xp: 0,
-    mult: 1.5,
-    days: 7,
-  },
-  {
-    label: '🏁 Reto de distancia (recompensa única)',
-    kind: 'reto',
-    icon: '🏁',
-    name: 'Reto de Distancia',
-    desc: 'Entra y juega durante el evento para llevarte monedas y XP extra de regalo.',
-    coins: 300,
-    xp: 150,
-    mult: 1,
-    days: 5,
-  },
-  {
-    label: '👹 Invasión de jefes (recompensa única)',
-    kind: 'reto',
-    icon: '👹',
-    name: 'Invasión de Jefes',
-    desc: 'Vence a más jefes que nunca: participa en el evento y llévate piezas y XP de regalo.',
-    coins: 200,
-    xp: 100,
-    mult: 1.2,
-    days: 4,
-  },
-  {
-    label: '🎪 Carnaval de temporada (10 días)',
-    kind: 'temporada',
-    icon: '🎪',
-    name: 'Carnaval de Temporada',
-    desc: 'Celebra la temporada en curso con monedas extra todos los días.',
-    coins: 150,
-    xp: 80,
-    mult: 1.2,
-    days: 10,
-  },
-  {
-    label: '🤝 Maratón comunitario (meta de tubos)',
-    kind: 'comunidad',
-    icon: '🤝',
-    name: 'Maratón Comunitario',
-    desc: 'Entre todos los jugadores: sumen tubos superados para desbloquear una recompensa para todo el mundo.',
-    coins: 0,
-    xp: 0,
-    mult: 1,
-    days: 7,
-    cgMetric: 'pipes',
-    cgTierAt: 50000,
-  },
-];
-if ($('evTemplatePick')) {
-  EVENT_TEMPLATES.forEach((t, idx) => {
-    const opt = document.createElement('option');
-    opt.value = String(idx);
-    opt.textContent = t.label;
-    $('evTemplatePick').appendChild(opt);
-  });
-  $('evTemplateUse').onclick = () => {
-    const idx = Number($('evTemplatePick').value);
-    const t = EVENT_TEMPLATES[idx];
-    if (!t) {
-      toast('Elige una plantilla primero', true);
-      return;
-    }
-    const now = Date.now();
-    evEditing = null;
-    fillEventForm({
-      name: t.name,
-      icon: t.icon,
-      desc: t.desc,
-      kind: t.kind,
-      coins: t.coins,
-      xp: t.xp,
-      mult: t.mult,
-      active: true,
-      start: now,
-      end: now + t.days * DAY_MS,
+let evPreviewT = 0;
+function paintEvPreview() {
+  clearTimeout(evPreviewT);
+  evPreviewT = setTimeout(() => {
+    const f = evFromForm();
+    const ev = EVT.normalize({ ...f, name: f.name || 'Nombre del evento' }, 'preview');
+    const mode = $('evPreviewState').value;
+    const missions = {};
+    ev.missions.forEach((m, i) => {
+      const done = mode === 'done' || (mode === 'mid' && i === 0);
+      const have = done ? m.goal : mode === 'mid' ? Math.floor(m.goal * 0.45) : 0;
+      missions[m.id] = { have, done, claimed: false };
     });
-    if (t.cgMetric) {
-      $('evCgMetric').value = t.cgMetric;
-      $('evCgTierAt').value = t.cgTierAt || '';
-    }
-    toast('Plantilla cargada: revisa fechas y recompensas antes de publicar');
-  };
+    const left = ev.needsAll ? ev.missions.filter((m) => !missions[m.id].done).length : 0;
+    const g = ev.communityGoal;
+    const top = g ? g.tiers[g.tiers.length - 1].at : 0;
+    ev.win = EVT.windowOf(ev);
+    const soon = !!ev.win && !ev.win.live;
+    $('evPreview').replaceChildren(
+      EVT.card(ev, { missions, prize: { left }, community: mode === 'done' ? top : mode === 'mid' ? Math.floor(top * 0.55) : 0 }, { art: evArt, soon }),
+    );
+    EVT.tick();
+    const w = ev.win;
+    $('evWhen').textContent = !w
+      ? f.recurrence
+        ? '⚠️ Marca al menos un día de la semana.'
+        : '⚠️ La fecha de fin ya pasó.'
+      : (w.live ? '🟢 Está en curso' : '🔵 Empieza el ' + fmt(w.start)) + (w.end ? ' · termina el ' + fmt(w.end) : ' · sin fecha de fin') + (ev.recurrence ? ' · ' + EVT.repeatText(ev.recurrence) : '');
+  }, 120);
 }
+['input', 'change'].forEach((t) => $('evEditor').addEventListener(t, paintEvPreview));
 
-async function loadEvents() {
+/* --- Plantillas: eventos completos, con sus misiones ya explicadas --- */
+const tplMs = (list) => list.map(([metric, goal, reward], i) => ({ id: 't' + i, metric, goal, reward }));
+const EVENT_TEMPLATES = [
+  { n: '🎉 Monedas dobles (3 días)', name: 'Monedas dobles', kind: 'bonus', style: 'oro', icon: '🪙', desc: 'Todo lo que ganes volando vale el doble. ¡Aprovecha antes de que se acabe!', mult: 2, coins: 200, days: 3, missions: tplMs([['runs', 5, { coins: 100 }], ['coins', 200, { xp: 80 }]]) },
+  { n: '⭐ Doble experiencia (3 días)', name: 'Doble experiencia', kind: 'bonus', style: 'hielo', icon: '⭐', desc: 'Sube de nivel el doble de rápido en cualquier partida.', xpMult: 2, xp: 200, days: 3, missions: tplMs([['runs', 8, { coins: 120 }], ['time', 15, { coins: 150 }]]) },
+  { n: '🏁 Reto semanal (7 días)', name: 'Reto semanal', kind: 'reto', style: 'fuego', icon: '🏁', desc: 'Tres misiones para demostrar quién manda en el cielo.', coins: 500, xp: 200, days: 7, missions: tplMs(EV_SUGGEST.reto) },
+  { n: '👹 Invasión de jefes (4 días)', name: 'Invasión de jefes', kind: 'reto', style: 'noche', icon: '👹', desc: 'Los jefes han tomado el cielo. Véncelos y quédate con sus piezas.', coins: 300, xp: 150, days: 4, missions: tplMs([['bosses', 1, { coins: 150 }], ['bosses', 4, { parts: 3 }], ['enemies', 40, { shields: 2 }]]) },
+  { n: '📏 Gran travesía (5 días)', name: 'Gran travesía', kind: 'reto', style: 'oceano', icon: '🧭', desc: 'Un viaje largo por todo el mapa. Cada metro cuenta.', coins: 400, xp: 150, days: 5, missions: tplMs([['dist', 1000, { coins: 100 }], ['dist', 4000, { coins: 250 }], ['time', 30, { parts: 2 }]]) },
+  { n: '🎪 Carnaval (10 días)', name: 'Carnaval de Pío', kind: 'temporada', style: 'fiesta', icon: '🎪', desc: 'Diez días de fiesta con monedas extra y premios.', mult: 1.2, coins: 500, xp: 200, days: 10, missions: tplMs(EV_SUGGEST.temporada) },
+  { n: '🎄 Navidad (10 días)', name: 'Navidad en el nido', kind: 'temporada', style: 'hielo', icon: '🎄', desc: 'Abriga a tu ave y sal a buscar regalos entre la nieve.', mult: 1.5, coins: 500, xp: 200, days: 10, missions: tplMs([['daily', 3, { coins: 200 }], ['megas', 5, { coins: 200 }], ['pipes', 150, { parts: 2 }]]) },
+  { n: '🎃 Halloween (7 días)', name: 'Noche de Halloween', kind: 'temporada', style: 'noche', icon: '🎃', desc: 'Murciélagos, sustos y premios para los más valientes.', mult: 1.5, coins: 400, xp: 150, days: 7, missions: tplMs([['enemies', 50, { coins: 200 }], ['bosses', 2, { parts: 2 }]]) },
+  { n: '💘 San Valentín (5 días)', name: 'San Valentín', kind: 'temporada', style: 'amor', icon: '💘', desc: 'Vuela acompañado y comparte los premios.', mult: 1.5, coins: 300, xp: 150, days: 5, missions: tplMs([['mp', 3, { coins: 250 }], ['coins', 200, { xp: 80 }]]) },
+  { n: '👥 Fiesta multijugador (4 días)', name: 'Fiesta multijugador', kind: 'comunidad', style: 'neon', icon: '👥', desc: 'Entra a una sala o a la Arena y compite con otros jugadores.', coins: 300, xp: 150, days: 4, missions: tplMs([['mp', 3, { coins: 200 }], ['mpwins', 1, { shields: 3 }]]) },
+  { n: '🤝 Maratón comunitario (7 días)', name: 'Maratón comunitario', kind: 'comunidad', style: 'bosque', icon: '🤝', desc: 'Todos los tubos que crucemos juntos acercan un premio para todos.', days: 7, missions: tplMs([['pipes', 100, { coins: 150 }]]), communityGoal: { metric: 'pipes', tiers: [{ at: 5000, reward: { coins: 200 } }, { at: 20000, reward: { coins: 400, parts: 2 } }, { at: 50000, reward: { coins: 800, shields: 3 } }] } },
+];
+const evTemplates = () => EVENT_TEMPLATES.concat(tplCustom().evs || []);
+function paintEvTemplates() {
+  const cur = $('evTemplatePick').value;
+  $('evTemplatePick').innerHTML = '<option value="">📋 Empezar con una plantilla…</option>' + evTemplates().map((t, i) => `<option value="${i}">${esc(t.n)}</option>`).join('');
+  $('evTemplatePick').value = cur;
+}
+function useEvTpl(t) {
+  openEvEditor({ ...t, active: true, start: 0, end: t.recurrence ? 0 : Date.now() + (num(t.days) || 7) * DAY_MS });
+  toast('Plantilla cargada: revisa las fechas y los premios antes de publicar');
+}
+$('evTemplateUse').onclick = () => {
+  const t = $('evTemplatePick').value === '' ? null : evTemplates()[Number($('evTemplatePick').value)];
+  if (!t) return toast('Elige una plantilla primero', true);
+  useEvTpl(t);
+};
+
+/* --- Lista de eventos --- */
+wireSeg('evFilter', (k) => {
+  evFilter = k;
+  renderEvList();
+});
+function renderEvList() {
+  const order = { live: 0, soon: 1, off: 2, end: 3 };
+  const rows = evRows
+    .map((e) => ({ e, ev: EVT.normalize(e, e.id), st: evStatus(e) }))
+    .filter((x) => !evFilter || x.st.k === evFilter)
+    .sort((a, b) => order[a.st.k] - order[b.st.k] || (a.st.win ? a.st.win.start : 0) - (b.st.win ? b.st.win.start : 0));
+  $('evList').innerHTML =
+    rows
+      .map(({ ev, st }) => {
+        const s = EVT.STYLES[ev.style];
+        const w = st.win;
+        const tags = [EVT.KINDS[ev.kind].icon + ' ' + EVT.KINDS[ev.kind].name, st.t];
+        const facts = [];
+        if (ev.mult > 1) facts.push('🪙 x' + ev.mult);
+        if (ev.xpMult > 1) facts.push('⭐ x' + ev.xpMult);
+        if (ev.missions.length) facts.push('🎯 ' + ev.missions.length + (ev.missions.length === 1 ? ' misión' : ' misiones'));
+        if (ev.communityGoal) facts.push('🤝 ' + ev.communityGoal.tiers.length + (ev.communityGoal.tiers.length === 1 ? ' meta comunitaria' : ' metas comunitarias'));
+        if (ev.exclusiveMapId) facts.push('🗺️ ' + ((artDef('map', ev.exclusiveMapId) || {}).name || ev.exclusiveMapId));
+        const prize = EVT.rewardList(ev).map((p) => (['skin', 'hat', 'fx'].indexOf(p.type) === -1 ? `<span class="reward-chip">${p.icon} ${esc(p.name)}</span>` : itemChip(p))).join('');
+        const id = esc(ev.id);
+        return `<article class="ev-card" data-ev-row="${id}">${EVT.banner({ icon: ev.icon, name: ev.name, desc: ev.desc, tags, c: s.c, fx: s.fx })}
+        <div class="ev-card-b"><p class="muted">📅 ${w ? (w.start ? fmt(w.start) : 'Desde ya') + ' → ' + (w.end ? fmt(w.end) : 'sin fin') : 'Terminó el ' + fmt(ev.end)}${ev.recurrence ? ' · 🔁 ' + esc(EVT.repeatText(ev.recurrence)) : ''}</p>
+        <div class="row wrap">${facts.map((f) => `<span class="pill">${esc(f)}</span>`).join('')}</div>
+        ${prize ? `<div class="reward-chips">${prize}</div>` : ''}
+        <div class="row wrap ev-acts"><button type="button" class="btn small primary" data-ev-act="edit">✏️ Editar</button>
+        <button type="button" class="btn small" data-ev-act="toggle">${ev.active ? '⏸️ Apagar' : '▶️ Encender'}</button>
+        <button type="button" class="btn small" data-ev-act="dup">⧉ Duplicar</button>
+        <button type="button" class="btn small" data-ev-act="notify">📣 Avisar</button>
+        <button type="button" class="btn small danger" data-ev-act="del">🗑️ Borrar</button></div></div></article>`;
+      })
+      .join('') || `<p class="muted">${evRows.length ? 'No hay eventos en este grupo.' : 'Todavía no hay eventos. Pulsa «Nuevo evento» o elige una plantilla.'}</p>`;
+}
+$('evList').onclick = async (c) => {
+  const b = c.target.closest('[data-ev-act]');
+  if (!b) return;
+  const e = evRows.find((x) => x.id === b.closest('[data-ev-row]').dataset.evRow);
+  if (!e) return;
+  const act = b.dataset.evAct;
+  if (act === 'edit') return openEvEditor(e, { id: e.id });
+  if (act === 'dup') {
+    openEvEditor(e, { asCopy: true });
+    return toast('Copia lista: ajústala, enciéndela y publícala');
+  }
+  if (act === 'del' && !(await confirmAsk('Borrar evento', `"${e.name}" desaparecerá del juego y no se puede recuperar.`))) return;
+  if (act === 'notify' && !(await confirmAsk('Avisar del evento', `Se enviará "${e.name}" a todos los jugadores.`))) return;
+  b.disabled = true;
   try {
-    const snap = await getDocs(collection(db, 'adminEvents'));
-    const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    rows.sort((a, b) => num(a.start) - num(b.start));
-    const now = Date.now();
-    $('eventsTable').querySelector('tbody').innerHTML =
-      rows
-        .map((e) => {
-          const live =
-            e.active !== false &&
-            (!e.start || num(e.start) <= now) &&
-            (!e.end || num(e.end) >= now);
-          const mult = Math.max(1, num(e.mult, 1));
-          const recTag =
-            e.recurrence && e.recurrence.type
-              ? e.recurrence.type === 'weekly'
-                ? ' 🔁 semanal'
-                : ' 🔁 cada ' + num(e.recurrence.everyDays) + ' días'
-              : '';
-          const extraTag =
-            (e.exclusiveMapId ? ' · 🗺️ ' + esc(e.exclusiveMapId) : '') +
-            (e.communityGoal ? ' · 🤝 meta comunitaria' : '');
-          return `<tr><td>${esc(e.icon || '🎉')} ${esc(e.name)}</td><td>${esc(e.kind || 'reto')}</td><td>${esc(e.desc || '')}</td>
-        <td>+${num(e.coins)} 🪙 · +${num(e.xp)} XP${mult > 1 ? ' · x' + mult + ' monedas en partidas' : ''}${rewardChipsHtml(e.rewards)}</td>
-        <td>${live ? '<span class="pill">Activo</span>' : 'Inactivo'} · ${e.start ? fmt(num(e.start)) : 'ahora'} → ${e.end ? fmt(num(e.end)) : 'sin fin'}${esc(recTag)}${extraTag}</td>
-        <td><button class="btn small" data-ev-edit="${esc(e.id)}">✏️</button>
-        <button class="btn small" data-ev-dup="${esc(e.id)}">⧉ Duplicar</button>
-        <button class="btn small" data-ev-notify="${esc(e.id)}">Avisar</button>
-        <button class="btn small danger" data-ev-del="${esc(e.id)}">Borrar</button></td></tr>`;
-        })
-        .join('') || '<tr><td colspan="6" class="muted">Sin eventos</td></tr>';
-    $('eventsTable')
-      .querySelectorAll('[data-ev-edit]')
-      .forEach(
-        (b) =>
-          (b.onclick = () => {
-            const e = rows.find((x) => x.id === b.dataset.evEdit);
-            evEditing = e.id;
-            fillEventForm(e);
-            toast('Evento cargado para editar');
-          }),
-      );
-    $('eventsTable')
-      .querySelectorAll('[data-ev-dup]')
-      .forEach(
-        (b) =>
-          (b.onclick = () => {
-            const e = rows.find((x) => x.id === b.dataset.evDup);
-            // No se copia evEditing: al guardar se crea un evento nuevo, el
-            // original queda intacto.
-            evEditing = null;
-            fillEventForm(e, { asCopy: true });
-            toast('Copia lista para ajustar y publicar como evento nuevo');
-          }),
-      );
-    $('eventsTable')
-      .querySelectorAll('[data-ev-notify]')
-      .forEach(
-        (b) =>
-          (b.onclick = async () => {
-            const e = rows.find((x) => x.id === b.dataset.evNotify);
-            if (
-              !(await confirmAsk(
-                'Avisar del evento',
-                `Se enviará "${e.name}" a todos los jugadores.`,
-              ))
-            )
-              return;
-            try {
-              const snapP = await getDocs(collection(db, 'players'));
-              for (const d of snapP.docs)
-                await sendNotice(
-                  d.id,
-                  e.name,
-                  String(e.desc || 'Nuevo evento').slice(0, 160),
-                  'event',
-                );
-              await audit('aviso_evento', 'event', e.id, 'Avisó del evento ' + e.name);
-              toast('Aviso de evento enviado');
-            } catch (err) {
-              toast(err.message, true);
-            }
-          }),
-      );
-    $('eventsTable')
-      .querySelectorAll('[data-ev-del]')
-      .forEach(
-        (b) =>
-          (b.onclick = async () => {
-            if (!(await confirmAsk('Borrar evento', 'El evento desaparecerá de la portada.')))
-              return;
-            await deleteDoc(doc(db, 'adminEvents', b.dataset.evDel));
-            await audit('borrar_evento', 'event', b.dataset.evDel, 'Borró un evento', '', 'warn');
-            if (evEditing === b.dataset.evDel) {
-              evEditing = null;
-              $('evClear').click();
-            }
-            loadEvents();
-          }),
-      );
+    if (act === 'toggle') {
+      const on = e.active === false;
+      await setDoc(doc(db, 'adminEvents', e.id), { active: on, updatedAt: Date.now() }, { merge: true });
+      await audit('editar_evento', 'event', e.id, (on ? 'Encendió' : 'Apagó') + ' el evento ' + e.name);
+      toast(on ? 'Evento encendido' : 'Evento apagado');
+    } else if (act === 'del') {
+      await deleteDoc(doc(db, 'adminEvents', e.id));
+      await audit('borrar_evento', 'event', e.id, 'Borró el evento ' + e.name, '', 'warn');
+      if (evEditing === e.id) $('evClear').click();
+      toast('Evento borrado');
+    } else {
+      const snapP = await getDocs(collection(db, 'players'));
+      for (const d of snapP.docs) await sendNotice(d.id, e.name, String(e.desc || 'Nuevo evento').slice(0, 160), 'event');
+      await audit('aviso_evento', 'event', e.id, 'Avisó del evento ' + e.name);
+      toast('Aviso de evento enviado');
+    }
+  } catch (err) {
+    toast(err.message, true);
+  }
+  b.disabled = false;
+  if (act !== 'notify') loadEvents();
+};
+function paintEvToggle(on) {
+  $('evToggle').dataset.on = on ? '1' : '';
+  $('evToggle').textContent = on ? '🟢 Eventos visibles en el juego' : '⛔ Eventos ocultos en el juego';
+}
+async function loadEvents() {
+  paintEvTemplates();
+  fillEvMaps();
+  try {
+    const [snap, cfg] = await Promise.all([getDocs(collection(db, 'adminEvents')), getDoc(doc(db, 'config', 'app')).catch(() => null)]);
+    paintEvToggle(!(cfg && cfg.exists() && cfg.data().events === false));
+    evRows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderEvList();
   } catch (e) {
     toast(e.message, true);
   }
 }
 $('evSave').onclick = async () => {
-  const name = $('evName').value.trim();
-  if (name.length < 2) {
-    toast('Escribe un nombre', true);
-    return;
-  }
-  const recurrence = evRecurrenceFromForm();
-  const exclusiveMapId = $('evExclusiveMap').value.trim().slice(0, 64) || null;
-  const cgMetric = $('evCgMetric').value;
-  const communityGoal =
-    cgMetric && evCgTiers.length ? { metric: cgMetric, tiers: evCgTiers } : null;
-  const payload = {
-    name: name.slice(0, 48),
-    icon: ($('evIcon').value.trim() || '🎉').slice(0, 4),
-    desc: $('evDesc').value.trim().slice(0, 160),
-    kind: $('evKind').value,
-    coins: Math.max(0, num($('evCoins').value)),
-    xp: Math.max(0, num($('evXp').value)),
-    mult: Math.max(1, Math.min(5, num($('evMult').value, 1))),
-    active: $('evActive').checked,
-    start: localInputToMs($('evStart').value),
-    end: localInputToMs($('evEnd').value),
-    rewards: evRewards.map((r) => ({
-      type: r.type,
-      id: r.id,
-      qty: r.qty || 1,
-    })),
-    recurrence: recurrence,
-    exclusiveMapId: exclusiveMapId,
-    communityGoal: communityGoal,
-    updatedAt: Date.now(),
-    createdBy: me.uid,
-  };
-  if (payload.end && payload.start && payload.end < payload.start) {
-    toast('El fin no puede ser anterior al inicio', true);
-    return;
-  }
+  const p = evFromForm();
+  const rec = p.recurrence;
+  const bad =
+    p.name.length < 2
+      ? 'Escribe un nombre'
+      : rec && rec.type === 'weekly' && !rec.days.length
+        ? 'Marca al menos un día de la semana'
+        : p.end && p.start && p.end <= p.start
+          ? 'El fin tiene que ser después del inicio'
+          : p.missions.some((m) => m.goal < 1)
+            ? 'Cada misión necesita una cantidad mayor que 0'
+            : $('evCgMetric').value && !evCgTiers.length
+              ? 'Añade al menos una meta comunitaria con su premio'
+              : p.communityGoal && p.communityGoal.tiers.some((t) => t.at < 1 || !Object.keys(t.reward).length)
+                ? 'Cada meta comunitaria necesita una cantidad y un premio'
+                : '';
+  if (bad) return toast(bad, true);
+  const editing = evEditing;
+  $('evSave').disabled = true;
   try {
-    // Se necesita el id del evento ANTES de guardarlo para poder crear el
-    // contador de la meta comunitaria (adminEvents/{id}/community/counter),
-    // así que para un evento nuevo se genera la referencia primero.
-    const ref = evEditing ? doc(db, 'adminEvents', evEditing) : doc(collection(db, 'adminEvents'));
-    await setDoc(ref, payload, { merge: !!evEditing });
-    if (communityGoal) {
-      // No pisa el progreso si ya existía (merge + solo crea si falta).
-      const cSnap = await getDoc(doc(db, 'adminEvents', ref.id, 'community', 'counter'));
-      if (!cSnap.exists())
-        await setDoc(doc(db, 'adminEvents', ref.id, 'community', 'counter'), {
-          progress: 0,
-          updatedAt: Date.now(),
-        });
+    // Hace falta el id ANTES de guardar para crear el contador de la meta
+    // comunitaria (adminEvents/{id}/community/counter).
+    const ref = editing ? doc(db, 'adminEvents', editing) : doc(collection(db, 'adminEvents'));
+    await setDoc(ref, { ...p, updatedAt: Date.now(), createdBy: me.uid }, { merge: !!editing });
+    if (p.communityGoal) {
+      // No pisa el progreso si ya existía.
+      const counter = doc(db, 'adminEvents', ref.id, 'community', 'counter');
+      const cSnap = await getDoc(counter);
+      if (!cSnap.exists()) await setDoc(counter, { progress: 0, updatedAt: Date.now() });
     }
-    await audit(evEditing ? 'editar_evento' : 'crear_evento', 'event', ref.id, 'Evento: ' + name);
-    toast(evEditing ? 'Evento actualizado' : 'Evento publicado');
-    evEditing = null;
+    await audit(editing ? 'editar_evento' : 'crear_evento', 'event', ref.id, 'Evento: ' + p.name);
+    toast(editing ? 'Evento actualizado' : 'Evento publicado');
     $('evClear').click();
     loadEvents();
     loadDashboard();
   } catch (e) {
     toast(e.message, true);
   }
+  $('evSave').disabled = false;
 };
 $('evClear').onclick = () => {
   evEditing = null;
-  ['evName', 'evDesc', 'evStart', 'evEnd', 'evExclusiveMap'].forEach((id) => {
-    $(id).value = '';
-  });
-  $('evIcon').value = '🎉';
-  $('evCoins').value = 0;
-  $('evXp').value = 0;
-  $('evMult').value = 1;
-  $('evKind').value = 'reto';
-  $('evActive').checked = true;
-  evRewards = [];
-  renderEvRewardChips();
-  fillEvRecurrenceForm(null);
-  $('evCgMetric').value = '';
-  evCgTiers = [];
-  evCgPendingItems = [];
-  renderEvCgPendingReward();
-  renderEvCgTiers();
-};
-$('evDup').onclick = () => {
-  evEditing = null;
-  $('evName').value = ($('evName').value || 'Evento') + ' (copia)';
-  toast('Formulario duplicado: ajusta fechas y publica');
+  $('evEditor').classList.add('hidden');
+  $('view-events').scrollIntoView({ block: 'start' });
 };
 $('evToggle').onclick = async () => {
+  const on = !$('evToggle').dataset.on;
+  if (!on && !(await confirmAsk('Ocultar los eventos', 'Ningún jugador verá los eventos hasta que los vuelvas a mostrar.'))) return;
   try {
-    $('cfgEvents').checked = !$('cfgEvents').checked;
-    await setDoc(
-      doc(db, 'config', 'app'),
-      { events: $('cfgEvents').checked, updatedAt: Date.now() },
-      { merge: true },
-    );
-    await audit(
-      'toggle_eventos',
-      'config',
-      'app',
-      'Eventos ' + ($('cfgEvents').checked ? 'activados' : 'desactivados'),
-    );
-    toast('Módulo de eventos actualizado');
+    await setDoc(doc(db, 'config', 'app'), { events: on, updatedAt: Date.now() }, { merge: true });
+    $('cfgEvents').checked = on;
+    paintEvToggle(on);
+    await audit('toggle_eventos', 'config', 'app', 'Eventos ' + (on ? 'activados' : 'desactivados'));
+    toast(on ? 'Eventos visibles en el juego' : 'Eventos ocultos en el juego');
   } catch (e) {
     toast(e.message, true);
   }
@@ -5353,10 +5357,7 @@ async function loadControl() {
       const n = d.data();
       return n.active !== false && (!n.expiresAt || num(n.expiresAt) > nowMs);
     }).length;
-    $('ccEvents').textContent = evs.docs.filter((d) => {
-      const e = d.data();
-      return e.active !== false && (!e.start || num(e.start) <= nowMs) && (!e.end || num(e.end) >= nowMs);
-    }).length;
+    $('ccEvents').textContent = evs.docs.filter((d) => evStatus({ id: d.id, ...d.data() }).k === 'live').length;
     const c = cfg && cfg.exists() ? cfg.data() : {};
     const f = c.features || {};
     document.querySelectorAll('#ccSwitches [data-cc]').forEach((el) => {
@@ -5953,15 +5954,6 @@ const TPL_MSGS = [
   { n: '🎁 Regalo para todos', type: 'info', title: '¡Tienes un regalo!', body: 'Gracias por jugar. Revisa tu bandeja de recompensas.' },
   { n: '👋 Te extrañamos', type: 'info', title: 'Vuelve a volar', body: 'Hay novedades esperándote: nuevas aves, mapas y eventos.' },
 ];
-const TPL_EVS = [
-  { n: '🪙 Fin de semana de monedas', name: 'Monedas dobles', kind: 'bonus', icon: '🪙', desc: 'Todas las monedas valen el doble.', coins: 0, xp: 0, mult: 2 },
-  { n: '⭐ Doble XP', name: 'XP doble', kind: 'bonus', icon: '⭐', desc: 'Sube de nivel más rápido.', coins: 0, xp: 0, mult: 2 },
-  { n: '🏁 Reto semanal', name: 'Reto semanal', kind: 'reto', icon: '🏁', desc: 'Supera tu récord esta semana y gana monedas.', coins: 300, xp: 150, mult: 1 },
-  { n: '🎄 Navidad', name: 'Navidad en el nido', kind: 'temporada', icon: '🎄', desc: 'Recoge monedas y gana premios navideños.', coins: 200, xp: 100, mult: 1.5 },
-  { n: '🎃 Halloween', name: 'Noche de Halloween', kind: 'temporada', icon: '🎃', desc: 'Murciélagos, calabazas y premios.', coins: 200, xp: 100, mult: 1.5 },
-  { n: '💘 San Valentín', name: 'San Valentín', kind: 'temporada', icon: '💘', desc: 'Corazones y premios para volar en pareja.', coins: 200, xp: 100, mult: 1.5 },
-  { n: '👥 Comunidad', name: 'Semana de la comunidad', kind: 'comunidad', icon: '👥', desc: 'Juega con amigos en salas multijugador.', coins: 150, xp: 80, mult: 1 },
-];
 function tplCustom() {
   try {
     return JSON.parse(localStorage.getItem('pvTpl') || '{"msgs":[],"evs":[]}');
@@ -5993,7 +5985,11 @@ function loadTemplates() {
       const use = document.createElement('button');
       use.className = 'btn primary';
       use.textContent = 'Usar';
-      use.onclick = () => (kind === 'msgs' ? useMsgTpl(t) : useEvTpl(t));
+      use.onclick = () => {
+        if (kind === 'msgs') return useMsgTpl(t);
+        document.querySelector('.nav-btn[data-section="events"]').click();
+        useEvTpl(t);
+      };
       act.appendChild(use);
       if (isCustom) {
         const del = document.createElement('button');
@@ -6012,7 +6008,7 @@ function loadTemplates() {
     });
   };
   paint('tplMsgs', TPL_MSGS, c.msgs || [], 'msgs');
-  paint('tplEvs', TPL_EVS, c.evs || [], 'evs');
+  paint('tplEvs', EVENT_TEMPLATES, c.evs || [], 'evs');
 }
 function useMsgTpl(t) {
   document.querySelector('.nav-btn[data-section="bcast"]').click();
@@ -6021,17 +6017,6 @@ function useMsgTpl(t) {
   if ([...$('bcType').options].some((o) => o.value === t.type)) $('bcType').value = t.type;
   $('bcTitle').dispatchEvent(new Event('input'));
   toast('Plantilla cargada: revisa y envía');
-}
-function useEvTpl(t) {
-  document.querySelector('.nav-btn[data-section="events"]').click();
-  $('evName').value = t.name;
-  $('evKind').value = t.kind;
-  $('evIcon').value = t.icon;
-  $('evDesc').value = t.desc;
-  $('evCoins').value = t.coins;
-  $('evXp').value = t.xp;
-  $('evMult').value = t.mult;
-  toast('Plantilla cargada: elige las fechas y guarda');
 }
 $('tplSaveMsg').onclick = () => {
   const title = $('bcTitle').value.trim();
@@ -6044,10 +6029,12 @@ $('tplSaveMsg').onclick = () => {
   toast('Plantilla guardada');
 };
 $('tplSaveEv').onclick = () => {
-  const name = $('evName').value.trim();
-  if (!name) return toast('Rellena el nombre en "Eventos" primero', true);
+  const p = evFromForm();
+  if (!p.name) return toast('Abre un evento en "Eventos" (nuevo o con Editar) y vuelve aquí', true);
+  // Se guarda entero menos las fechas: al usarla dura los mismos días desde hoy.
+  const days = p.end ? Math.max(1, Math.round((p.end - (p.start || Date.now())) / DAY_MS)) : 7;
   const c = tplCustom();
-  c.evs = (c.evs || []).concat([{ n: '⭐ ' + name.slice(0, 30), name, kind: $('evKind').value, icon: $('evIcon').value || '🎉', desc: $('evDesc').value.trim(), coins: num($('evCoins').value), xp: num($('evXp').value), mult: num($('evMult').value) || 1 }]).slice(-20);
+  c.evs = (c.evs || []).concat([{ ...p, n: '⭐ ' + p.name.slice(0, 30), days, start: 0, end: 0 }]).slice(-20);
   tplStore(c);
   loadTemplates();
   toast('Plantilla guardada');
@@ -6308,7 +6295,9 @@ async function calItems(year) {
   try {
     (await getDocs(collection(db, 'adminEvents'))).docs.forEach((d) => {
       const e = d.data();
-      if (e.start || e.end) items.push({ n: (e.icon || '🎉') + ' ' + (e.name || 'Evento'), from: num(e.start) || Date.now(), to: num(e.end) || (num(e.start) || Date.now()) + 86400000, c: '#6ab8ff', t: 'Evento' });
+      const win = EVT.windowOf(EVT.normalize(e, d.id));
+      if (e.recurrence && win) items.push({ n: (e.icon || '🎉') + ' ' + (e.name || 'Evento') + ' 🔁', from: win.start, to: win.end, c: '#6ab8ff', t: 'Evento' });
+      else if (e.start || e.end) items.push({ n: (e.icon || '🎉') + ' ' + (e.name || 'Evento'), from: num(e.start) || Date.now(), to: num(e.end) || (num(e.start) || Date.now()) + 86400000, c: '#6ab8ff', t: 'Evento' });
     });
   } catch (e) {}
   try {

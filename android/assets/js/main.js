@@ -166,9 +166,10 @@ window.APP = (function () {
   // Multiplicador de monedas de los eventos activos (1 si el panel apagó los eventos).
   function applyEventBoost() {
     if (typeof SAVE.setEventBoost !== 'function' || !UI.activeRemoteEvents) return;
-    SAVE.setEventBoost(
-      UI.activeRemoteEvents().reduce((m, e) => Math.max(m, Number(e.mult) || 1), 1),
-    );
+    const evs = UI.activeRemoteEvents();
+    const top = (k) => evs.reduce((m, e) => Math.max(m, Number(e[k]) || 1), 1);
+    SAVE.setEventBoost(top('mult'), top('xpMult'));
+    SAVE.trackEvents(evs);
   }
 
   // Catálogo del panel. Se guarda la última copia en el dispositivo para
@@ -217,9 +218,15 @@ window.APP = (function () {
       let cfg = CLOUD.getAppConfig();
       SAVE.applyRemoteConfig(cfg);
       if (UI.setRemoteState) UI.setRemoteState({ config: cfg });
-      const events =
+      let events =
         typeof CLOUD.fetchActiveEvents === 'function' ? await CLOUD.fetchActiveEvents(8) : [];
-      if (UI.setRemoteState) UI.setRemoteState({ events: events || [] });
+      if (events && UI.setRemoteState) {
+        const ids = (l) => l.map((e) => e.id + (e.win ? e.win.start : '')).join();
+        const changed = ids(events) !== ids(UI.activeRemoteEvents());
+        UI.setRemoteState({ events: events });
+        // Empezó o terminó un evento con la pantalla abierta.
+        if (changed && UI.current && UI.current() === 'events') rerenderOpenScreenIfAny();
+      } else events = UI.activeRemoteEvents();
       applyEventBoost();
       const ban = typeof CLOUD.getMyBan === 'function' ? await CLOUD.getMyBan() : { active: false };
       if (UI.setRemoteState) UI.setRemoteState({ ban: ban || { active: false } });
@@ -273,6 +280,7 @@ window.APP = (function () {
   }
   function startRemoteRefreshLoop() {
     if (remoteRefreshTimer) return;
+    window.addEventListener('piovuelo:eventend', refreshRemoteState);
     remoteRefreshTimer = setInterval(() => {
       if (!document.hidden) throttledRefreshRemoteState();
     }, 45000);

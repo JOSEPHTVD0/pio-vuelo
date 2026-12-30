@@ -264,7 +264,7 @@ sandbox.globalThis = sandbox;
 sandbox.self = sandbox;
 
 vm.createContext(sandbox);
-for (const f of ['js/data.js', 'js/mp.js', 'js/save.js', 'js/game.js']) {
+for (const f of ['js/data.js', 'js/events.js', 'js/mp.js', 'js/save.js', 'js/game.js']) {
   vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), sandbox, {
     filename: f,
   });
@@ -3194,6 +3194,104 @@ section('Panel de administración conectado con el juego');
   ok(SAVE.get().coins === 77 && !SAVE.get().hatsOwned.length, 'el editor fija valores y quita objetos');
   SAVE.applyPanelOps([{ id: 'op3', d: [['=', ['__proto__', 'x'], 1], ['+', ['coins'], -999]] }]);
   ok({}.x === undefined && SAVE.get().coins === 0, 'rutas peligrosas ignoradas y nunca bajo cero');
+}
+
+section('Eventos: misiones, fechas y premios');
+{
+  const EVT = sandbox.EVT;
+  const H = 3600000;
+  const day = 24 * H;
+  const raw = {
+    name: 'Reto <b>x</b>', icon: '👨‍🚀', kind: 'reto', coins: 100, xp: 0, mult: 9,
+    missions: [
+      { id: 'a', metric: 'pipes', goal: 10, reward: { coins: 50, items: [{ type: 'tool', id: 'magnet', qty: 2 }] } },
+      { id: 'b', metric: 'score', goal: 20, reward: { parts: 1 } },
+      { id: 'a', metric: 'time', goal: 2 },
+      { metric: 'inventada', goal: 5 },
+      { metric: 'runs', goal: 0 },
+      { metric: 'constructor', goal: 5 },
+    ],
+  };
+  const ev = EVT.normalize(raw, 'ev-u1');
+  ok(ev.missions.length === 3 && ev.mult === 5 && ev.needsAll && ev.style === 'fuego', 'documento limpio: misiones válidas, límites y color del tipo', JSON.stringify(ev));
+  ok(ev.missions[0].id !== ev.missions[2].id, 'dos misiones nunca comparten id');
+  ok(EVT.missionTitle(ev.missions[0]) === 'Cruza 10 tubos' && EVT.missionTitle({ metric: 'bosses', goal: 1 }) === 'Vence a 1 jefe', 'título automático en singular y plural');
+  Object.keys(EVT.METRICS).forEach((k) => {
+    const x = EVT.METRICS[k];
+    ok(x.how && x.many.includes('{n}') && x.rec.length === 3 && ['play', 'inventory', 'pvp', 'missions', 'daily'].includes(x.go), 'misión «' + k + '» bien explicada');
+    ok(!x.stat || typeof SAVE.get().stats[x.stat] === 'number', 'el contador de «' + k + '» existe en el juego', x.stat);
+  });
+
+  const st = SAVE.get().stats;
+  st.pipes += 500; // lo jugado antes del evento no cuenta
+  SAVE.trackEvents([ev]);
+  let i = SAVE.eventInfo(ev);
+  ok(i.missions.a.have === 0 && i.prize.left === 3 && !i.prize.ready, 'el progreso empieza de cero');
+  ok(!SAVE.claimEventMission(ev, 'a') && !SAVE.claimEvent(ev), 'no se cobra antes de tiempo');
+  SAVE.endRun(25, 10, 0, 60, 100, 'classic');
+  i = SAVE.eventInfo(ev);
+  ok(i.missions.a.done && i.missions.b.done && i.missions[ev.missions[2].id].have === 1 && i.prize.left === 1, 'una partida avanza tubos, puntos y minutos', JSON.stringify(i));
+  ok(SAVE.eventsReady([ev]) === 2, 'cuenta los premios por reclamar');
+  const c0 = SAVE.get().coins;
+  const t0 = SAVE.get().items.magnet || 0;
+  ok(SAVE.claimEventMission(ev, 'a') && SAVE.get().coins === c0 + 50 && SAVE.get().items.magnet === t0 + 2, 'la misión entrega su premio');
+  ok(!SAVE.claimEventMission(ev, 'a') && SAVE.get().coins === c0 + 50, 'y solo una vez');
+  SAVE.endRun(1, 0, 0, 60, 100, 'classic');
+  ok(SAVE.claimEvent(ev) && !SAVE.claimEvent(ev) && SAVE.eventInfo(ev).prize.claimed, 'premio final al completar todo, una vez');
+  st.pipes = 0;
+  SAVE.eventInfo(ev);
+  st.pipes = 4;
+  const ev2 = EVT.normalize({ missions: [{ id: 'z', metric: 'pipes', goal: 5 }] }, 'ev-u2');
+  SAVE.trackEvents([ev2]);
+  st.pipes = 0;
+  SAVE.eventInfo(ev2);
+  st.pipes = 3;
+  ok(SAVE.eventInfo(ev2).missions.z.have === 3, 'tras reiniciar el progreso las misiones siguen contando');
+
+  const old = EVT.normalize({ name: 'Antiguo', coins: 10 }, 'ev-old');
+  ok(!old.needsAll && SAVE.claimEvent(old) && SAVE.eventClaimed('ev-old'), 'un evento sin misiones se reclama directamente');
+  const gift = EVT.normalize({ name: 'Regalo', coins: 10, prizeNeeds: 'none', missions: raw.missions }, 'ev-gift');
+  ok(SAVE.claimEvent(gift), 'premio de regalo aunque haya misiones');
+
+  // Repeticiones
+  const t = new Date(2027, 0, 6, 12).getTime(); // miércoles
+  const wk = (days, startHour, durationHours) => EVT.normalize({ recurrence: { type: 'weekly', days, startHour, durationHours } }, 'w');
+  let w = EVT.windowOf(wk([3], 10, 5), t);
+  ok(w.live && w.start === new Date(2027, 0, 6, 10).getTime() && w.end === new Date(2027, 0, 6, 15).getTime(), 'semanal en curso');
+  w = EVT.windowOf(wk([6, 0], 0, 24), t);
+  ok(!w.live && w.start === new Date(2027, 0, 9).getTime(), 'semanal: próxima fecha');
+  w = EVT.windowOf(wk([1], 20, 72), t);
+  ok(w.live && w.start === new Date(2027, 0, 4, 20).getTime(), 'semanal que dura varios días');
+  w = EVT.windowOf(wk([3], 10, 1), t);
+  ok(!w.live && w.start === new Date(2027, 0, 13, 10).getTime(), 'semanal: ya pasó hoy, vuelve en 7 días');
+  const iv = EVT.normalize({ recurrence: { type: 'interval', anchorDate: t - 7 * day, everyDays: 3, durationHours: 30 } }, 'i');
+  w = EVT.windowOf(iv, t);
+  ok(w.live && w.start === t - day && w.end === t + 6 * H, 'cada N días');
+  ok(EVT.windowOf(wk([], 0, 5), t).live && !EVT.normalize({ recurrence: { type: 'weekly', days: [] } }, 'n').recurrence, 'regla semanal sin días se ignora');
+  ok(EVT.windowOf(EVT.normalize({ end: t - 1 }, 'x'), t) === null, 'terminado');
+  const sp = EVT.split([ev, iv, EVT.normalize({ start: t + day }, 'p1'), EVT.normalize({ start: t + 40 * day }, 'p2'), EVT.normalize({ start: t + day, teaser: false }, 'p3'), EVT.normalize({ active: false }, 'off')], t, 8);
+  ok(sp.active.length === 2 && sp.upcoming.length === 1 && sp.upcoming[0].id === 'p1', 'separa en curso y próximos');
+
+  // Cada repetición empieza de cero
+  const rep = (start) => Object.assign(EVT.normalize({ coins: 5, recurrence: iv.recurrence, missions: [{ id: 'm', metric: 'runs', goal: 1 }] }, 'ev-rep'), { win: { live: true, start, end: start + H } });
+  SAVE.trackEvents([rep(1000)]);
+  SAVE.endRun(1, 0, 0, 1, 1, 'classic');
+  ok(SAVE.claimEvent(rep(1000)), 'premio de la primera repetición');
+  SAVE.trackEvents([rep(2000)]);
+  ok(!SAVE.claimEvent(rep(2000)) && SAVE.eventInfo(rep(2000)).missions.m.have === 0, 'la siguiente repetición empieza de cero');
+  SAVE.trackEvents([]);
+  const gain = () => {
+    const s = SAVE.get();
+    s.level = 60; // lejos de subir de nivel: se mide la XP tal cual
+    s.xp = 0;
+    SAVE.addXp(10);
+    return s.xp;
+  };
+  const base = gain();
+  SAVE.setEventBoost(1, 3);
+  const boosted = gain();
+  SAVE.setEventBoost(1, 1);
+  ok(base > 0 && near(boosted, base * 3, 2) && gain() === base, 'experiencia multiplicada solo durante el evento', base + '/' + boosted);
 }
 
 /* ---------------- Resumen ---------------- */

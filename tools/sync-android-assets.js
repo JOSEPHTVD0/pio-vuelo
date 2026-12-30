@@ -38,5 +38,6 @@ copyDir('js', 'android/assets/js');
 copyDir('css', 'android/assets/css');
 copyDir('icons', 'android/assets/icons');
 // El panel dibuja los artículos con los mismos datos y el mismo código que el juego.
-['data.js', 'entities.js', 'fx.js'].forEach((f) => copyFile('js/' + f, 'admin/game/' + f));
+['data.js', 'events.js', 'entities.js', 'fx.js'].forEach((f) => copyFile('js/' + f, 'admin/game/' + f));
+copyFile('css/events.css', 'admin/game/events.css');
 console.log('Listo.');
