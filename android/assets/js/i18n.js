@@ -179,7 +179,18 @@
     var nav = String((navigator.language || 'es')).toLowerCase();
     lang = nav.indexOf('pt') === 0 ? 'pt' : nav.indexOf('es') === 0 ? 'es' : 'en';
   }
+  // El marcador y las monedas cambian sin parar: cada texto se traduce una sola vez.
+  var memo = new Map();
   function trString(str, L) {
+    var k = L + str;
+    var hit = memo.get(k);
+    if (hit !== undefined) return hit;
+    if (memo.size > 4000) memo.clear();
+    hit = /\p{L}/u.test(str) ? translate(str, L) : null;
+    memo.set(k, hit);
+    return hit;
+  }
+  function translate(str, L) {
     var lead = (str.match(/^[\s\u200b]*[^\p{L}¡¿0-9]*/u) || [''])[0];
     var rest = str.slice(lead.length);
     var tail = (rest.match(/[^\p{L}\p{N}]*$/u) || [''])[0];

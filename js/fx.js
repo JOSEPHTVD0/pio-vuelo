@@ -27,6 +27,82 @@ window.FX = (function () {
     return budget;
   }
   // Recorta las partículas más antiguas cuando se supera el presupuesto.
+  // Figuras de las estelas exclusivas. También las usa el panel para la vista
+  // previa, así que solo dependen del contexto.
+  const SHAPES = {
+    flake(c, z) {
+      c.strokeStyle = c.fillStyle;
+      c.lineWidth = Math.max(0.9, z * 0.28);
+      c.beginPath();
+      for (let k = 0; k < 3; k++) {
+        const a = (k * Math.PI) / 3;
+        c.moveTo(-Math.cos(a) * z * 1.3, -Math.sin(a) * z * 1.3);
+        c.lineTo(Math.cos(a) * z * 1.3, Math.sin(a) * z * 1.3);
+      }
+      c.stroke();
+    },
+    petal(c, z) {
+      c.beginPath();
+      c.moveTo(-z * 1.2, 0);
+      c.bezierCurveTo(-z * 0.4, -z * 1.3, z * 1.2, -z * 0.9, z * 0.9, 0);
+      c.bezierCurveTo(z * 1.2, z * 0.9, -z * 0.4, z * 1.1, -z * 1.2, 0);
+      c.fill();
+    },
+    heart(c, z) {
+      c.beginPath();
+      c.moveTo(0, z * 1.1);
+      c.bezierCurveTo(-z * 2, -z * 0.2, -z, -z * 1.6, 0, -z * 0.5);
+      c.bezierCurveTo(z, -z * 1.6, z * 2, -z * 0.2, 0, z * 1.1);
+      c.fill();
+    },
+    note(c, z) {
+      c.beginPath();
+      c.ellipse(-z * 0.4, z * 0.8, z * 0.6, z * 0.42, -0.4, 0, Math.PI * 2);
+      c.fill();
+      c.fillRect(0, -z * 1.2, z * 0.24, z * 2);
+      c.fillRect(0, -z * 1.2, z * 0.95, z * 0.42);
+    },
+    star5(c, z) {
+      c.beginPath();
+      for (let k = 0; k < 10; k++) {
+        const a = -Math.PI / 2 + (k * Math.PI) / 5;
+        const q = k % 2 ? z * 0.55 : z * 1.35;
+        if (k) c.lineTo(Math.cos(a) * q, Math.sin(a) * q);
+        else c.moveTo(Math.cos(a) * q, Math.sin(a) * q);
+      }
+      c.fill();
+    },
+    coin(c, z) {
+      c.beginPath();
+      c.arc(0, 0, z, 0, Math.PI * 2);
+      c.fill();
+      c.strokeStyle = 'rgba(120,70,0,0.55)';
+      c.lineWidth = Math.max(0.8, z * 0.22);
+      c.beginPath();
+      c.arc(0, 0, z * 0.6, 0, Math.PI * 2);
+      c.stroke();
+    },
+    bolt(c, z) {
+      c.beginPath();
+      [[0.3, -1.4], [-0.8, 0.2], [-0.1, 0.2], [-0.4, 1.4], [0.8, -0.3], [0.1, -0.3]].forEach((q, i) =>
+        i ? c.lineTo(q[0] * z, q[1] * z) : c.moveTo(q[0] * z, q[1] * z),
+      );
+      c.fill();
+    },
+    shard(c, z) {
+      c.beginPath();
+      c.moveTo(0, -z * 1.4);
+      c.lineTo(z * 0.6, 0);
+      c.lineTo(0, z * 1.1);
+      c.lineTo(-z * 0.5, 0);
+      c.fill();
+    },
+    plume(c, z) {
+      c.beginPath();
+      c.ellipse(0, 0, z * 1.6, z * 0.5, 0, 0, Math.PI * 2);
+      c.fill();
+    },
+  };
   function trim() {
     const over = parts.length - budget;
     if (over > 0) parts.splice(0, over);
@@ -59,13 +135,79 @@ window.FX = (function () {
     }
   }
 
+  // Tipo de estela: el que declara el artículo o, en las de siempre, uno fijo según su id.
+  function trailKind(fx) {
+    if (fx.kind) return fx.kind;
+    const id = String(fx.id || fx.name || '');
+    if (fx.rainbow || fx.stars) return 'streamer';
+    let h = 0;
+    for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+    return ['streamer', 'leaf', 'bubble', 'dust', 'ember'][h % 5];
+  }
+  // Dibujo fijo de una estela (tienda, pase, panel): de la cola del ave (x,y) hacia la izquierda.
+  function trailPreview(ctx, fx, x, y, len, z) {
+    if (!fx || !fx.color) return;
+    const kind = trailKind(fx);
+    const n = kind === 'streamer' ? 9 : 8;
+    ctx.save();
+    for (let i = 0; i < n; i++) {
+      const k = (i + 0.5) / n;
+      const px = x - k * len;
+      const py = y + Math.sin(i * 2.3) * z * (1 + k * 1.6);
+      const col = fx.rainbow ? 'hsl(' + ((i * 360) / n) + ',95%,62%)' : fx.color2 && i % 2 ? fx.color2 : fx.color;
+      ctx.globalAlpha = 1 - k * 0.55;
+      ctx.fillStyle = ctx.strokeStyle = col;
+      if (SHAPES[kind]) {
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(kind === 'heart' || kind === 'note' ? Math.sin(i) * 0.3 : i * 0.9);
+        SHAPES[kind](ctx, z * (1.15 - k * 0.3));
+        ctx.restore();
+      } else if (kind === 'confetti') {
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(i);
+        ctx.fillRect(-z, -z * 0.45, z * 2, z * 0.9);
+        ctx.restore();
+      } else if (kind === 'leaf') {
+        ctx.beginPath();
+        ctx.ellipse(px, py, z * 1.4, z * 0.65, i, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (kind === 'bubble') {
+        ctx.lineWidth = Math.max(1, z * 0.3);
+        ctx.beginPath();
+        ctx.arc(px, py, z * (0.7 + (i % 3) * 0.25), 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (kind === 'streamer') {
+        ctx.lineCap = 'round';
+        ctx.lineWidth = z * (1.1 - k * 0.6);
+        ctx.beginPath();
+        ctx.moveTo(px + len / n, py - z * 0.4);
+        ctx.lineTo(px - len / n / 2, py + z * 0.4);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(px, py, z * (kind === 'ember' ? 0.6 : 0.9) * (1 + k * 0.4), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (fx.stars && i % 2) {
+        ctx.save();
+        ctx.fillStyle = '#ffffff';
+        ctx.translate(px + z, py - z * 1.8);
+        SHAPES.star5(ctx, z * 0.55);
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+
   function puff(x, y, color, n) {
     burst(x, y, color, n, 90, { grav: 120, big: true });
   }
 
   // Estela: partículas alargadas que quedan "pegadas" detrás del pájaro.
   // kind: streamer (cinta) | leaf (hojas) | bubble (burbujas) | dust (polvo) | ember (brasas)
-  function trail(x, y, color, n, stars, kind) {
+  function trail(x, y, color, n, stars, kind, color2) {
     const q = (window.SAVE && SAVE.get().set.gfx) || 'high';
     n = fxN(Math.max(2, Math.round(n * (q === 'high' ? 1 : q === 'medium' ? 0.6 : 0.35))));
     if (parts.length >= budget) return;
@@ -76,6 +218,16 @@ window.FX = (function () {
         bubble: { shape: 'bubble', vy: -34, grav: -46, size: 3.6, life: 0.8 },
         dust: { shape: 'dust', vy: -6, grav: 10, size: 3.4, life: 0.7 },
         ember: { shape: 'dust', vy: -40, grav: -80, size: 2.4, life: 0.55 },
+        flake: { shape: 'flake', vy: 10, grav: 34, size: 4.4, life: 0.95 },
+        petal: { shape: 'petal', vy: 14, grav: 52, size: 4.6, life: 0.95 },
+        heart: { shape: 'heart', vy: -26, grav: -30, size: 4.6, life: 0.9 },
+        note: { shape: 'note', vy: -30, grav: -24, size: 4.8, life: 0.9 },
+        star5: { shape: 'star5', vy: -8, grav: 40, size: 4.4, life: 0.85 },
+        coin: { shape: 'coin', vy: -40, grav: 190, size: 4.2, life: 0.8 },
+        bolt: { shape: 'bolt', vy: 0, grav: 0, size: 5.4, life: 0.45 },
+        shard: { shape: 'shard', vy: -10, grav: 80, size: 4.4, life: 0.75 },
+        plume: { shape: 'plume', vy: 8, grav: 40, size: 4, life: 1 },
+        confetti: { shape: 'rect', vy: -40, grav: 200, size: 7, life: 0.9 },
       }[kind];
       if (spec) {
         for (let i = 0; i < n; i++) {
@@ -87,7 +239,7 @@ window.FX = (function () {
             life: spec.life * (0.7 + Math.random() * 0.5),
             max: spec.life * 1.2,
             size: spec.size * (0.7 + Math.random() * 0.7),
-            color,
+            color: color2 && i % 2 ? color2 : color,
             grav: spec.grav,
             shape: spec.shape,
             rot: Math.random() * 6.28,
@@ -295,7 +447,13 @@ window.FX = (function () {
       const alpha = Math.max(0, Math.min(1, p.life / (p.max * 0.5)));
       ctx.globalAlpha = alpha;
       ctx.fillStyle = p.color;
-      if (p.shape === 'rect') {
+      if (SHAPES[p.shape]) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot || 0);
+        SHAPES[p.shape](ctx, p.size);
+        ctx.restore();
+      } else if (p.shape === 'rect') {
         ctx.save();
         ctx.translate(p.x, p.y);
         ctx.rotate(p.rot);
@@ -464,6 +622,8 @@ window.FX = (function () {
     burst,
     puff,
     trail,
+    trailKind,
+    trailPreview,
     feathers,
     halo,
     flapPuff,

@@ -738,16 +738,16 @@
             </div>
             <div class="row wrap">
               <select id="maintWipeType" class="grow">
-                <option value="skins">skins</option>
-                <option value="hats">hats</option>
-                <option value="effects">effects</option>
-                <option value="maps">maps</option>
-                <option value="tools">tools</option>
-                <option value="achievements">achievements</option>
-                <option value="missions">missions</option>
-                <option value="eggs">eggs</option>
-                <option value="decor">decor</option>
-                <option value="difficulties">difficulties</option>
+                <option value="skins">🐤 Aves</option>
+                <option value="hats">🎩 Sombreros</option>
+                <option value="effects">💫 Estelas</option>
+                <option value="maps">🗺️ Mapas</option>
+                <option value="tools">🎒 Herramientas</option>
+                <option value="achievements">🏅 Logros</option>
+                <option value="missions">📋 Misiones</option>
+                <option value="eggs">🥚 Huevos</option>
+                <option value="decor">🏡 Decoración</option>
+                <option value="difficulties">🎚️ Dificultades</option>
               </select>
               <button class="btn danger" id="maintWipeBtn">
                 Vaciar categoría completa
@@ -1888,22 +1888,22 @@
               <span class="muted">catalog/{tipo}/items/{id}</span>
             </div>
             <p class="hint">
-              Estos documentos SÍ llegan al juego en vivo: el juego los lee al
-              iniciar, al abrir la tienda y cada ~45s mientras está abierto. Los
-              cambios se registran en auditoría y pueden deshacerse ahí.
+              Cada artículo se ve igual que en el juego. Toca uno para editarlo:
+              los cambios llegan al juego al instante, se registran en
+              auditoría y pueden deshacerse ahí.
             </p>
             <div class="row wrap">
               <select id="catType" class="grow">
-                <option value="skins">skins</option>
-                <option value="hats">hats</option>
-                <option value="effects">effects</option>
-                <option value="maps">maps</option>
-                <option value="tools">tools</option>
-                <option value="achievements">achievements</option>
-                <option value="missions">missions</option>
-                <option value="eggs">eggs</option>
-                <option value="decor">decor</option>
-                <option value="difficulties">difficulties</option></select
+                <option value="skins">🐤 Aves</option>
+                <option value="hats">🎩 Sombreros</option>
+                <option value="effects">💫 Estelas</option>
+                <option value="maps">🗺️ Mapas</option>
+                <option value="tools">🎒 Herramientas</option>
+                <option value="achievements">🏅 Logros</option>
+                <option value="missions">📋 Misiones</option>
+                <option value="eggs">🥚 Huevos</option>
+                <option value="decor">🏡 Decoración</option>
+                <option value="difficulties">🎚️ Dificultades</option></select
               ><input
                 id="catSearch"
                 class="grow"
@@ -1938,13 +1938,21 @@
               /><button class="btn small" id="catBulkPriceApply">
                 Aplicar precio a selección
               </button>
+              <button class="btn small" id="catBulkExcl">💎 Hacer exclusivos</button
+              ><button class="btn small" id="catBulkSale">🛒 Poner a la venta</button>
               <button class="btn small" id="catEnableAll">
                 Activar todo el tipo</button
               ><button class="btn small danger" id="catDisableAll">
                 Desactivar todo el tipo
               </button>
             </div>
-            <div class="table-wrap">
+            <div class="tabs seg" id="catKind">
+              <button type="button" class="btn small active" data-kind="">Todo</button>
+              <button type="button" class="btn small" data-kind="excl">💎 Exclusivos</button>
+              <button type="button" class="btn small" data-kind="sale">🛒 De venta</button>
+            </div>
+            <div id="catGrid"></div>
+            <div class="table-wrap" id="catTableWrap">
               <table id="catTable">
                 <thead>
                   <tr>
@@ -1961,20 +1969,31 @@
               </table>
             </div>
           </div>
-          <div class="card">
+          <div class="card" id="catEditor">
             <div class="card-head">
               <h3>Editar objeto</h3>
               <span class="muted">Campos principales</span>
             </div>
             <p class="hint">
-              Si escribes un ID que no existe todavía, se creará un objeto nuevo
+              «Quitar cambios» devuelve un objeto del juego a su versión
+              original. Si escribes un ID que no existe todavía, se creará un objeto nuevo
               — esto solo funciona para <b>skins</b>, <b>hats</b> y
               <b>effects</b> (los únicos tipos sin lógica de código propia).
               Para el resto de tipos el panel solo puede editar objetos que ya
               existen en el juego.
             </p>
+            <div class="cat-preview hidden" id="catPreviewWrap">
+              <canvas id="catPreview"></canvas>
+              <span class="muted" id="catPreviewNote"></span>
+            </div>
             <div class="form-grid">
               <label>ID<input id="catId" maxlength="64" /></label>
+              <label id="catExclWrap"
+                >Dónde se consigue<select id="catExcl">
+                  <option value="sale">🛒 De venta en la tienda</option>
+                  <option value="excl">💎 Exclusivo (solo pases y eventos)</option>
+                </select></label
+              >
               <label>Nombre<input id="catName" maxlength="64" /></label>
               <label id="catPriceWrap"
                 >Precio<input id="catPrice" type="number" min="0" value="0"
@@ -2003,8 +2022,8 @@
             </div>
             <div class="form-grid hidden" id="catNewSkinFields">
               <p class="hint" style="grid-column: 1/-1">
-                Solo aplica al crear un skin nuevo (uno ya existente conserva
-                sus colores).
+                Los colores y rasgos se ven en la vista previa y cambian el ave
+                en el juego, sea nueva o de las que ya existen.
               </p>
               <label
                 >Color cuerpo<input
@@ -2030,23 +2049,34 @@
                   type="color"
                   value="#ff8a80"
               /></label>
+              <label>Acento 1<input id="catSkinA1" type="color" value="#ffffff" /></label>
+              <label>Acento 2<input id="catSkinA2" type="color" value="#ffffff" /></label>
               <label class="grow"
                 >Descripción<input id="catSkinDesc" maxlength="160"
               /></label>
+              <div class="trait-list" id="catTraits" style="grid-column: 1/-1"></div>
             </div>
             <div class="form-grid hidden" id="catNewHatFields">
               <p class="hint" style="grid-column: 1/-1">
-                Solo aplica al crear un sombrero nuevo: se dibuja con este
-                emoji.
+                Elige una forma con sus colores, o deja «Original / emoji» para
+                conservar el dibujo del juego o usar un emoji en uno nuevo.
               </p>
+              <label>Forma<select id="catHatShape"></select></label>
+              <label>Color 1<input id="catHatC0" type="color" value="#ffca28" /></label>
+              <label>Color 2<input id="catHatC1" type="color" value="#e53935" /></label>
+              <label>Color 3<input id="catHatC2" type="color" value="#ffffff" /></label>
               <label
                 >Emoji<input id="catHatEmoji" maxlength="8" placeholder="🧢"
               /></label>
             </div>
             <div class="form-grid hidden" id="catNewFxFields">
               <p class="hint" style="grid-column: 1/-1">
-                Solo aplica al crear una estela nueva: color de las partículas.
+                Color y dibujo de las partículas. Cambia la estela en el juego.
               </p>
+              <label>Dibujo<select id="catFxKind"></select></label>
+              <label>Color 2<input id="catFxColor2" type="color" value="#ffffff" /></label>
+              <label class="check"><input id="catFxStars" type="checkbox" /> Con destellos</label>
+              <label class="check"><input id="catFxRainbow" type="checkbox" /> Arcoíris</label>
               <label
                 >Color<input id="catFxColor" type="color" value="#ffd54f"
               /></label>
@@ -2096,7 +2126,7 @@
             <div class="row wrap">
               <button class="btn primary" id="catSave">Guardar objeto</button
               ><button class="btn danger" id="catDelete">
-                Eliminar objeto
+                Quitar cambios / eliminar
               </button>
             </div>
           </div>
@@ -2495,6 +2525,8 @@
                   <option value="navidad">Forzar Navidad</option>
                   <option value="halloween">Forzar Halloween</option>
                   <option value="sanvalentin">Forzar San Valentín</option>
+                  <option value="carnaval">Forzar Carnaval</option>
+                  <option value="playa">Forzar Fiesta de Verano</option>
                 </select>
               </label>
               <label class="check"><input id="uiThemeOff" type="checkbox" /> Desactivar los temas de temporada</label>
@@ -2858,6 +2890,11 @@
           <button class="btn small" data-rw-tab="fx">💫 Estelas</button>
           <button class="btn small" data-rw-tab="tools">🎒 Herramientas</button>
         </div>
+        <div class="tabs seg" id="rewardKind">
+          <button type="button" class="btn small active" data-kind="">Todo</button>
+          <button type="button" class="btn small" data-kind="excl">💎 Exclusivos</button>
+          <button type="button" class="btn small" data-kind="sale">🛒 De venta</button>
+        </div>
         <div class="reward-selected" id="rewardSelected"></div>
         <div class="reward-list" id="rewardList"></div>
         <div class="row end">
@@ -2867,6 +2904,9 @@
       </div>
     </div>
 
+    <script src="game/data.js"></script>
+    <script src="game/entities.js"></script>
+    <script src="game/fx.js"></script>
     <script type="module" src="app.js"></script>
   </body>
 </html>

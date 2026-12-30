@@ -15,6 +15,8 @@ window.G = (function () {
   let lastTime = 0;
   let rafId = 0;
   let halted = false; // suspendido (pantalla apagada / app en segundo plano)
+  const PVP_AWAY_MS = 5000; // margen para una llamada o un cambio de app fugaz
+  let pvpAwayAt = 0; // momento en que se minimizó la app durante una partida online
   let autoPaused = false; // el juego se pausó SOLO al apagar la pantalla
   let loopActive = false;
 
@@ -1617,7 +1619,7 @@ window.G = (function () {
         if (b.dead || !fx.color || Math.random() >= trailChance) return;
         const col = fx.rainbow ? 'hsl(' + ((t * 260) % 360) + ',95%,62%)' : fx.color;
         const tn = gq === 'high' ? 3 : gq === 'medium' ? 2 : 1;
-        FX.trail(b.x - b.r * 0.7, b.y + b.r * 0.2, col, tn, fx.stars, trailKind(fx));
+        FX.trail(b.x - b.r * 0.7, b.y + b.r * 0.2, col, tn, fx.stars, FX.trailKind(fx), fx.color2);
       });
     }
 
@@ -1633,7 +1635,10 @@ window.G = (function () {
     halted = true;
     loopActive = false;
     if (cancelAnimationFrame) cancelAnimationFrame(rafId);
-    if (state === 'play' && !paused) {
+    if (state === 'play' && !canPause()) {
+      // Minimizar la app tampoco vale como pausa: la carrera sigue para los demás.
+      if (!pvpAwayAt) pvpAwayAt = Date.now();
+    } else if (state === 'play' && !paused) {
       clearResumeCountdown();
       paused = true;
       autoPaused = true;
@@ -1649,6 +1654,17 @@ window.G = (function () {
     loopActive = true;
     lastTime = typeof performance !== 'undefined' && performance.now ? performance.now() : 0;
     if (state === 'menu') SND.startMusic();
+    // Lo que falte para la salida no cuenta como ausencia.
+    const away = pvpAwayAt && pvp ? Date.now() - Math.max(pvpAwayAt, pvp.startAt || 0) : 0;
+    pvpAwayAt = 0;
+    if (pvp && state === 'play' && mode === 'pvp') {
+      SND.startMusic();
+      if (away > PVP_AWAY_MS && bird && !bird.dead) {
+        rt.flot = rt.fenix = false; // sin segunda oportunidad: no es un choque
+        killBird(bird, 0, 'ausente');
+        UI.toast('Saliste de la app más de ' + PVP_AWAY_MS / 1000 + ' s y tu ave cayó. En multijugador no hay pausa.', 'warning');
+      }
+    }
     requestAnimationFrame(loop);
   }
 
@@ -1834,15 +1850,6 @@ window.G = (function () {
   }
 
   // Muerte del ave (con la resurrección del Fénix).
-  // Cada efecto tiene su propio tipo de estela (según su id): cinta, hojas, burbujas, polvo o brasas
-  function trailKind(fx) {
-    const id = String(fx.id || fx.name || '');
-    if (fx.rainbow || fx.stars) return 'streamer';
-    let h = 0;
-    for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
-    return ['streamer', 'leaf', 'bubble', 'dust', 'ember'][h % 5];
-  }
-
   function killBird(b, bi, cause) {
     if (b.dead) return;
     if (tut) {
@@ -3546,6 +3553,38 @@ window.G = (function () {
       score += 2;
       FX.text(bird.x, bird.y - bird.r - 60, '💎 ¡Tesoro Real! +' + mv + ' 🪙', 14, '#ffe082');
       updateHUD();
+    } else if (key === 'glaciar') {
+      SAVE.addShield(2);
+      eff.slow = t + pw(8 + lv * 1.2);
+      effDur.slow = 8 + lv * 1.2;
+      FX.text(bird.x, bird.y - bird.r - 60, '💠 ¡Corazón Glaciar! +2 🛡️', 14, '#9fe8ff');
+      updateHUD();
+    } else if (key === 'primavera') {
+      const mv = 40 + lv * 5;
+      const xp = 25 + lv * 4;
+      SAVE.addCoins(mv);
+      SAVE.addXp(xp);
+      FX.text(bird.x, bird.y - bird.r - 60, '🌷 ¡Trébol Real! +' + mv + ' 🪙 +' + xp + ' XP', 14, '#ff9ccf');
+      updateHUD();
+    } else if (key === 'solar') {
+      const d = 10 + lv * 1.5;
+      eff.magnet = eff.xc = t + pw(d);
+      effDur.magnet = effDur.xc = d;
+      FX.text(bird.x, bird.y - bird.r - 60, '🌞 ¡Estallido Solar!', 14, '#ffb02e');
+      updateHUD();
+    } else if (key === 'umbra') {
+      eff.ghost = t + pw(6 + lv);
+      effDur.ghost = 6 + lv;
+      eff.aura = t + pw(20 + lv * 2);
+      effDur.aura = 20 + lv * 2;
+      FX.text(bird.x, bird.y - bird.r - 60, '🌘 ¡Manto Umbra!', 14, '#a47dff');
+      updateHUD();
+    } else if (key === 'trofeo') {
+      SAVE.addShield(1);
+      score += 10;
+      SAVE.addCoins(20);
+      FX.text(bird.x, bird.y - bird.r - 60, '🏅 ¡Trofeo! +10 pts +1 🛡️ +20 🪙', 14, '#ffcc33');
+      updateHUD();
     } else if (key === 'legend') {
       rt.legend = true;
       FX.text(
@@ -3609,6 +3648,11 @@ window.G = (function () {
     'saber',
     'tesorox',
     'legend',
+    'glaciar',
+    'primavera',
+    'solar',
+    'umbra',
+    'trofeo',
   ];
 
   // Herramientas armadas como 'manual': disponibles en la barra de vuelo
@@ -3686,8 +3730,17 @@ window.G = (function () {
     }
   }
 
+  // En una partida con otros jugadores el mundo no se puede parar.
+  function canPause() {
+    return mode !== 'pvp';
+  }
+
   function togglePause() {
     if (state !== 'play') return;
+    if (!canPause()) {
+      UI.askLeaveMatch();
+      return;
+    }
     if (paused) {
       paused = false;
       autoPaused = false;
@@ -3705,7 +3758,7 @@ window.G = (function () {
   }
 
   function setPaused(p) {
-    if (state !== 'play') return;
+    if (state !== 'play' || (p && !canPause())) return;
     clearResumeCountdown(); // reiniciar/salir no usan cuenta atrás
     paused = p;
     if (!p) autoPaused = false;
@@ -4395,6 +4448,7 @@ window.G = (function () {
     flap,
     startPlay,
     togglePause,
+    canPause,
     setPaused,
     goMenu,
     petBird,

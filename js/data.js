@@ -2186,11 +2186,43 @@ window.DAT = (function () {
   }
 
   /* =====================================================================
-     TEMPORADAS TEMÁTICAS (v3.24): Navidad, Halloween y San Valentín.
+     TEMPORADAS TEMÁTICAS (v3.24): Navidad, San Valentín, Carnaval, verano y Halloween.
      Cada una trae aves, sombrero, estela y piezas del nido exclusivas que solo
      se compran mientras dura la temporada (se conservan para siempre), y una
      escalera de recompensas por monedas recogidas en vuelo.
      ===================================================================== */
+  /* Muchos sombreros compartían forma y color y no se distinguían entre sí.
+   * Aquí cada uno recibe lo suyo: [forma, colores] o ['emoji', dibujo]. */
+  const HAT_LOOK = {
+    'hat-fuego': ['flame', ['#ff7043', '#d84315', '#ffca28']], 'hat-cuernos': ['horns', ['#c62828', '#7f1d1d']],
+    'hat-tiara': ['tiara', ['#cfd8ff', '#7986cb', '#ffffff']], 'hat-real': ['crown', ['#ffca28', '#8e24aa', '#6a1b9a']],
+    'hat-yelmo': ['helmet', ['#ffd54f', '#c8910f', '#e53935']], 'hat-coral': ['crown', ['#ff8a80', '#fff3e0', '#d84363']],
+    'hat-corona-hielo': ['crown', ['#b3e5fc', '#0288d1', '#4fc3f7']], 'hat-diadema': ['tiara', ['#3949ab', '#1a237e', '#ffd54f']],
+    'hat-corona-oro': ['crown', ['#ffb300', '#43a047', '#8d6e00']], 'hat-corona-coral': ['crown', ['#ff7043', '#26c6da', '#bf360c']],
+    'hat-corona-eterna': ['crown', ['#ffffff', '#7c4dff', '#ffca28']],
+    'hat-duende': ['xmas', ['#43a047', '#ffd54f']], 'hat-santa': ['xmas', ['#c62828', '#ffe0b2']],
+    'hat-vaquerox': ['cowboy', ['#eceff1', '#c8910f']], 'hat-neon-head': ['headphones', ['#1a1a2e', '#00e5ff']],
+    'hat-sello-estelar': ['halo', ['#b388ff']], 'hat-aurora': ['halo', ['#64ffda']], 'hat-cupido': ['halo', ['#ff4f8b']],
+    'hat-luces': ['party', ['#1e88e5', '#ff5252']], 'hat-huevo': ['emoji', '🎁'], 'hat-vela': ['emoji', '🕯️'],
+    'hat-avion': ['emoji', '✈️'], 'hat-capitan': ['piracy', ['#f5f5f5', '#1565c0']], 'hat-bandana': ['piracy', ['#c62828', '#ffffff']],
+    'hat-girasol': ['flower', ['#ffc107', '#6d4c41']], 'hat-arco': ['flowers', ['#ba68c8', '#81c784', '#fff176']],
+    'hat-almohada': ['bonnet', ['#fafafa', '#90caf9']], 'hat-cometa': ['bonnet', ['#1a237e', '#ffd54f']],
+    'hat-bufanda': ['emoji', '🧣'], 'hat-gorra-vapor': ['emoji', '🧢'], 'hat-medusa': ['bonnet', ['#80deea', '#f8bbd0']],
+    'hat-fedora': ['cowboy', ['#455a64', '#263238']], 'hat-boina-roja': ['bonnet', ['#d32f2f', '#8e1c1c']],
+    'hat-tigrito': ['ears', ['#fb8c00', '#3e2723']], 'hat-ala': ['ears', ['#ffffff', '#bbdefb']], 'hat-setas': ['mushroom', ['#7cb342']],
+    'hat-brujo': ['wizard', ['#212121', '#e65100', '#69f0ae']], 'hat-turbante': ['bonnet', ['#ff8f00', '#fff3e0']],
+    'hat-bruja2': ['wizard', ['#4a148c', '#7cb342', '#ffeb3b']],
+    'hat-estrellita': ['star', ['#4fc3f7', '#0277bd']], 'hat-pin': ['star', ['#f8bbd0', '#ec407a']], 'hat-farol': ['emoji', '🏮'],
+    'hat-anzuelo': ['emoji', '🎣'], 'hat-pluma-oro': ['emoji', '⚜️'],
+    'hat-banda2': ['band', ['#7f1d1d', '#ffca28']], 'hat-cinta': ['band', ['#1b5e20', '#66bb6a']], 'hat-sombrero-f': ['band', ['#4a148c', '#ec407a']],
+    'hat-punk': ['flame', ['#ec407a', '#7b1fa2', '#69f0ae']], 'hat-ancla': ['emoji', '⚓'], 'hat-antena2': ['antenna', ['#263238', '#00e676']],
+    'hat-pluma-azul': ['tricorn', ['#1565c0', '#0d47a1', '#4fc3f7']], 'hat-antenas-luz': ['antenna', ['#ffb300', '#fff59d']],
+    'hat-lentes': ['vr', ['#fff8e1', '#6d4c41']], 'hat-gafas-sol': ['vr', ['#000000', '#212121']],
+    'hat-narval': ['horns', ['#b2ebf2', '#4dd0e1']], 'hat-nemes': ['helmet', ['#ffca28', '#1565c0', '#1565c0']],
+    'hat-visera': ['emoji', '⛑️'], 'hat-bombin': ['topper', ['#4e342e', '#8d6e63', '#ffcc80']],
+    'hat-casco-astro': ['helmet', ['#eceff1', '#42a5f5', '#42a5f5']], 'hat-casco-vikingo': ['horned', ['#8d9ba3', '#6d4c41', '#f5e7c8']],
+    'hat-cosmico': ['helmet', ['#311b92', '#7c4dff', '#18ffff']],
+  };
   const THEMES = [
     {
       id: 'navidad', name: 'Navidad', icon: '🎄', from: [12, 1], to: [1, 6],
@@ -2202,6 +2234,9 @@ window.DAT = (function () {
         { need: 300, coins: 300 },
         { need: 500, decor: 'pr-arbol' },
         { need: 800, skin: 'reno' },
+        { need: 1200, hat: 'hx-navidad' },
+        { need: 1700, fx: 'fxx-regalos' },
+        { need: 2400, skin: 'x-krampy' },
       ],
     },
     {
@@ -2214,6 +2249,9 @@ window.DAT = (function () {
         { need: 300, coins: 300 },
         { need: 500, decor: 'pr-tumba' },
         { need: 800, skin: 'calabaza' },
+        { need: 1200, hat: 'hx-calabaza' },
+        { need: 1700, fx: 'fxx-fuegofatuo' },
+        { need: 2400, skin: 'x-espectro' },
       ],
     },
     {
@@ -2226,6 +2264,37 @@ window.DAT = (function () {
         { need: 300, coins: 300 },
         { need: 500, decor: 'pr-carta' },
         { need: 800, skin: 'corazon' },
+        { need: 1200, hat: 'hx-corazones' },
+        { need: 1700, fx: 'fxx-amor' },
+        { need: 2400, skin: 'x-serafin' },
+      ],
+    },
+    {
+      id: 'carnaval', name: 'Carnaval', icon: '🎭', from: [2, 17], to: [3, 8],
+      accent: '#ff2e93', accent2: '#8a3ffc', fx: ['🎊', '🎉', '🎭', '🎊', '✨'],
+      blurb: 'Confeti, máscaras y premios que no vuelven a la tienda.',
+      tiers: [
+        { need: 60, coins: 120 },
+        { need: 150, shields: 1 },
+        { need: 300, coins: 300 },
+        { need: 600, item: 'trofeo', n: 1 },
+        { need: 1000, hat: 'hx-carnaval' },
+        { need: 1600, fx: 'fxx-confeti' },
+        { need: 2400, skin: 'x-carnaval' },
+      ],
+    },
+    {
+      id: 'playa', name: 'Fiesta de Verano', icon: '🏖️', from: [7, 1], to: [7, 24],
+      accent: '#1fb6d9', accent2: '#ffb02e', fx: ['🐚', '🌊', '⭐', '🍹', '🐠'],
+      blurb: 'Sol, olas y premios exclusivos del verano.',
+      tiers: [
+        { need: 60, coins: 120 },
+        { need: 150, shields: 1 },
+        { need: 300, coins: 300 },
+        { need: 600, item: 'trofeo', n: 1 },
+        { need: 1000, hat: 'hx-ola' },
+        { need: 1600, fx: 'fxx-tropico' },
+        { need: 2400, skin: 'x-marea' },
       ],
     },
   ];
@@ -2415,18 +2484,28 @@ window.DAT = (function () {
     }
     return { key: key, deals: deals, flash: flash };
   }
+  // La tienda pide el precio de cientos de artículos seguidos: las ofertas se
+  // calculan una vez por tanda (se olvidan en cuanto termina la tarea actual).
+  let dealBatch = null;
+  function dealsOfBatch(now) {
+    if (now) return { dd: dailyDeals(now), bird: birdOfMonth(now) };
+    if (!dealBatch) {
+      dealBatch = { dd: dailyDeals(), bird: birdOfMonth() };
+      Promise.resolve().then(() => (dealBatch = null));
+    }
+    return dealBatch;
+  }
   // Precio real hoy de un objeto (aplica oferta del día, relámpago o ave del mes).
   function dealPrice(type, item, now) {
     if (!item) return 0;
     let best = item.price;
-    const dd = dailyDeals(now);
+    const { dd, bird: b } = dealsOfBatch(now);
     dd.deals.forEach((d) => {
       if (d.type === type && d.id === item.id) best = Math.min(best, Math.max(1, Math.round(item.price * (1 - d.pct / 100))));
     });
     const f = dd.flash;
     if (f && f.active && f.type === type && f.id === item.id) best = Math.min(best, Math.max(1, Math.round(item.price * (1 - f.pct / 100))));
     if (type === 'skin') {
-      const b = birdOfMonth(now);
       if (b && b.id === item.id) best = Math.min(best, Math.max(1, Math.round(item.price * 0.8)));
     }
     return best;
@@ -3187,6 +3266,85 @@ window.DAT = (function () {
       rainbow: true,
       stars: true,
     },
+  );
+
+  /* ---- COLECCIÓN EXCLUSIVA (v3.33) ----
+   * No se venden ni salen en cajas. "origin" dice de dónde salen: un pase
+   * (winter/spring/summer/autumn), un evento temático (id de THEMES) o
+   * 'evento' (los reparte el equipo desde el panel: eventos, cupones, regalos). */
+  SKINS.push(
+    { id: 'x-aurorix', name: 'Aurorix', desc: 'Corona de hielo que nunca se derrite.', price: 0, exclusive: true, origin: 'winter', rarity: 'legendaria', body: '#9fe8ff', wing: '#3c8dff', belly: '#f3fdff', beak: '#ffd76a', cheek: '#c7f4ff', a1: '#d9fbff', a2: '#6fc4ff', crystals: true, shine: true },
+    { id: 'x-lince', name: 'Lince Nevado', desc: 'Pisa la nieve sin dejar huella.', price: 0, exclusive: true, origin: 'winter', rarity: 'épica', body: '#dfe7f2', wing: '#8b9bb4', belly: '#ffffff', beak: '#3d4a60', cheek: '#ffc9d6', a1: '#e5484d', a2: '#ffffff', foxEars: true, scarf: true },
+    { id: 'x-yelmo', name: 'Guardián Polar', desc: 'Capa azul y mirada de tormenta.', price: 0, exclusive: true, origin: 'winter', rarity: 'épica', body: '#4b6fae', wing: '#24407a', belly: '#e2ecff', beak: '#ffc24b', cheek: '#a9c6ff', a1: '#1b2c5c', a2: '#7fd4ff', cape: true, raptorBeak: true },
+    { id: 'x-nova-hielo', name: 'Nova Boreal', desc: 'Dos lunas giran a su alrededor.', price: 0, exclusive: true, origin: 'winter', rarity: 'mítica', body: '#6a5cff', wing: '#2a1f8f', belly: '#d9d4ff', beak: '#7df3ff', cheek: '#b8a8ff', a1: '#7df3ff', a2: '#ff9cf0', orbit: true, starry: true },
+    { id: 'x-copito', name: 'Copito', desc: 'El más pequeño de la ventisca.', price: 0, exclusive: true, origin: 'winter', rarity: 'rara', body: '#ffffff', wing: '#bfe3ff', belly: '#eef8ff', beak: '#ff9f43', cheek: '#ffc4d4', a1: '#2fbf71', a2: '#ffffff', scarf: true, blush: true },
+    { id: 'x-florea', name: 'Florea', desc: 'Le crecen flores al volar.', price: 0, exclusive: true, origin: 'spring', rarity: 'legendaria', body: '#ff9ccf', wing: '#ff5fa2', belly: '#fff0f7', beak: '#ffc93c', cheek: '#ffd0e6', a1: '#fff3a8', a2: '#ff7ab8', petals: true, shine: true },
+    { id: 'x-druida', name: 'Druida Verde', desc: 'Habla con todos los árboles.', price: 0, exclusive: true, origin: 'spring', rarity: 'épica', body: '#6fbf5b', wing: '#3a7d34', belly: '#e9f7d8', beak: '#c98a3b', cheek: '#bfe8a4', a1: '#8a5a34', a2: '#a8e06a', antlers: true, leafTail: true },
+    { id: 'x-colmena', name: 'Reina Colmena', desc: 'Rayas de miel y corona propia.', price: 0, exclusive: true, origin: 'spring', rarity: 'épica', body: '#ffc531', wing: '#4a3218', belly: '#fff1c2', beak: '#4a3218', cheek: '#ffdf8a', a1: '#ffe27a', a2: '#ff8a00', tiger: true, crownTuft: true },
+    { id: 'x-iris', name: 'Iris', desc: 'Siete colores en cada pluma.', price: 0, exclusive: true, origin: 'spring', rarity: 'mítica', body: '#ff8ad1', wing: '#7a5cff', belly: '#fff6fd', beak: '#ffd23f', cheek: '#ffc7ef', a1: '#ffffff', a2: '#7df3ff', rainbow: true, wingsFeather: true },
+    { id: 'x-brote', name: 'Brote', desc: 'Acaba de salir de la semilla.', price: 0, exclusive: true, origin: 'spring', rarity: 'rara', body: '#b6e36a', wing: '#7cb83a', belly: '#f6ffdf', beak: '#ff9f43', cheek: '#ffd6a0', a1: '#5aa62f', a2: '#d6f79a', leafTail: true, blush: true },
+    { id: 'x-solaris', name: 'Solaris', desc: 'Su cresta arde como el mediodía.', price: 0, exclusive: true, origin: 'summer', rarity: 'legendaria', body: '#ffb02e', wing: '#ff6a00', belly: '#fff2c9', beak: '#c23b00', cheek: '#ffd98a', a1: '#ff5a1f', a2: '#ffe45c', flameCrest: true, shine: true },
+    { id: 'x-tiburin', name: 'Tiburín', desc: 'Aleta afilada, corazón blando.', price: 0, exclusive: true, origin: 'summer', rarity: 'épica', body: '#5f8fb8', wing: '#33597d', belly: '#f0f7fc', beak: '#2b3d50', cheek: '#a8cbe6', a1: '#33597d', a2: '#bfe0f5', finCrest: true, mermaidTail: true },
+    { id: 'x-capitan', name: 'Capitán Coral', desc: 'Manda en todos los arrecifes.', price: 0, exclusive: true, origin: 'summer', rarity: 'épica', body: '#ff6f61', wing: '#c23a4b', belly: '#ffe7dc', beak: '#ffd23f', cheek: '#ffb3a7', a1: '#123a6b', a2: '#ffd23f', cape: true, starry: true },
+    { id: 'x-abisal', name: 'Leviatán', desc: 'Brilla donde no llega la luz.', price: 0, exclusive: true, origin: 'summer', rarity: 'mítica', body: '#0e4a63', wing: '#0a2738', belly: '#58f0d8', beak: '#7dffea', cheek: '#2fb8b0', a1: '#58f0d8', a2: '#b6fff2', tentacles: true, circuit: true },
+    { id: 'x-coco', name: 'Coquito', desc: 'Siempre de vacaciones.', price: 0, exclusive: true, origin: 'summer', rarity: 'rara', body: '#a9713f', wing: '#6f4524', belly: '#fff4e2', beak: '#ffb300', cheek: '#e0b48a', a1: '#2fbf71', a2: '#ffe27a', leafTail: true, scarf: true },
+    { id: 'x-ambar', name: 'Ámbar Real', desc: 'Guarda un bosque en su interior.', price: 0, exclusive: true, origin: 'autumn', rarity: 'legendaria', body: '#e8912d', wing: '#a8481a', belly: '#ffe9bf', beak: '#5a2c10', cheek: '#ffcf8f', a1: '#ffd98a', a2: '#ff9f3f', crystals: true, crownTuft: true },
+    { id: 'x-corvus', name: 'Corvus', desc: 'Ve lo que otros sueñan.', price: 0, exclusive: true, origin: 'autumn', rarity: 'épica', body: '#2f2b45', wing: '#17142a', belly: '#8f86c9', beak: '#d9b44a', cheek: '#5b5390', a1: '#6a1b3a', a2: '#d9b44a', raptorBeak: true, cape: true },
+    { id: 'x-zorro-brasa', name: 'Zorro Brasa', desc: 'Su cola enciende el otoño.', price: 0, exclusive: true, origin: 'autumn', rarity: 'épica', body: '#f0692b', wing: '#8f2c12', belly: '#fff0dd', beak: '#2f1a12', cheek: '#ffb98a', a1: '#ff3d1f', a2: '#ffd23f', foxEars: true, flameCrest: true },
+    { id: 'x-umbra', name: 'Umbra', desc: 'Mitad sombra, mitad estrella.', price: 0, exclusive: true, origin: 'autumn', rarity: 'mítica', body: '#1d1233', wing: '#5b2bd6', belly: '#a47dff', beak: '#ff5fd2', cheek: '#6f3fd1', a1: '#ff5fd2', a2: '#7df3ff', circuit: true, orbit: true },
+    { id: 'x-bellota', name: 'Bellotín', desc: 'Colecciona hojas secas.', price: 0, exclusive: true, origin: 'autumn', rarity: 'rara', body: '#c98a4b', wing: '#7d4a22', belly: '#ffeed3', beak: '#ff8a1f', cheek: '#f0c08f', a1: '#d9582b', a2: '#f2a93b', leafTail: true, blush: true },
+    { id: 'x-krampy', name: 'Rey Invernal', desc: 'Premio final de la Navidad.', price: 0, exclusive: true, origin: 'navidad', rarity: 'legendaria', body: '#c22b35', wing: '#7d1220', belly: '#fff4ec', beak: '#ffd23f', cheek: '#ff9a9a', a1: '#0f5c3a', a2: '#ffd23f', cape: true, antlers: true },
+    { id: 'x-espectro', name: 'Espectro Real', desc: 'Premio final de Halloween.', price: 0, exclusive: true, origin: 'halloween', rarity: 'legendaria', body: '#cfd3ff', wing: '#7a6fd6', belly: '#ffffff', beak: '#ff8a1f', cheek: '#b9a8ff', a1: '#ffb347', a2: '#8a4bff', ghost: true, crownTuft: true },
+    { id: 'x-serafin', name: 'Serafín', desc: 'Premio final de San Valentín.', price: 0, exclusive: true, origin: 'sanvalentin', rarity: 'legendaria', body: '#ffd9e6', wing: '#ff8fb5', belly: '#ffffff', beak: '#ffc93c', cheek: '#ff9fc0', a1: '#ffffff', a2: '#ff5f93', wingsFeather: true, petals: true },
+    { id: 'x-carnaval', name: 'Rey Momo', desc: 'Premio final del Carnaval.', price: 0, exclusive: true, origin: 'carnaval', rarity: 'legendaria', body: '#8a3ffc', wing: '#ff2e93', belly: '#fff0a8', beak: '#2fd6a3', cheek: '#ffb3e0', a1: '#ffd23f', a2: '#2fd6a3', wingsFeather: true, crownTuft: true },
+    { id: 'x-marea', name: 'Marea Alta', desc: 'Premio final de la Fiesta de Verano.', price: 0, exclusive: true, origin: 'playa', rarity: 'legendaria', body: '#1fb6d9', wing: '#0b6fa8', belly: '#eaffff', beak: '#ffb02e', cheek: '#9beaff', a1: '#ffffff', a2: '#ffe27a', finCrest: true, starry: true },
+    { id: 'x-dorado-real', name: 'Emperador Solar', desc: 'Solo se entrega en eventos especiales.', price: 0, exclusive: true, origin: 'evento', rarity: 'mítica', body: '#ffd447', wing: '#d98e00', belly: '#fffbe0', beak: '#b3261e', cheek: '#ffe89a', a1: '#b3261e', a2: '#fff3a8', flameCrest: true, cape: true },
+    { id: 'x-pixelin', name: 'Pixelín', desc: 'Escapó de una consola antigua.', price: 0, exclusive: true, origin: 'evento', rarity: 'épica', body: '#35e07a', wing: '#0f7a3f', belly: '#eafff1', beak: '#ffe14a', cheek: '#9ff5c0', a1: '#ffe14a', a2: '#0b3d22', circuit: true, crystals: true },
+    { id: 'x-galactico', name: 'Comandante Galáctico', desc: 'Condecorado en mil torneos.', price: 0, exclusive: true, origin: 'evento', rarity: 'legendaria', body: '#3556d8', wing: '#17246b', belly: '#dfe7ff', beak: '#ff6b4a', cheek: '#9db2ff', a1: '#e8b923', a2: '#7df3ff', cape: true, orbit: true },
+    { id: 'x-campeon', name: 'Campeón', desc: 'Reservado para ganadores de torneos.', price: 0, exclusive: true, origin: 'evento', rarity: 'mítica', body: '#fff3c4', wing: '#e2a400', belly: '#ffffff', beak: '#e0561b', cheek: '#ffd98a', a1: '#ffcc33', a2: '#e0561b', crownTuft: true, wingsFeather: true, shine: true },
+  );
+  HATS.push(
+    { id: 'hx-tiara-hielo', name: 'Tiara de Escarcha', price: 0, exclusive: true, origin: 'winter', rarity: 'legendaria', type: 'tiara', c: ['#e8fbff', '#7fd4ff', '#3c8dff'] },
+    { id: 'hx-kabuto', name: 'Kabuto Polar', price: 0, exclusive: true, origin: 'winter', rarity: 'épica', type: 'kabuto', c: ['#2b4a8f', '#d9b44a', '#e5484d'] },
+    { id: 'hx-nube', name: 'Nube de Nieve', price: 0, exclusive: true, origin: 'winter', rarity: 'épica', type: 'cloud', c: ['#ffffff', '#cfe8ff', '#7fb8ff'] },
+    { id: 'hx-laurel', name: 'Laurel Primaveral', price: 0, exclusive: true, origin: 'spring', rarity: 'épica', type: 'laurel', c: ['#5fbf4a', '#ff9ccf', '#ffd23f'] },
+    { id: 'hx-corona-flores', name: 'Corona de Peonías', price: 0, exclusive: true, origin: 'spring', rarity: 'legendaria', type: 'flowers', c: ['#ff7ab8', '#fff3a8', '#6fbf5b'] },
+    { id: 'hx-duende', name: 'Capucha del Bosque', price: 0, exclusive: true, origin: 'spring', rarity: 'épica', type: 'jester', c: ['#3a7d34', '#a8e06a', '#ffd23f'] },
+    { id: 'hx-sol', name: 'Diadema del Sol', price: 0, exclusive: true, origin: 'summer', rarity: 'legendaria', type: 'flame', c: ['#ff6a00', '#ffd23f', '#fff6c9'] },
+    { id: 'hx-tricornio', name: 'Tricornio Coral', price: 0, exclusive: true, origin: 'summer', rarity: 'épica', type: 'tricorn', c: ['#c23a4b', '#ffd23f', '#ffffff'] },
+    { id: 'hx-paja', name: 'Sombrero de Playa', price: 0, exclusive: true, origin: 'summer', rarity: 'rara', type: 'sunhat', c: ['#f2d28b', '#ff6f61', '#c99a4a'] },
+    { id: 'hx-chistera', name: 'Chistera de Otoño', price: 0, exclusive: true, origin: 'autumn', rarity: 'épica', type: 'topper', c: ['#4a2a1a', '#e8912d', '#ffcf8f'] },
+    { id: 'hx-astas', name: 'Astas de Ámbar', price: 0, exclusive: true, origin: 'autumn', rarity: 'legendaria', type: 'antlers', c: ['#a8481a', '#ffb347', '#ffe9bf'] },
+    { id: 'hx-umbra', name: 'Yelmo Umbra', price: 0, exclusive: true, origin: 'autumn', rarity: 'mítica', type: 'horned', c: ['#2a1a4a', '#ff5fd2', '#7df3ff'] },
+    { id: 'hx-navidad', name: 'Corona de Muérdago', price: 0, exclusive: true, origin: 'navidad', rarity: 'legendaria', type: 'laurel', c: ['#1f7a4a', '#e5484d', '#ffd23f'] },
+    { id: 'hx-calabaza', name: 'Calabaza Embrujada', price: 0, exclusive: true, origin: 'halloween', rarity: 'legendaria', type: 'pumpkin', c: ['#ff8a1f', '#6b8f1f', '#ffe14a'] },
+    { id: 'hx-corazones', name: 'Tiara de Corazones', price: 0, exclusive: true, origin: 'sanvalentin', rarity: 'legendaria', type: 'tiara', c: ['#ffd23f', '#ff4f8b', '#ffffff'] },
+    { id: 'hx-carnaval', name: 'Bufón del Carnaval', price: 0, exclusive: true, origin: 'carnaval', rarity: 'legendaria', type: 'jester', c: ['#8a3ffc', '#ff2e93', '#ffd23f'] },
+    { id: 'hx-ola', name: 'Cresta de Ola', price: 0, exclusive: true, origin: 'playa', rarity: 'legendaria', type: 'flame', c: ['#0b6fa8', '#4fd8f5', '#ffffff'] },
+    { id: 'hx-campeon', name: 'Corona del Campeón', price: 0, exclusive: true, origin: 'evento', rarity: 'mítica', type: 'tiara', c: ['#ffcc33', '#e0561b', '#fff6c9'] },
+    { id: 'hx-ovni', name: 'Platillo Volante', price: 0, exclusive: true, origin: 'evento', rarity: 'épica', type: 'ufo', c: ['#9fb4c9', '#7dffea', '#3a4a66'] },
+    { id: 'hx-gala', name: 'Chistera de Gala', price: 0, exclusive: true, origin: 'evento', rarity: 'legendaria', type: 'topper', c: ['#16161f', '#e8b923', '#ffffff'] },
+  );
+  EFFECTS.push(
+    { id: 'fxx-ventisca', name: 'Ventisca', price: 0, exclusive: true, origin: 'winter', rarity: 'legendaria', kind: 'flake', color: '#dff6ff', color2: '#8fd0ff' },
+    { id: 'fxx-polar', name: 'Luz Polar', price: 0, exclusive: true, origin: 'winter', rarity: 'épica', kind: 'ember', color: '#7df3c0', color2: '#7d8bff' },
+    { id: 'fxx-cristal', name: 'Esquirlas', price: 0, exclusive: true, origin: 'winter', rarity: 'épica', kind: 'shard', color: '#bfeaff', color2: '#ffffff' },
+    { id: 'fxx-petalos', name: 'Lluvia de Pétalos', price: 0, exclusive: true, origin: 'spring', rarity: 'legendaria', kind: 'petal', color: '#ff9ccf', color2: '#ffd6ec' },
+    { id: 'fxx-hojas', name: 'Brisa Verde', price: 0, exclusive: true, origin: 'spring', rarity: 'épica', kind: 'leaf', color: '#8fd957', color2: '#d6f79a' },
+    { id: 'fxx-melodia', name: 'Melodía', price: 0, exclusive: true, origin: 'spring', rarity: 'épica', kind: 'note', color: '#ff7ab8', color2: '#7a5cff' },
+    { id: 'fxx-llamarada', name: 'Llamarada Solar', price: 0, exclusive: true, origin: 'summer', rarity: 'legendaria', kind: 'ember', color: '#ff6a00', color2: '#ffe45c' },
+    { id: 'fxx-espuma', name: 'Espuma de Mar', price: 0, exclusive: true, origin: 'summer', rarity: 'épica', kind: 'bubble', color: '#7fe9ff', color2: '#ffffff' },
+    { id: 'fxx-tesoro', name: 'Botín Pirata', price: 0, exclusive: true, origin: 'summer', rarity: 'épica', kind: 'coin', color: '#ffd23f', color2: '#fff3a8' },
+    { id: 'fxx-hojarasca', name: 'Hojarasca', price: 0, exclusive: true, origin: 'autumn', rarity: 'legendaria', kind: 'leaf', color: '#e8912d', color2: '#c23a1f' },
+    { id: 'fxx-plumas', name: 'Plumas Negras', price: 0, exclusive: true, origin: 'autumn', rarity: 'épica', kind: 'plume', color: '#4a3f78', color2: '#d9b44a' },
+    { id: 'fxx-rayo', name: 'Rayo Umbra', price: 0, exclusive: true, origin: 'autumn', rarity: 'mítica', kind: 'bolt', color: '#ff5fd2', color2: '#7df3ff' },
+    { id: 'fxx-regalos', name: 'Estrellas de Navidad', price: 0, exclusive: true, origin: 'navidad', rarity: 'legendaria', kind: 'star5', color: '#ffd23f', color2: '#e5484d' },
+    { id: 'fxx-fuegofatuo', name: 'Fuego Fatuo', price: 0, exclusive: true, origin: 'halloween', rarity: 'legendaria', kind: 'ember', color: '#8a4bff', color2: '#7dff9a' },
+    { id: 'fxx-amor', name: 'Lluvia de Corazones', price: 0, exclusive: true, origin: 'sanvalentin', rarity: 'legendaria', kind: 'heart', color: '#ff4f8b', color2: '#ffc0d6' },
+    { id: 'fxx-confeti', name: 'Confeti', price: 0, exclusive: true, origin: 'carnaval', rarity: 'legendaria', kind: 'confetti', color: '#ff2e93', color2: '#2fd6a3' },
+    { id: 'fxx-tropico', name: 'Olas y Estrellas', price: 0, exclusive: true, origin: 'playa', rarity: 'legendaria', kind: 'star5', color: '#4fd8f5', color2: '#ffe27a' },
+    { id: 'fxx-campeon', name: 'Estela del Campeón', price: 0, exclusive: true, origin: 'evento', rarity: 'mítica', kind: 'star5', color: '#ffcc33', color2: '#ffffff' },
+    { id: 'fxx-codigo', name: 'Lluvia Digital', price: 0, exclusive: true, origin: 'evento', rarity: 'épica', kind: 'shard', color: '#35e07a', color2: '#b6ffcf' },
   );
 
   const MAPS = [
@@ -4343,6 +4501,14 @@ window.DAT = (function () {
     accent: '#ff80ab',
   });
 
+  /* Un escenario exclusivo por temporada del Pase Prémium. */
+  MAPS.push(
+    { id: 'x-glaciar', name: 'Palacio Glaciar', icon: '🏔️', price: 0, exclusive: true, origin: 'winter', rarity: 'legendaria', minScore: 0, unlock: 'premium', sky: ['#1b3f7a', '#bfe9ff'], ground: '#e6f6ff', hill1: '#8fc4ea', hill2: '#c4e6fa', cloud: '#ffffff', stars: false, bubbles: false, grid: false, pipe: '#9fe8ff', pipeRim: '#3c8dff', accent: '#ffffff' },
+    { id: 'x-hanami', name: 'Valle Hanami', icon: '🌸', price: 0, exclusive: true, origin: 'spring', rarity: 'legendaria', minScore: 0, unlock: 'premium', sky: ['#ff9ccf', '#fff0dd'], ground: '#8fd06a', hill1: '#e78bb8', hill2: '#f7b6d2', cloud: '#fff5fa', stars: false, bubbles: false, grid: false, pipe: '#b5764a', pipeRim: '#7d4a2b', accent: '#ff5fa2' },
+    { id: 'x-atolon', name: 'Atolón Dorado', icon: '🏝️', price: 0, exclusive: true, origin: 'summer', rarity: 'legendaria', minScore: 0, unlock: 'premium', sky: ['#0fa3d1', '#ffe3a3'], ground: '#f2d28b', hill1: '#1f9d8a', hill2: '#4cc7a4', cloud: '#ffffff', stars: false, bubbles: false, grid: false, pipe: '#ff8f5a', pipeRim: '#c2502b', accent: '#ffe45c' },
+    { id: 'x-ocaso', name: 'Bosque del Ocaso', icon: '🍁', price: 0, exclusive: true, origin: 'autumn', rarity: 'legendaria', minScore: 0, unlock: 'premium', sky: ['#5b2245', '#ff9a4a'], ground: '#6b3a1c', hill1: '#8f3b22', hill2: '#c2602b', cloud: '#ffd3a0', stars: false, bubbles: false, grid: false, pipe: '#d9822b', pipeRim: '#8a4413', accent: '#ffd23f' },
+  );
+
   /* ---- MECÁNICAS POR MAPA ----
    * Cada escenario modifica de verdad la partida (no es solo decoración):
    * velocidad, gravedad, tamaño de hueco, frecuencia de tubos, valor de
@@ -4409,6 +4575,10 @@ window.DAT = (function () {
     biolum: { gapMul: 1.05, coinMul: 1.2, spawnMul: 0.95 },
     orbital: { gravMul: 0.9, speedMul: 1.08, coinMul: 1.25 },
     panal: { coinMul: 1.35, gapMul: 1.02 },
+    'x-glaciar': { gravMul: 0.94, gapMul: 1.03, coinMul: 1.6 },
+    'x-hanami': { gapMul: 1.05, coinMul: 1.6 },
+    'x-atolon': { speedMul: 1.04, coinMul: 1.7 },
+    'x-ocaso': { speedMul: 0.98, gapMul: 1.02, coinMul: 1.6 },
   };
   function mapCfg(id) {
     return Object.assign({}, MAP_CFG_DEF, MAP_CFG[id] || {});
@@ -4841,6 +5011,15 @@ window.DAT = (function () {
     repairValue: 600,
     dur: 14,
   });
+
+  /* Herramientas que solo entregan los pases y los eventos. */
+  TOOLS.push(
+    { id: 'tool-glaciar', key: 'glaciar', name: 'Corazón Glaciar', icon: '💠', desc: 'Exclusiva: +2 escudos y cámara lenta 8 s · más con mejoras.', price: 0, exclusive: true, origin: 'winter', rarity: 'épica', repairValue: 300, dur: 12 },
+    { id: 'tool-primavera', key: 'primavera', name: 'Trébol Real', icon: '🌷', desc: 'Exclusiva: +40 🪙 y +25 XP al instante · más con mejoras.', price: 0, exclusive: true, origin: 'spring', rarity: 'épica', repairValue: 300, dur: 12 },
+    { id: 'tool-solar', key: 'solar', name: 'Estallido Solar', icon: '🌞', desc: 'Exclusiva: imán y monedas dobles 10 s · más con mejoras.', price: 0, exclusive: true, origin: 'summer', rarity: 'épica', repairValue: 300, dur: 12 },
+    { id: 'tool-umbra', key: 'umbra', name: 'Manto Umbra', icon: '🌘', desc: 'Exclusiva: atraviesa tubos 6 s y +1 pt por tubo 20 s · más con mejoras.', price: 0, exclusive: true, origin: 'autumn', rarity: 'épica', repairValue: 300, dur: 12 },
+    { id: 'tool-trofeo', key: 'trofeo', name: 'Trofeo de Evento', icon: '🏅', desc: 'Exclusiva de eventos: +1 escudo, +10 pts y +20 🪙 al instante.', price: 0, exclusive: true, origin: 'evento', rarity: 'legendaria', repairValue: 400, dur: 12 },
+  );
 
   const ACH = [
     {
@@ -5697,6 +5876,17 @@ window.DAT = (function () {
   function isExclusive(o) {
     return !!(o && o.exclusive);
   }
+  // De dónde sale un artículo que no se vende, para mostrarlo en el juego y el panel.
+  function originOf(o) {
+    if (!o) return '';
+    const se = SEASONS.find((x) => x.id === o.origin);
+    if (se) return se.icon + ' Pase de ' + se.name;
+    const th = themeById(o.theme || o.origin);
+    if (th) return th.icon + ' Evento de ' + th.name;
+    if (o.origin === 'evento') return '🏅 Eventos especiales';
+    if (!isExclusive(o)) return '';
+    return FACTORY_PREMIUM.has(o.id) ? '🎫 Pase Prémium' : '💎 Exclusivo';
+  }
   const RARITY_BY_TIER = {
     common: 'Común',
     uncommon: 'Poco común',
@@ -6299,6 +6489,21 @@ window.DAT = (function () {
     { hat: 'hat-estrellita', fx: 'fx-galactico' }, // verano
     { hat: 'hat-banda2', fx: 'fx-coral' }, // otoño
   ];
+  /* Artículos exclusivos de cada pase (v3.33), en el orden en que se entregan. */
+  const PASS_SETS = [
+    { free: 'x-copito', skins: ['x-lince', 'x-yelmo', 'x-aurorix', 'x-nova-hielo'], hats: ['hx-nube', 'hx-kabuto', 'hx-tiara-hielo'], fx: ['fxx-cristal', 'fxx-polar', 'fxx-ventisca'], tool: 'glaciar', maps: ['x-glaciar', 'premium'], old: { skin: 'p-aurora', hat: 'hat-aurora', fx: 'fx-prisma' } },
+    { free: 'x-brote', skins: ['x-druida', 'x-colmena', 'x-florea', 'x-iris'], hats: ['hx-duende', 'hx-laurel', 'hx-corona-flores'], fx: ['fxx-hojas', 'fxx-melodia', 'fxx-petalos'], tool: 'primavera', maps: ['x-hanami', 'premium2'], old: { skin: 'p-eterna', hat: 'hat-corona-eterna', fx: 'fx-cuasar' } },
+    { free: 'x-coco', skins: ['x-tiburin', 'x-capitan', 'x-solaris', 'x-abisal'], hats: ['hx-paja', 'hx-tricornio', 'hx-sol'], fx: ['fxx-espuma', 'fxx-tesoro', 'fxx-llamarada'], tool: 'solar', maps: ['x-atolon', 'premium'], old: { skin: 'p-crono', hat: 'hat-cosmico', fx: 'fx-supernova' } },
+    { free: 'x-bellota', skins: ['x-corvus', 'x-zorro-brasa', 'x-ambar', 'x-umbra'], hats: ['hx-chistera', 'hx-astas', 'hx-umbra'], fx: ['fxx-plumas', 'fxx-hojarasca', 'fxx-rayo'], tool: 'umbra', maps: ['x-ocaso', 'premium2'], old: { skin: 'p-sombra', hat: 'hat-sello-estelar', fx: 'fx-prisma' } },
+  ];
+  // Los pases con exclusivos por temporada empiezan el 1 de enero de 2027. El
+  // que ya estaba en curso no cambia: los niveles cobrados se guardan por
+  // número, y cambiarle los premios dejaría a su dueño sin poder cobrarlos.
+  const PASS_SETS_FROM = new Date(2027, 0, 1).getTime();
+  function passSet(d) {
+    d = d || new Date();
+    return d.getTime() >= PASS_SETS_FROM ? PASS_SETS[seasonIndex(d)] : null;
+  }
   /* Niveles de herramienta del Pase: 9 de 20 (uno de cada dos desde el 2) */
   const PASS_ITEM_LEVELS = [2, 4, 6, 8, 10, 12, 14, 16, 18];
 
@@ -6379,6 +6584,9 @@ window.DAT = (function () {
         tiers.push({ xp, reward: { coins: PASS_COINS[coinI++] } });
       }
     });
+    // El último nivel gratuito también entrega un ave exclusiva.
+    const set = passSet(d);
+    if (set) tiers[tiers.length - 1].reward.skin = set.free;
     return tiers;
   }
 
@@ -6396,8 +6604,18 @@ window.DAT = (function () {
     const p = Number(ADMIN_SEASON && ADMIN_SEASON.meta && ADMIN_SEASON.meta.premiumPrice);
     return p > 0 ? Math.floor(p) : PASS_PREMIUM_PRICE;
   }
-  function passPremiumTiers() {
+  function passPremiumTiers(d) {
     if (ADMIN_SEASON && ADMIN_SEASON.premiumTiers) return ADMIN_SEASON.premiumTiers;
+    const set = passSet(d);
+    if (set) {
+      const rewards = [
+        { coins: 200 }, { skin: set.skins[0] }, { hat: set.hats[0] }, { fx: set.fx[0] }, { parts: 3 },
+        { map: set.maps[0] }, { item: 'legend', n: 1 }, { hat: set.hats[1] }, { fx: set.fx[1] }, { skin: set.skins[1] },
+        { item: set.tool, n: 2 }, { hat: set.old.hat }, { skin: set.old.skin }, { fx: set.old.fx }, { skin: set.skins[2] },
+        { hat: set.hats[2] }, { fx: set.fx[2] }, { map: set.maps[1] }, { skin: set.skins[3] }, { coins: 2500 },
+      ];
+      return PASS_XP.map((xp, idx) => ({ xp: xp, reward: rewards[idx] }));
+    }
     return PASS_XP.map((xp, idx) => {
       let reward;
       switch (idx) {
@@ -6492,6 +6710,7 @@ window.DAT = (function () {
   function applyShopBase(base) {
     const b = Math.max(1, Math.min(100000, Number(base) || 100));
     shopFactor = b / 100;
+    dealBatch = null;
     SHOP_LISTS.forEach((list) => {
       list.forEach((it) => {
         if (typeof it.basePrice === 'number' && it.basePrice > 0) {
@@ -6504,6 +6723,11 @@ window.DAT = (function () {
   // Tipos "sencillos" cuya forma de objeto es segura de generar desde cero
   // (sin lógica de juego propia como las herramientas): el panel puede crear
   // objetos nuevos de estos tipos, además de editar los ya existentes.
+  // Formas de sombrero con colores propios (js/entities.js) y dibujos de estela
+  // (js/fx.js) que el panel puede elegir para un objeto nuevo o existente.
+  const SKIN_TRAITS = ['cape', 'orbit', 'crystals', 'flameCrest', 'finCrest', 'crownTuft', 'antlers', 'petals', 'scarf', 'leafTail', 'circuit', 'starry', 'wingsFeather', 'foxEars', 'horns', 'tentacles', 'rainbow', 'ghost', 'sparkle', 'blush'];
+  const HAT_TYPES = ['tiara', 'kabuto', 'cloud', 'laurel', 'flowers', 'jester', 'flame', 'tricorn', 'sunhat', 'topper', 'antlers', 'horned', 'pumpkin', 'ufo'];
+  const TRAIL_KINDS = ['streamer', 'leaf', 'bubble', 'dust', 'ember', 'flake', 'petal', 'heart', 'note', 'star5', 'coin', 'bolt', 'shard', 'plume', 'confetti'];
   const CREATABLE_CATALOG_TYPES = ['skins', 'hats', 'effects'];
   function buildNewCatalogItem(type, id, o) {
     const base = { id, name: String(o.name || id).slice(0, 64), price: 0 };
@@ -6536,8 +6760,53 @@ window.DAT = (function () {
   const CATALOG_FIELDS = [
     'price', 'basePrice', 'adminDisabled', 'name', 'rarity', 'icon', 'emoji', 'color',
     'gapMul', 'speedMul', 'gravityMul', 'spawnMul', 'coinMul',
+    'exclusive', 'theme', 'body', 'wing', 'belly', 'beak', 'cheek', 'desc', 'type', 'c', 'color2', 'kind', 'stars', 'a1', 'a2',
+    ...SKIN_TRAITS,
   ];
+  // Exclusivos de fábrica sin temporada propia: son los del Pase Prémium clásico.
+  const FACTORY_PREMIUM = new Set(
+    [].concat(SKINS, HATS, EFFECTS, MAPS, TOOLS).filter((o) => o.exclusive && !o.origin).map((o) => o.id),
+  );
+  // Estelas que solo repetían el color de otra: cada una con su partícula.
+  const TRAIL_LOOK = { 'fx-llama': 'ember', 'fx-menta2': 'leaf', 'fx-lavanda': 'petal', 'fx-cristal': 'shard', 'fx-ambar': 'bubble', 'fx-ascuas': 'ember', 'fx-magma2': 'streamer', 'fx-bronce': 'coin', 'fx-jade': 'shard', 'fx-relampago': 'bolt', 'fx-escarcha': 'flake', 'fx-supernova': 'star5' };
+  EFFECTS.forEach((e) => {
+    if (TRAIL_LOOK[e.id]) e.kind = TRAIL_LOOK[e.id];
+  });
+  HATS.forEach((h) => {
+    const look = HAT_LOOK[h.id];
+    if (!look) return;
+    h.type = look[0];
+    if (look[0] === 'emoji') h.emoji = look[1];
+    else h.c = look[1];
+  });
   let catalogOriginals = null;
+  const EXCLUSIVE_TYPES = ['skins', 'hats', 'effects', 'maps', 'tools'];
+  const HEX = /^#[0-9a-f]{6}$/i;
+  function applyLook(type, it, o) {
+    if (type === 'skins') {
+      ['body', 'wing', 'belly', 'beak', 'cheek', 'a1', 'a2'].forEach((k) => {
+        if (HEX.test(o[k] || '')) it[k] = o[k];
+      });
+      if (Array.isArray(o.traits)) {
+        SKIN_TRAITS.forEach((k) => {
+          if (o.traits.indexOf(k) !== -1) it[k] = true;
+          else delete it[k];
+        });
+        it.a1 = it.a1 || it.wing;
+        it.a2 = it.a2 || it.belly;
+      }
+    } else if (type === 'hats') {
+      if (HAT_TYPES.indexOf(o.shape) !== -1) it.type = o.shape;
+      if (Array.isArray(o.c) && o.c.length === 3 && o.c.every((x) => HEX.test(x))) it.c = o.c.slice();
+    } else if (type === 'effects') {
+      if (HEX.test(o.color2 || '')) it.color2 = o.color2;
+      if (TRAIL_KINDS.indexOf(o.kind) !== -1) it.kind = o.kind;
+      ['stars', 'rainbow'].forEach((k) => {
+        if (typeof o[k] === 'boolean') it[k] = o[k];
+      });
+    }
+    if (type !== 'maps' && o.desc) it.desc = String(o.desc).slice(0, 160);
+  }
   function resetAdminCatalog() {
     if (!catalogOriginals) {
       catalogOriginals = [SKINS, HATS, EFFECTS, MAPS, TOOLS, EGGS, DECOR, ACH, MISSIONS, DIFFS].map(
@@ -6565,6 +6834,72 @@ window.DAT = (function () {
       });
     });
   }
+  // Convierte un doc de catalog/{type}/items/{id} en la entrada que consume
+  // el juego. Lo usan el juego (js/cloud.js) y el panel
+  // (admin/app.js), así los dos ven exactamente lo mismo.
+  function catalogEntry(type, v, docId) {
+    v = v || {};
+    const id = String(v.id || docId).slice(0, 64);
+    if (type === 'difficulties') {
+      // Multiplicadores de dificultad: sin precio ni activo/inactivo, solo
+      // el ajuste fino de velocidad/hueco/gravedad/aparición/monedas.
+      const clampMul = (n, def) => {
+        const x = Number(n);
+        return isFinite(x) && x > 0 ? Math.max(0.3, Math.min(3, x)) : def;
+      };
+      return {
+        id: id,
+        gapMul: v.gapMul != null ? clampMul(v.gapMul, 1) : undefined,
+        speedMul: v.speedMul != null ? clampMul(v.speedMul, 1) : undefined,
+        gravityMul: v.gravityMul != null ? clampMul(v.gravityMul, 1) : undefined,
+        spawnMul: v.spawnMul != null ? clampMul(v.spawnMul, 1) : undefined,
+        coinMul: v.coinMul != null ? clampMul(v.coinMul, 1) : undefined,
+      };
+    }
+    if (type === 'achievements' || type === 'missions') {
+      return {
+        id: id,
+        enabled: v.enabled !== false,
+        name: v.name ? String(v.name).slice(0, 64) : undefined,
+      };
+    }
+    const entry = {
+      id: id,
+      price: Math.max(0, Math.floor(Number(v.price) || 0)),
+      enabled: v.enabled !== false,
+    };
+    if (v.name) entry.name = String(v.name).slice(0, 64);
+    if (v.rarity) entry.rarity = String(v.rarity).toLowerCase().slice(0, 16);
+    if (v.icon) entry.icon = String(v.icon).slice(0, 8);
+    // Campos propios de un objeto nuevo creado desde el panel (solo tienen
+    // efecto si el id todavía no existe en el juego).
+    if (type === 'skins') {
+      ['body', 'wing', 'belly', 'beak', 'cheek'].forEach(function (k) {
+        if (v[k]) entry[k] = String(v[k]).slice(0, 16);
+      });
+      if (v.desc) entry.desc = String(v.desc).slice(0, 160);
+    } else if (type === 'hats') {
+      if (v.emoji) entry.emoji = String(v.emoji).slice(0, 8);
+    } else if (type === 'effects') {
+      if (v.color) entry.color = String(v.color).slice(0, 16);
+    }
+    if (typeof v.excl === 'boolean') entry.excl = v.excl;
+    // Aspecto editado a propósito en el panel (ver DAT.applyAdminCatalog).
+    if (v.look === true) {
+      entry.look = true;
+      if (v.desc) entry.desc = String(v.desc).slice(0, 160);
+      ['a1', 'a2', 'color2', 'kind', 'shape'].forEach(function (k) {
+        if (v[k]) entry[k] = String(v[k]).slice(0, 16);
+      });
+      ['c', 'traits'].forEach(function (k) {
+        if (Array.isArray(v[k])) entry[k] = v[k].slice(0, 20).map(String);
+      });
+      ['stars', 'rainbow'].forEach(function (k) {
+        if (typeof v[k] === 'boolean') entry[k] = v[k];
+      });
+    }
+    return entry;
+  }
   function applyAdminCatalog(overrides) {
     if (!overrides || typeof overrides !== 'object') return;
     const priceLists = {
@@ -6577,6 +6912,7 @@ window.DAT = (function () {
       decor: DECOR,
     };
     resetAdminCatalog();
+    dealBatch = null;
     Object.keys(priceLists).forEach((type) => {
       const group = overrides[type];
       if (!group || typeof group !== 'object') return;
@@ -6604,6 +6940,14 @@ window.DAT = (function () {
         if (o.icon) it.icon = String(o.icon).slice(0, 8);
         if (type === 'hats' && o.emoji) it.emoji = String(o.emoji).slice(0, 8);
         if (type === 'effects' && o.color) it.color = String(o.color).slice(0, 16);
+        // Exclusivo ↔ de venta. Sin precio no se puede vender: seguiría oculto.
+        if (typeof o.excl === 'boolean' && EXCLUSIVE_TYPES.indexOf(type) !== -1) {
+          it.exclusive = o.excl;
+          if (!o.excl) delete it.theme; // un artículo de evento también se puede poner a la venta
+        }
+        // El aspecto de un objeto de fábrica solo cambia si se editó a propósito
+        // (look): los documentos antiguos guardaban colores de relleno.
+        if (o.look === true) applyLook(type, it, o);
       });
     });
     // Logros y misiones: el panel solo puede ocultarlos/mostrarlos (no tienen
@@ -6716,6 +7060,12 @@ window.DAT = (function () {
     PASS_PREMIUM_PRICE,
     passPremiumPrice,
     passPremiumTiers,
+    passSet,
+    originOf,
+    catalogEntry,
+    SKIN_TRAITS,
+    HAT_TYPES,
+    TRAIL_KINDS,
     SEASONS,
     SEASON_ORDER,
     seasonIndex,

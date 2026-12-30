@@ -5254,3 +5254,46 @@ details.help-sec .help-in .btn{margin-top:8px}
 /* El aviso que publica el equipo se muestra también en pantallas bajas, donde
    el saludo normal se oculta para ahorrar sitio. */
 #screen-home .home-tagline.has-banner { display: block; font-size: 13px; margin: 2px auto; }
+
+/* Dibujos de los artículos en el pase y los eventos. */
+.pass-cell-ico canvas, .th-tier canvas { display: block; margin: 0 auto; max-width: 100%; }
+.ev-arts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 8px 0; }
+.ev-arts figure { margin: 0; padding: 6px; border-radius: 12px; background: rgba(255,255,255,.08); text-align: center; }
+.ev-arts figcaption { font-size: 11px; font-weight: 700; }
+
+/* =====================================================================
+   Pantallas bajas (móvil apaisado, ventanas pequeñas): nada queda cortado
+   ===================================================================== */
+.overlay-screen:not(#screen-generic) { overflow-y: auto; overscroll-behavior: contain; }
+.overlay-screen > .panel { margin-block: auto; flex-shrink: 0; }
+@media (max-height: 559px) and (min-width: 560px) {
+  #screen-home {
+    display: grid;
+    grid-template-columns: minmax(200px, 0.8fr) minmax(300px, 1.2fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    column-gap: 16px;
+  }
+  #screen-home > .home-top { grid-column: 1 / -1; grid-row: 1; }
+  #screen-home > .home-hero { grid-column: 1; grid-row: 2; align-self: center; padding: 0 0 0 12px; min-width: 0; }
+  #screen-home > .home-body { grid-column: 2; grid-row: 2; min-height: 0; max-width: none; margin: 0; padding-top: 0; }
+  #screen-home > .home-footer { grid-column: 1; grid-row: 3; }
+  #screen-home > .home-body { grid-row: 2 / 4; }
+  #screen-home .home-kicker, #screen-home .home-tagline { display: none; }
+  #screen-home .home-title h1 { font-size: clamp(26px, 9vh, 40px); }
+  #screen-home #homeBird { max-height: 26vh; }
+  #screen-home .hstat { padding: 4px 6px; }
+  .overlay-screen > .panel { width: min(94vw, 720px); max-width: none; }
+}
+@media (max-height: 559px) and (min-width: 560px) {
+  .overlay-screen > .panel { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; padding: 14px 18px; align-items: center; }
+  .overlay-screen > .panel > * { grid-column: 1 / -1; margin-block: 0; }
+  .overlay-screen > .panel > .btn { grid-column: auto; }
+  .overlay-screen .mode-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .overlay-screen > .panel > .btn { padding-block: 10px; min-height: 44px; }
+  .overlay-screen > .panel > .btn-play, .overlay-screen > .panel > #btnModeBack { grid-column: 1 / -1; }
+  .overlay-screen > .panel > .stats-grid { grid-template-columns: repeat(4, 1fr); }
+}
+/* Móvil estrecho: los avisos van bajo las monedas y el botón de pausa. */
+@media (max-width: 559px) {
+  #toastWrap { top: calc(env(safe-area-inset-top, 0px) + 66px); }
+}

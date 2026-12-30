@@ -1551,6 +1551,18 @@ section('18. COPIA DE SEGURIDAD Y SENSIBILIDAD REAL');
 }
 
 /* ---------------- 19. Pase Prémium ---------------- */
+// Artículos de un pase que todavía no tiene el jugador. Los premios cambian con
+// la temporada, así que se compara con lo que promete el pase vigente.
+function passMissing(tiers) {
+  const st = SAVE.get();
+  const own = { skin: st.skinsOwned, hat: st.hatsOwned, fx: st.fxOwned, map: st.mapsOwned };
+  return tiers.flatMap((x) => {
+    const rw = x.reward;
+    const out = Object.keys(own).filter((t) => rw[t] && !SAVE.owns(own[t], rw[t])).map((t) => rw[t]);
+    if (rw.item && SAVE.itemCount(rw.item) < 1) out.push(rw.item);
+    return out;
+  });
+}
 section('19. PASE PRÉMIUM: compra, reclamo, temporada y repetidos');
 {
   SAVE.reset();
@@ -1589,8 +1601,8 @@ section('19. PASE PRÉMIUM: compra, reclamo, temporada y repetidos');
   );
   const rewards = DAT.passPremiumTiers().map((t) => t.reward);
   ok(
-    rewards.some((r) => r.skin === 'p-aurora') &&
-      rewards.some((r) => r.map === 'premium') &&
+    rewards.some((r) => r.skin && DAT.isExclusive(DAT.getSkin(r.skin))) &&
+      rewards.some((r) => r.map) &&
       rewards.some((r) => r.item === 'legend') &&
       rewards.some((r) => r.parts > 0),
     'la línea prémium reparte aves, mapa, herramienta y piezas',
@@ -1622,7 +1634,7 @@ section('19. PASE PRÉMIUM: compra, reclamo, temporada y repetidos');
   );
   const t1 = SAVE.claimPassPremiumTier(1);
   ok(
-    t1 && SAVE.owns(SAVE.get().skinsOwned, 'p-aurora'),
+    t1 && passMissing([DAT.passPremiumTiers()[1]]).length === 0,
     'reclamar el nivel 2 entrega el ave exclusiva',
   );
   ok(
@@ -1640,21 +1652,10 @@ section('19. PASE PRÉMIUM: compra, reclamo, temporada y repetidos');
     'quedan todos los niveles reclamados',
   );
   const s = SAVE.get();
-  ok(
-    SAVE.owns(s.skinsOwned, 'p-crono') && SAVE.owns(s.skinsOwned, 'p-sombra'),
-    'las tres aves prémium se entregan',
-  );
-  ok(
-    SAVE.owns(s.hatsOwned, 'hat-corona-eterna') && SAVE.owns(s.hatsOwned, 'hat-sello-estelar'),
-    'los sombreros prémium se entregan',
-  );
-  ok(
-    SAVE.owns(s.fxOwned, 'fx-prisma') && SAVE.owns(s.fxOwned, 'fx-supernova'),
-    'las estelas prémium se entregan',
-  );
-  ok(SAVE.owns(s.mapsOwned, 'premium'), 'el mapa Cielo Prémium se entrega');
+  ok(passMissing(DAT.passPremiumTiers()).length === 0, 'todas las aves, sombreros, estelas, mapas y herramientas prémium se entregan', passMissing(DAT.passPremiumTiers()));
+  const premParts = DAT.passPremiumTiers().reduce((n, x) => n + (x.reward.parts || 0), 0);
   ok(SAVE.itemCount('legend') >= 1, 'la Reliquia del Pase se entrega como herramienta');
-  ok(SAVE.partsCount() >= 5, 'las piezas prémium se suman al material', SAVE.partsCount());
+  ok(premParts > 0 && SAVE.partsCount() >= premParts, 'las piezas prémium se suman al material', SAVE.partsCount());
 
   // Repetido: se convierte en 250 🪙 en lugar de duplicar el artículo
   const coinsPre = SAVE.get().coins;
@@ -2123,8 +2124,8 @@ section('24. TIENDA AMPLIADA, HERRAMIENTAS HASTA NIVEL 8 Y PASE DE 20 NIVELES');
     'los nuevos exclusivos existen y están marcados como exclusivos',
   );
   ok(
-    prem.some((t) => t.reward.map === 'premium2'),
-    'el Pase Prémium incluye el segundo mapa',
+    prem.filter((t) => t.reward.map).length >= 2,
+    'el Pase Prémium incluye dos mapas',
   );
   ok(DAT.PASS_PREMIUM_PRICE === 6000, 'el Pase Prémium cuesta 6000 🪙');
 
@@ -2138,13 +2139,7 @@ section('24. TIENDA AMPLIADA, HERRAMIENTAS HASTA NIVEL 8 Y PASE DE 20 NIVELES');
   const claimedPrem = SAVE.claimPassPremiumAll();
   ok(claimedPrem === 20, 'se pueden reclamar las 20 recompensas prémium', claimedPrem);
   const s = SAVE.get();
-  ok(SAVE.owns(s.skinsOwned, 'p-eterna'), 'el ave Eterna llega desde el Pase Prémium');
-  ok(
-    SAVE.owns(s.hatsOwned, 'hat-aurora') && SAVE.owns(s.hatsOwned, 'hat-cosmico'),
-    'los sombreros exclusivos nuevos se entregan',
-  );
-  ok(SAVE.owns(s.fxOwned, 'fx-cuasar'), 'la estela Cuásar se entrega');
-  ok(SAVE.owns(s.mapsOwned, 'premium2'), 'el mapa Cielo de Cuásar se entrega');
+  ok(passMissing(tiers).length === 0 && passMissing(prem).length === 0, 'todo lo que prometen los dos pases se entrega', passMissing(tiers.concat(prem)));
   ok(
     s.coins > 0 && SAVE.partsCount() >= 9,
     'las recompensas de monedas y piezas se suman',
@@ -2311,6 +2306,11 @@ section('25. MULTIJUGADOR ONLINE: LÓGICA BASE Y SALAS AJENAS');
   G.startPvp(myRoom);
   ok(G.getMode() === 'pvp', 'startPvp con una sala propia sí activa el multijugador');
   ok(G.getState() === 'play', 'startPvp con una sala propia arranca la carrera');
+  ok(G.canPause() === false, 'en multijugador no se puede pausar');
+  G.setPaused(true);
+  ok(!G.isPaused(), 'ni llamando a la pausa directamente');
+  G.togglePause();
+  ok(!G.isPaused() && G.getState() === 'play', 'el botón de la partida pregunta si salir, sin parar el juego');
   G.goMenu();
   ok(G.getMode() !== 'pvp', 'salir al menú libera el modo multijugador');
 
@@ -3088,6 +3088,48 @@ section('v3.32: herramientas equipadas: máximo 3 tipos');
 }
 
 /* ---------------- Panel de administración ↔ juego ---------------- */
+section('Exclusivos: solo en pases y eventos');
+{
+  DAT.applyAdminCatalog({});
+  SAVE.reset();
+  const lists = { skin: DAT.SKINS, hat: DAT.HATS, fx: DAT.EFFECTS, map: DAT.MAPS };
+  const ex = Object.entries(lists).flatMap(([t, l]) => l.filter((o) => /^(x|hx|fxx)-/.test(o.id)).map((o) => [t, o]));
+  ok(ex.length === 72, 'hay 72 aves, sombreros, estelas y mapas exclusivos nuevos', ex.length);
+  ok(ex.every(([, o]) => DAT.isExclusive(o) && DAT.originOf(o)), 'todos son exclusivos y dicen de dónde salen');
+  SAVE.addCoins(9999999);
+  ok(ex.every(([t, o]) => !SAVE.buy(t, o.id).ok), 'ninguno se puede comprar en la tienda');
+  const days = Array.from({ length: 60 }, (_, i) => DAT.dailyDeals(new Date(2027, 0, 1 + i * 6, 13).getTime()));
+  const ids = new Set(ex.map(([, o]) => o.id));
+  ok(days.every((d) => d.deals.concat(d.flash || []).every((x) => !ids.has(x.id))), 'tampoco salen en las ofertas del día');
+
+  // Cada uno tiene que poder conseguirse de verdad en algún pase o evento.
+  const got = new Set();
+  const add = (rw) => ['skin', 'hat', 'fx', 'map', 'item'].forEach((k) => rw && rw[k] && got.add(rw[k]));
+  [0, 3, 6, 9].forEach((m) => {
+    const d = new Date(2027, m, 15);
+    DAT.passTiers(d).concat(DAT.passPremiumTiers(d)).forEach((x) => add(x.reward));
+  });
+  DAT.THEMES.forEach((th) => (th.tiers || []).forEach((x) => add(x.reward || x)));
+  const only = ex.filter(([, o]) => !got.has(o.id));
+  ok(only.every(([, o]) => o.origin === 'evento'), 'los de temporada están en su pase o su evento; el resto se reserva a eventos del panel', only.map(([, o]) => o.id));
+
+  // El panel decide si es exclusivo o de venta, y cambia su aspecto.
+  DAT.applyAdminCatalog({
+    skins: { 'x-lince': DAT.catalogEntry('skins', { excl: false, price: 900, look: true, body: '#00ff00', traits: ['cape'] }, 'x-lince'), phoenix: {} },
+    hats: { 'hat-crown': DAT.catalogEntry('hats', { excl: true, price: 400 }, 'hat-crown') },
+    effects: { 'fx-fire': DAT.catalogEntry('effects', { color: '#3a3a3a' }, 'fx-fire') },
+  });
+  const lince = DAT.getSkin('x-lince');
+  ok(!DAT.isExclusive(lince) && lince.price > 0 && lince.body === '#00ff00' && lince.cape === true, 'pasar un exclusivo a la venta y cambiar su aspecto');
+  ok(SAVE.buy('skin', 'x-lince').ok, 'ya a la venta, se puede comprar');
+  ok(DAT.isExclusive(DAT.getHat('hat-crown')) && !SAVE.buy('hat', 'hat-crown').ok, 'hacer exclusivo uno de venta lo saca de la tienda');
+  DAT.applyAdminCatalog({});
+  ok(DAT.isExclusive(DAT.getSkin('x-lince')) && DAT.getSkin('x-lince').body !== '#00ff00', 'quitar el cambio devuelve el original');
+  ok(!DAT.isExclusive(DAT.getHat('hat-crown')), 'y el de venta vuelve a la tienda');
+  const looks = DAT.HATS.map((h) => [h.type, (h.c || []).join(), h.emoji || ''].join('|'));
+  ok(new Set(looks).size === looks.length, 'no hay dos sombreros con el mismo dibujo');
+}
+
 section('Panel de administración conectado con el juego');
 {
   SAVE.reset();

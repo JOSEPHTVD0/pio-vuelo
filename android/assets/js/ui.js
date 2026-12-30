@@ -1007,16 +1007,10 @@ window.UI = (function () {
   function themeItemArt(kind, item) {
     const box = document.createElement('div');
     box.className = 'th-art';
-    if (kind === 'skin') {
-      const cv = document.createElement('canvas');
-      cv.width = 88;
-      cv.height = 60;
-      ENTS.drawBird(cv.getContext('2d'), 44, 34, { skin: item, hat: null, t: 1, wingPhase: 0.5, squash: 1, rot: 0, r: 17, stage: 0, golden: false });
-      box.appendChild(cv);
-    } else {
-      box.textContent = kind === 'hat' ? '🎩' : kind === 'fx' ? '✨' : item.art || '🎁';
+    if (kind === 'decor') {
+      box.textContent = item.art || '🎁';
       box.style.fontSize = '30px';
-    }
+    } else box.appendChild(itemCanvas(kind, item, 88, 60, 16));
     return box;
   }
   function themeCard() {
@@ -1046,8 +1040,11 @@ window.UI = (function () {
       const ready = !got && coins >= t.need;
       const b = document.createElement('button');
       b.className = 'th-tier' + (got ? ' got' : ready ? ' ready' : '');
-      const what = t.coins ? '+' + t.coins + ' 🪙' : t.shields ? '+' + t.shields + ' 🛡️' : t.decor ? '🏡 ' + esc((DAT.getDecor(t.decor) || {}).name || 'Pieza') : t.skin ? '🐤 ' + esc((DAT.getSkin(t.skin) || {}).name || 'Ave') : '🎁';
+const rw = rewardParts(t)[0];
+      const what = esc(rw.name);
       b.innerHTML = '<small>' + t.need + ' 🪙</small><b>' + what + '</b><em>' + (got ? '✔ Reclamado' : ready ? 'Reclamar' : '🔒') + '</em>';
+      if (['skin', 'hat', 'fx'].indexOf(rw.type) !== -1 && rw.def) b.prepend(itemCanvas(rw.type, rw.def, 72, 48, 13));
+      else b.querySelector('b').textContent = rw.icon + ' ' + rw.name;
       b.disabled = !ready;
       b.onclick = () => {
         if (SAVE.claimThemeTier(i)) {
@@ -1103,7 +1100,7 @@ window.UI = (function () {
       });
     });
     sh.appendChild(grid);
-    card.appendChild(sh);
+    if (grid.children.length) card.appendChild(sh);
     return card;
   }
 
@@ -3961,6 +3958,24 @@ window.UI = (function () {
   /* ---------- HUD ---------- */
   function setHudVisible(v) {
     $('hud').classList.toggle('hidden', !v);
+    const b = $('btnPause');
+    const pause = !(window.G && G.canPause && !G.canPause());
+    b.textContent = pause ? '❚❚' : '✕';
+    b.setAttribute('aria-label', pause ? 'Pausa' : 'Salir de la partida');
+  }
+  // Multijugador: no hay pausa. Se puede abandonar, pero el juego sigue
+  // corriendo mientras se decide.
+  function askLeaveMatch() {
+    confirm('¿Salir de la partida?', 'En multijugador no hay pausa: el juego sigue. Si sales, abandonas la partida.', [
+      { label: 'Seguir jugando', style: 'btn-play', cb: () => {} },
+      {
+        label: 'Salir',
+        style: 'btn-danger',
+        cb: () => {
+          if (G.isPlay() && !G.canPause()) G.goMenu();
+        },
+      },
+    ]);
   }
   function showStartHint(v) {
     $('start-hint').classList.toggle('hidden', !v);
@@ -5187,7 +5202,8 @@ window.UI = (function () {
       const c = cv.getContext('2d');
       const skin = cat === 'skins' ? item : DAT.getSkin(s.skin);
       const hat = cat === 'hats' ? item.id : cat === 'skins' && s.hat ? s.hat : null;
-      ENTS.drawBird(c, 52, 40, {
+      if (cat === 'fx') FX.trailPreview(c, item, 52, 42, 46, 4);
+      ENTS.drawBird(c, cat === 'fx' ? 68 : 52, 40, {
         skin,
         hat: hat,
         t: 1,
@@ -5219,7 +5235,7 @@ window.UI = (function () {
       if (bom && bom.id === item.id) nm.textContent += ' ⭐';
       const rar = document.createElement('div');
       rar.className = 'i-rarity' + (DAT.isExclusive(item) ? ' excl' : '');
-      rar.textContent = DAT.rarityOf(item) + (item.theme ? ' · 🎭 Temporada' : DAT.isExclusive(item) ? ' · 🎫 Prémium' : '');
+      rar.textContent = DAT.rarityOf(item) + (item.theme || DAT.isExclusive(item) ? ' · ' + DAT.originOf(item) : '');
       div.appendChild(rar);
       if (cat === 'skins') {
         const pk = DAT.skinPerk(item.id);
@@ -6113,27 +6129,7 @@ window.UI = (function () {
 
   /* Texto de recompensa (el Pase también regala cosméticos: sombrero/estela/mapa/ave) */
   function rewardText(t) {
-    if (t.reward.item) {
-      const tk = DAT.TOOLS.find((x) => x.key === t.reward.item);
-      return '🎒 ' + t.reward.n + ' × ' + (tk ? tk.name : t.reward.item);
-    }
-    if (t.reward.hat) {
-      const h = DAT.getHat(t.reward.hat);
-      return '👒 ' + h.name;
-    }
-    if (t.reward.fx) {
-      const f = DAT.getFx(t.reward.fx);
-      return '✨ ' + f.name;
-    }
-    if (t.reward.map) {
-      const m = DAT.getMap(t.reward.map);
-      return '🗺 ' + m.name;
-    }
-    if (t.reward.skin) {
-      const sk = DAT.getSkin(t.reward.skin);
-      return '🐤 ' + sk.name;
-    }
-    return (t.reward.coins || 0) + ' 🪙';
+    return rewardParts(t.reward).map((p) => p.icon + ' ' + (p.n > 1 ? p.n + ' × ' : '') + p.name).join(' · ');
   }
 
   /* ---------- TEMPORADA 2026 🗓 ---------- */
@@ -8254,7 +8250,7 @@ window.UI = (function () {
                   : DAT.getTool(r.id);
           if (def)
             reward.push(
-              ico + ' ' + def.name + (r.type === 'tool' && r.qty > 1 ? ' x' + r.qty : ''),
+              ico + ' ' + esc(def.name) + (r.type === 'tool' && r.qty > 1 ? ' x' + r.qty : ''),
             );
         });
         const hasReward = !!(ev.coins || ev.xp || rewardItems.length);
@@ -8274,6 +8270,7 @@ window.UI = (function () {
           (ev.kind || 'evento') +
           (reward.length ? ' · ' + reward.join(' · ') : '') +
           '</div>' +
+          (rewardItems.some((r) => r.type !== 'tool') ? '<div class="ev-arts" data-ev-arts="' + esc(ev.id) + '"></div>' : '') +
           (mapDef
             ? '<div class="mstate">🗺️ Mapa exclusivo gratis: ' +
               mapDef.icon +
@@ -8305,6 +8302,18 @@ window.UI = (function () {
       '<div class="set-note" style="margin-top:10px">Los eventos se actualizan desde el panel de control.</div>';
     card.innerHTML = h;
     body.appendChild(card);
+    card.querySelectorAll('[data-ev-arts]').forEach((box) => {
+      const ev = activeRemoteEvents().find((e) => e.id === box.dataset.evArts);
+      rewardParts({ items: (ev && ev.rewards) || [], parts: 0 }).forEach((p) => {
+        if (!p.def || p.type === 'tool') return;
+        const f = document.createElement('figure');
+        f.append(itemCanvas(p.type, p.def, 88, 60, 16));
+        const n = document.createElement('figcaption');
+        n.textContent = p.name;
+        f.append(n);
+        box.append(f);
+      });
+    });
     card.querySelectorAll('[data-ev-claim]').forEach((btn) => {
       btn.onclick = () => {
         const ev = list.find((e) => e.id === btn.dataset.evClaim);
@@ -9469,34 +9478,47 @@ window.UI = (function () {
   }
 
   /* ---------- PASE DE VUELO 🎫 ---------- */
+  // Todo lo que entrega un nivel, sea de fábrica ({skin:'x'}) o armado en el
+  // panel ({coins, items:[{type,id,qty}]}): lista de {type, def, icon, name, n}.
+  function rewardParts(r) {
+    const out = [];
+    const add = (type, id, n) => {
+      const def =
+        type === 'skin' ? DAT.getSkin(id) : type === 'hat' ? DAT.getHat(id) : type === 'fx' ? DAT.getFx(id) : type === 'map' ? DAT.getMap(id) : type === 'decor' ? DAT.getDecor(id) : DAT.getTool(id);
+      const icon = { skin: '🐤', hat: '👒', fx: '✨', map: (def && def.icon) || '🗺', tool: (def && def.icon) || '🎒', decor: (def && def.art) || '🏡' }[type];
+      out.push({ type: type, def: def, icon: icon, name: def ? def.name : id, n: n || 1 });
+    };
+    if (!r) return out;
+    ['skin', 'hat', 'fx', 'map', 'decor'].forEach((k) => {
+      if (r[k]) add(k, r[k], 1);
+    });
+    if (r.item) add('tool', r.item, r.n);
+    (r.items || []).forEach((it) => add(it.type, it.id, it.type === 'tool' ? it.qty : 1));
+    if (r.parts) out.push({ type: 'parts', icon: '🔩', name: r.parts + ' piezas', n: 1 });
+    if (r.shields) out.push({ type: 'shields', icon: '🛡️', name: r.shields + ' escudos', n: 1 });
+    if (r.coins || !out.length) out.push({ type: 'coins', icon: '🪙', name: (r.coins || 0) + ' monedas', n: 1 });
+    return out;
+  }
   function passRewardIco(t) {
-    if (t.reward.item) {
-      const tk = DAT.TOOLS.find((x) => x.key === t.reward.item);
-      return {
-        icon: tk ? tk.icon : '🎒',
-        name: tk ? tk.name : t.reward.item,
-        n: t.reward.n,
-      };
-    }
-    if (t.reward.hat) {
-      const h = DAT.getHat(t.reward.hat);
-      return { icon: '👒', name: h ? h.name : 'Sombrero', n: 1 };
-    }
-    if (t.reward.fx) {
-      const f = DAT.getFx(t.reward.fx);
-      return { icon: '✨', name: f ? f.name : 'Estela', n: 1 };
-    }
-    if (t.reward.map) {
-      const m = DAT.getMap(t.reward.map);
-      return { icon: '🗺', name: m ? m.name : 'Mapa', n: 1 };
-    }
-    if (t.reward.skin) {
-      const sk = DAT.getSkin(t.reward.skin);
-      return { icon: '🐤', name: sk ? sk.name : 'Ave', n: 1 };
-    }
-    if (t.reward.parts) return { icon: '🔩', name: t.reward.parts + ' piezas', n: 1 };
-    if (t.reward.shields) return { icon: '🛡️', name: t.reward.shields + ' escudos', n: 1 };
-    return { icon: '🪙', name: (t.reward.coins || 0) + ' monedas', n: 1 };
+    const parts = rewardParts(t.reward);
+    return Object.assign({}, parts[0], { name: parts.map((p) => p.name + (p.n > 1 && parts.length > 1 ? ' ×' + p.n : '')).join(' + ') });
+  }
+  // Dibuja un ave, sombrero o estela tal como se ve en vuelo.
+  function itemCanvas(type, def, w, h, r) {
+    const cv = document.createElement('canvas');
+    const k = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = w * k;
+    cv.height = h * k;
+    cv.style.width = w + 'px';
+    cv.style.height = h + 'px';
+    const c = cv.getContext('2d');
+    c.scale(k, k);
+    const isFx = type === 'fx';
+    const x = isFx ? w * 0.72 : w / 2 + r * 0.15;
+    const y = h / 2 + (type === 'hat' ? r * 0.55 : r * 0.2);
+    if (isFx) FX.trailPreview(c, def, x - r * 0.8, y, w * 0.6, Math.max(2.4, r * 0.24));
+    ENTS.drawBird(c, x, y, { skin: type === 'skin' ? def : DAT.getSkin('classic'), hat: type === 'hat' ? def.id : null, t: 1, wingPhase: 0.5, r: r });
+    return cv;
   }
 
   function passTrack(title, tiers, reached, claimedList, claimFn, premium, active) {
@@ -9549,13 +9571,7 @@ window.UI = (function () {
       const claimed = claimedList.indexOf(idx) !== -1;
       const can = active && !claimed && reached > idx;
       const rw = passRewardIco(t);
-      const isExcl = !!(
-        t.reward.skin ||
-        t.reward.hat ||
-        t.reward.fx ||
-        t.reward.map ||
-        t.reward.item === 'legend'
-      );
+      const isExcl = rewardParts(t.reward).some((p) => p.def && (p.type !== 'tool' || DAT.isExclusive(p.def)));
       const cell = document.createElement('button');
       cell.className =
         'pass-cell' +
@@ -9567,7 +9583,7 @@ window.UI = (function () {
       cell.disabled = claimed || !can;
       cell.innerHTML =
         '<div class="pass-cell-ico">' +
-        rw.icon +
+        (['skin', 'hat', 'fx'].indexOf(rw.type) !== -1 && rw.def ? '' : rw.icon) +
         (rw.n > 1 ? '<b>×' + rw.n + '</b>' : '') +
         '</div>' +
         '<div class="pass-cell-xp">' +
@@ -9583,6 +9599,8 @@ window.UI = (function () {
             : premium && !active
               ? '<div class="pass-cell-st lock">🎫</div>'
               : '<div class="pass-cell-st lock">🔒</div>');
+      if (['skin', 'hat', 'fx'].indexOf(rw.type) !== -1 && rw.def)
+        cell.querySelector('.pass-cell-ico').prepend(itemCanvas(rw.type, rw.def, 72, 48, 13));
       cell.onclick = () => {
         if (premium && !active) {
           toast('Desbloquea el Pase Prémium para reclamar esta línea', 'info');
@@ -10077,6 +10095,7 @@ window.UI = (function () {
     setHudVisible,
     showStartHint,
     setPaused,
+    askLeaveMatch,
     setResumeCountdown,
     refreshHudTools,
     updateEffectTimers,

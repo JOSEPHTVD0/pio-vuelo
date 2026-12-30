@@ -3544,7 +3544,7 @@ window.CLOUD = (function () {
           sectionsOff: off,
           sectionsMsg: String(u.sectionsMsg || '').slice(0, 120),
           panelNotes: notes,
-          themeForce: ['navidad', 'halloween', 'sanvalentin'].indexOf(u.themeForce) >= 0 ? u.themeForce : '',
+          themeForce: DAT.THEMES.some((t) => t.id === u.themeForce) ? u.themeForce : '',
           themeOff: u.themeOff === true,
           schedule: (Array.isArray(u.schedule) ? u.schedule : [])
             .slice(0, 40)
@@ -4271,57 +4271,6 @@ window.CLOUD = (function () {
     'missions',
     'difficulties',
   ];
-  // Convierte un doc de catalog/{type}/items/{id} en la entrada que consume
-  // el juego. Compartido por fetchAdminCatalog (lectura única) y
-  // watchAdminCatalog (tiempo real).
-  function catalogEntryFromDoc(type, d) {
-    const v = d.data() || {};
-    const id = String(v.id || d.id).slice(0, 64);
-    if (type === 'difficulties') {
-      // Multiplicadores de dificultad: sin precio ni activo/inactivo, solo
-      // el ajuste fino de velocidad/hueco/gravedad/aparición/monedas.
-      const clampMul = (n, def) => {
-        const x = Number(n);
-        return isFinite(x) && x > 0 ? Math.max(0.3, Math.min(3, x)) : def;
-      };
-      return {
-        id: id,
-        gapMul: v.gapMul != null ? clampMul(v.gapMul, 1) : undefined,
-        speedMul: v.speedMul != null ? clampMul(v.speedMul, 1) : undefined,
-        gravityMul: v.gravityMul != null ? clampMul(v.gravityMul, 1) : undefined,
-        spawnMul: v.spawnMul != null ? clampMul(v.spawnMul, 1) : undefined,
-        coinMul: v.coinMul != null ? clampMul(v.coinMul, 1) : undefined,
-      };
-    }
-    if (type === 'achievements' || type === 'missions') {
-      return {
-        id: id,
-        enabled: v.enabled !== false,
-        name: v.name ? String(v.name).slice(0, 64) : undefined,
-      };
-    }
-    const entry = {
-      id: id,
-      price: Math.max(0, Math.floor(Number(v.price) || 0)),
-      enabled: v.enabled !== false,
-    };
-    if (v.name) entry.name = String(v.name).slice(0, 64);
-    if (v.rarity) entry.rarity = String(v.rarity).toLowerCase().slice(0, 16);
-    if (v.icon) entry.icon = String(v.icon).slice(0, 8);
-    // Campos propios de un objeto nuevo creado desde el panel (solo tienen
-    // efecto si el id todavía no existe en el juego).
-    if (type === 'skins') {
-      ['body', 'wing', 'belly', 'beak', 'cheek'].forEach(function (k) {
-        if (v[k]) entry[k] = String(v[k]).slice(0, 16);
-      });
-      if (v.desc) entry.desc = String(v.desc).slice(0, 160);
-    } else if (type === 'hats') {
-      if (v.emoji) entry.emoji = String(v.emoji).slice(0, 8);
-    } else if (type === 'effects') {
-      if (v.color) entry.color = String(v.color).slice(0, 16);
-    }
-    return entry;
-  }
   async function fetchAdminCatalog() {
     if (!configured()) return null;
     try {
@@ -4333,7 +4282,7 @@ window.CLOUD = (function () {
         const snap = await M.fsMod.getDocs(M.fsMod.collection(db, 'catalog', type, 'items'));
         out[type] = {};
         snap.docs.forEach(function (d) {
-          out[type][String(d.data().id || d.id).slice(0, 64)] = catalogEntryFromDoc(type, d);
+          out[type][String(d.data().id || d.id).slice(0, 64)] = DAT.catalogEntry(type, d.data(), d.id);
         });
       }
       return out;
@@ -4380,7 +4329,7 @@ window.CLOUD = (function () {
             function (snap) {
               const fresh = {};
               snap.docs.forEach(function (d) {
-                fresh[String(d.data().id || d.id).slice(0, 64)] = catalogEntryFromDoc(type, d);
+                fresh[String(d.data().id || d.id).slice(0, 64)] = DAT.catalogEntry(type, d.data(), d.id);
               });
               out[type] = fresh;
               loaded[type] = true;

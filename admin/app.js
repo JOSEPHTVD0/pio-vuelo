@@ -1,5 +1,5 @@
 import { PIO_ADMIN_FIREBASE } from './firebase-config.js';
-import { MASTER_CATALOG } from './catalog-master.js';
+import { MASTER_CATALOG, refreshMaster, drawItem } from './catalog-master.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js';
 import {
   getAuth,
@@ -148,9 +148,91 @@ function confirmAsk(title, body) {
    openRewardPicker(selecciónInicial, onConfirm) abre el modal; onConfirm
    recibe el array final [{type,id,qty}] cuando el admin confirma. */
 function rewardCatalogFor(tab) {
-  const type = tab === 'fx' ? 'fx' : tab === 'hats' ? 'hat' : tab === 'tools' ? 'tool' : 'skin';
-  const list = MASTER_CATALOG[tab] || [];
-  return list.map((o) => ({ ...o, type }));
+  return MASTER_CATALOG[tab] || [];
+}
+// Los canvas no viajan en innerHTML: se deja un hueco y se dibuja después.
+function artSlot(type, id, w, h) {
+  return `<canvas data-art="${type}|${esc(id)}|${w}|${h}" width="${w}" height="${h}"></canvas>`;
+}
+const artSeen =
+  typeof IntersectionObserver === 'function'
+    ? new IntersectionObserver((list) =>
+        list.forEach((e) => {
+          if (!e.isIntersecting) return;
+          artSeen.unobserve(e.target);
+          paintArt(e.target);
+        }),
+      )
+    : null;
+function paintArt(cv) {
+  const [type, id, w, h] = cv.dataset.art.split('|');
+  const def = artDef(type, id);
+  if (def) drawItem(cv, type, def, Number(w), Number(h));
+}
+function artDef(type, id) {
+  const D = window.DAT;
+  const list = { skin: D.SKINS, hat: D.HATS, fx: D.EFFECTS, tool: D.TOOLS, map: D.MAPS, decor: D.DECOR, egg: D.EGGS }[type] || [];
+  return list.find((o) => o.id === id || o.key === id) || null;
+}
+// Pinta los huecos en cuanto aparecen en pantalla (hay más de 300 artículos).
+new MutationObserver((muts) => {
+  muts.forEach((m) =>
+    m.addedNodes.forEach((n) => {
+      if (n.nodeType !== 1) return;
+      const list = n.matches('[data-art]') ? [n] : n.querySelectorAll('[data-art]');
+      list.forEach((cv) => (artSeen ? artSeen.observe(cv) : paintArt(cv)));
+    }),
+  );
+}).observe(document.body, { childList: true, subtree: true });
+function itemChip(r, extra = '') {
+  const def = findCatalogDef(r.type, r.id);
+  const art = def ? (r.type === 'tool' ? def.icon + ' ' : artSlot(r.type, r.id, 40, 28)) : '🎁 ';
+  return `<span class="reward-chip">${art}${esc(def ? def.name : r.id)}${extra}</span>`;
+}
+const qtyText = (r) => (r.type === 'tool' && r.qty > 1 ? ' x' + r.qty : '');
+// Botones Todo / Exclusivos / De venta.
+function wireSeg(id, onPick) {
+  const btns = $(id).querySelectorAll('[data-kind]');
+  btns.forEach((b) => {
+    b.onclick = () => {
+      btns.forEach((x) => x.classList.toggle('active', x === b));
+      onPick(b.dataset.kind);
+    };
+  });
+  btns.forEach((x) => x.classList.toggle('active', x.dataset.kind === ''));
+}
+
+/* Cambios del catálogo aplicados también aquí, en vivo: lo que se ve en el
+   panel (nombre, colores, exclusividad, objetos nuevos) es lo que ve el juego. */
+const LIVE_CATALOG = ['skins', 'hats', 'effects', 'maps', 'tools', 'eggs', 'decor'];
+const catDocs = {};
+let catUnsubs = [];
+function applyPanelCatalog() {
+  const all = {};
+  LIVE_CATALOG.forEach((t) => {
+    all[t] = {};
+    Object.entries(catDocs[t] || {}).forEach(([id, v]) => {
+      const e = window.DAT.catalogEntry(t, v, id);
+      all[t][e.id] = e;
+    });
+  });
+  window.DAT.applyAdminCatalog(all);
+  refreshMaster();
+}
+function watchCatalog() {
+  catUnsubs.forEach((u) => u());
+  catUnsubs = LIVE_CATALOG.map((t) =>
+    onSnapshot(
+      collection(db, 'catalog', t, 'items'),
+      (snap) => {
+        catDocs[t] = {};
+        snap.docs.forEach((d) => (catDocs[t][d.id] = d.data()));
+        applyPanelCatalog();
+        if (currentSection === 'catalog' && $('catType').value === t && !catalogBusy) loadCatalog(true);
+      },
+      () => {},
+    ),
+  );
 }
 // Busca la definición (nombre/ícono) de una recompensa elegida, por su type+id.
 function findCatalogDef(type, id) {
@@ -165,17 +247,22 @@ function openRewardPicker(initial, onConfirm) {
   }));
   let tab = 'skins';
   let q = '';
+  let kind = '';
   const modal = $('rewardModal');
+  wireSeg('rewardKind', (k) => {
+    kind = k;
+    renderList();
+  });
   const listEl = $('rewardList');
   const selEl = $('rewardSelected');
   function isSel(type, id) {
     return selection.some((s) => s.type === type && s.id === id);
   }
-  function toggle(type, id) {
+  function toggle(type, id, btn) {
     const i = selection.findIndex((s) => s.type === type && s.id === id);
     if (i === -1) selection.push({ type, id, qty: 1 });
     else selection.splice(i, 1);
-    renderList();
+    btn.classList.toggle('on', i === -1); // sin redibujar: la lista no salta
     renderSelected();
   }
   function renderSelected() {
@@ -185,14 +272,11 @@ function openRewardPicker(initial, onConfirm) {
     }
     selEl.innerHTML = selection
       .map((s, i) => {
-        const def = findCatalogDef(s.type, s.id);
-        const name = def ? def.name : s.id;
-        const icon = def ? def.icon : '🎁';
         const qtyBox =
           s.type === 'tool'
             ? `<input type="number" min="1" max="20" value="${s.qty || 1}" class="rw-qty" data-rw-qty="${i}">`
             : '';
-        return `<span class="reward-chip">${icon} ${esc(name)}${qtyBox}<button type="button" data-rw-rm="${i}">✕</button></span>`;
+        return itemChip(s, `${qtyBox}<button type="button" data-rw-rm="${i}">✕</button>`);
       })
       .join('');
     selEl.querySelectorAll('[data-rw-rm]').forEach((b) => {
@@ -211,19 +295,21 @@ function openRewardPicker(initial, onConfirm) {
   }
   function renderList() {
     const items = rewardCatalogFor(tab).filter(
-      (o) => !q || o.name.toLowerCase().includes(q) || o.id.toLowerCase().includes(q),
+      (o) =>
+        (!q || o.name.toLowerCase().includes(q) || o.id.toLowerCase().includes(q)) &&
+        (!kind || (kind === 'excl') === o.exclusive),
     );
+    const cell = (o) =>
+      `<button type="button" class="reward-opt${o.exclusive ? ' excl' : ''}${isSel(o.type, o.id) ? ' on' : ''}" data-rw-pick="${o.type}|${esc(o.id)}"><span class="item-art">${artSlot(o.type, o.id, 96, 64)}</span>${esc(o.name)}<small>${esc(o.exclusive ? o.origin : (o.def.price || 0) + ' 🪙')}</small></button>`;
+    const sec = (title, cls, list) =>
+      list.length ? `<div class="item-sec ${cls}">${title} · ${list.length}</div>` + list.map(cell).join('') : '';
     listEl.innerHTML =
-      items
-        .map(
-          (o) =>
-            `<button type="button" class="reward-opt${isSel(o.type, o.id) ? ' on' : ''}" data-rw-pick="${o.type}|${esc(o.id)}">${o.icon} ${esc(o.name)}</button>`,
-        )
-        .join('') || '<span class="muted">Sin resultados</span>';
+      sec('💎 Exclusivos', 'excl', items.filter((o) => o.exclusive)) +
+        sec('🛒 De venta', 'sale', items.filter((o) => !o.exclusive)) || '<span class="muted">Sin resultados</span>';
     listEl.querySelectorAll('[data-rw-pick]').forEach((b) => {
       b.onclick = () => {
         const [type, id] = b.dataset.rwPick.split('|');
-        toggle(type, id);
+        toggle(type, id, b);
       };
     });
   }
@@ -265,7 +351,7 @@ function rewardChipsHtml(rewards) {
     .map((r) => {
       const def = findCatalogDef(r.type, r.id);
       if (!def) return '';
-      return ` · ${def.icon} ${esc(def.name)}${r.type === 'tool' && r.qty > 1 ? ' x' + r.qty : ''}`;
+      return ' ' + itemChip(r, qtyText(r));
     })
     .join('');
 }
@@ -514,6 +600,8 @@ onAuthStateChanged(auth, async (user) => {
     showOnly('login');
     me = null;
     role = '';
+    catUnsubs.forEach((u) => u());
+    catUnsubs = [];
     return;
   }
   try {
@@ -531,6 +619,7 @@ onAuthStateChanged(auth, async (user) => {
     $('whoRole').textContent = role.toUpperCase();
     await loadMyPerms();
     showOnly('app');
+    watchCatalog();
     refreshAll();
   } catch (e) {
     toast('Error verificando permisos: ' + e.message, true);
@@ -1840,11 +1929,7 @@ function renderItemGrantSelected() {
   }
   el.innerHTML = itemGrantPending
     .map((s) => {
-      const def = findCatalogDef(s.type, s.id);
-      const name = def ? def.name : s.id;
-      const icon = def ? def.icon : '🎁';
-      const qty = s.type === 'tool' ? ` x${s.qty || 1}` : '';
-      return `<span class="reward-chip">${icon} ${esc(name)}${qty}</span>`;
+      return itemChip(s, s.type === 'tool' ? ` x${s.qty || 1}` : '');
     })
     .join('');
 }
@@ -1915,10 +2000,7 @@ function renderItemRevokeSelected() {
   }
   el.innerHTML = itemRevokePending
     .map((s) => {
-      const def = findCatalogDef(s.type, s.id);
-      const name = def ? def.name : s.id;
-      const icon = def ? def.icon : '🎁';
-      return `<span class="reward-chip">${icon} ${esc(name)}</span>`;
+      return itemChip(s);
     })
     .join('');
 }
@@ -2870,9 +2952,7 @@ function renderEvRewardChips() {
   $('evRewardChips').innerHTML = evRewards.length
     ? evRewards
         .map((r) => {
-          const def = findCatalogDef(r.type, r.id);
-          if (!def) return '';
-          return `<span class="reward-chip">${def.icon} ${esc(def.name)}${r.type === 'tool' && r.qty > 1 ? ' x' + r.qty : ''}</span>`;
+          return itemChip(r, qtyText(r));
         })
         .join('')
     : '<span class="muted">Ninguna seleccionada</span>';
@@ -2939,19 +3019,19 @@ let evCgPendingItems = [];
 async function fillEvMapDatalist() {
   try {
     const ids = await catalogIds('maps');
-    $('evMapList').innerHTML = ids.map((id) => `<option value="${esc(id)}">`).join('');
+    $('evMapList').innerHTML = ids
+      .map((id) => {
+        const m = artDef('map', id);
+        return `<option value="${esc(id)}">${m ? esc((m.exclusive ? '💎 ' : '') + m.name) : ''}</option>`;
+      })
+      .join('');
   } catch (e) {
     /* sin red: el campo sigue funcionando como texto libre */
   }
 }
 function renderEvCgPendingReward() {
-  $('evCgPendingReward').textContent = evCgPendingItems.length
-    ? evCgPendingItems
-        .map((it) => {
-          const def = findCatalogDef(it.type, it.id);
-          return def ? def.icon + ' ' + def.name : it.id;
-        })
-        .join(' · ')
+  $('evCgPendingReward').innerHTML = evCgPendingItems.length
+    ? evCgPendingItems.map((it) => itemChip(it, qtyText(it))).join('')
     : 'Sin objetos elegidos';
 }
 $('evCgPickReward').onclick = () => {
@@ -3385,9 +3465,7 @@ function renderCpRewardChips() {
   $('cpRewardChips').innerHTML = cpRewards.length
     ? cpRewards
         .map((r) => {
-          const def = findCatalogDef(r.type, r.id);
-          if (!def) return '';
-          return `<span class="reward-chip">${def.icon} ${esc(def.name)}${r.type === 'tool' && r.qty > 1 ? ' x' + r.qty : ''}</span>`;
+          return itemChip(r, qtyText(r));
         })
         .join('')
     : '<span class="muted">Ninguna seleccionada</span>';
@@ -3990,10 +4068,16 @@ function pgBuild(opts) {
   const rnd = pgRng(opts.seed);
   const inCat = (key, id) => (MASTER_CATALOG[key] || []).some((o) => o.id === id);
   const tools = PG_TOOLS.filter((id) => inCat('tools', id));
-  const pick = (arr) => arr.splice(Math.floor(rnd() * arr.length), 1)[0];
+  // Primero los exclusivos del pase, luego otros exclusivos y, si faltan, los de venta.
+  const pick = (arr) => arr.shift();
+  const set = window.DAT.passSet(new Date(2027, PG_ORDER.indexOf(opts.themeKey) * 3, 15));
   const pool = (key, type, skip) =>
-    (MASTER_CATALOG[key] || []).filter((o) => !skip.includes(o.id)).map((o) => ({ type, id: o.id, qty: 1 }));
-  const skins = pool('skins', 'skin', ['classic']);
+    (MASTER_CATALOG[key] || [])
+      .filter((o) => !skip.includes(o.id) && !o.off && !o.def.theme && !(o.season && o.season !== opts.themeKey))
+      .map((o) => ({ o, k: (o.season ? 0 : o.exclusive ? 1 : 2) + rnd() * 0.99 }))
+      .sort((a, b) => a.k - b.k)
+      .map(({ o }) => ({ type, id: o.id, qty: 1 }));
+  const skins = pool('skins', 'skin', ['classic', set.free]);
   const hats = pool('hats', 'hat', ['none', 'hat-none']).filter((r) => r.id !== theme.hat);
   const fxs = pool('fx', 'fx', ['none', 'fx-none']).filter((r) => r.id !== theme.fx);
   const bonusHat = inCat('hats', theme.hat) ? { type: 'hat', id: theme.hat, qty: 1 } : null;
@@ -4008,7 +4092,8 @@ function pgBuild(opts) {
   for (let i = 0; i < L; i++) {
     let r;
     if (i === 0) r = { coins: 60 };
-    else if (i === L - 1) r = { coins: pgRound10(1000 * scale), rewards: bonusHat ? [bonusHat] : [] };
+    else if (i === L - 1)
+      r = { coins: pgRound10(1000 * scale), rewards: [{ type: 'skin', id: set.free, qty: 1 }].concat(bonusHat || []) };
     else if (i === Math.floor(L / 2) && bonusFx) r = { coins: pgRound10(150 + i * 12), rewards: [bonusFx] };
     else {
       const k = i % 5;
@@ -4026,6 +4111,7 @@ function pgBuild(opts) {
   for (let i = 0; i < L; i++) {
     let r;
     if (i === L - 1) r = { coins: pgRound10(2500 * scale), rewards: sk.length ? [pick(sk)] : [] };
+    else if (i === Math.floor(L / 2)) r = { rewards: [{ type: 'tool', id: set.tool, qty: 2 }] };
     else if (i % 6 === 5) r = { parts: 2 + Math.floor(i / 6) };
     else {
       const k = i % 4;
@@ -4072,7 +4158,7 @@ function pgBuild(opts) {
     });
   };
   addExtras(free, false, []);
-  addExtras(premium, true, sk.concat(ht, fx));
+  addExtras(premium, true, sk.concat(ht, fx).sort(() => rnd() - 0.5));
   addExtras(season, false, []);
   return { free, premium, season };
 }
@@ -4125,7 +4211,7 @@ async function pgRun(save) {
     plan.push({ themeKey: PG_ORDER[idx % 4], year: startYear + Math.floor(idx / 4) });
   }
   const mkOut = (themeKey) =>
-    pgBuild({ levels, diff, theme: PG_THEMES[themeKey], seed: (Date.now() ^ (Math.random() * 1e9)) >>> 0, perLevel });
+    pgBuild({ levels, diff, themeKey, theme: PG_THEMES[themeKey], seed: (Date.now() ^ (Math.random() * 1e9)) >>> 0, perLevel });
 
   // Varios pases: se generan y se guardan todos, cada uno con su temporada.
   if (count > 1) {
@@ -4474,12 +4560,20 @@ function updateCatFieldVisibility() {
   $('catNewSkinFields').classList.toggle('hidden', type !== 'skins');
   $('catNewHatFields').classList.toggle('hidden', type !== 'hats');
   $('catNewFxFields').classList.toggle('hidden', type !== 'effects');
+  $('catExclWrap').classList.toggle('hidden', !['skins', 'hats', 'effects', 'maps', 'tools'].includes(type));
 }
 $('catType').addEventListener('change', updateCatFieldVisibility);
 updateCatFieldVisibility();
 
 let catRows = []; // última carga completa (sin filtrar) del tipo actual
 let catSelected = new Set();
+let catKind = '';
+let catBackTo = ''; // artículo desde el que se abrió el editor: al guardar se vuelve a él
+let catalogBusy = false; // guardando varios: se recarga una sola vez al final
+wireSeg('catKind', (k) => {
+  catKind = k;
+  renderCatTable();
+});
 
 // Etiquetas/categoría son solo del panel (organización): no viajan al juego.
 function catTagsOf(r) {
@@ -4517,6 +4611,7 @@ function catVisibleRows() {
     if (st === 'on' && !on) return false;
     if (st === 'off' && on) return false;
     if (tag && catTagsOf(r).indexOf(tag) === -1) return false;
+    if (catKind && (catKind === 'excl') !== !!r.exclusive) return false;
     return true;
   });
 }
@@ -4529,6 +4624,14 @@ function renderCatTable() {
   $('catSelCount').textContent = catSelected.size + ' seleccionados';
   $('catSelAll').checked = rows.length > 0 && rows.every((r) => catSelected.has(r.id));
   refreshCatTagFilterOptions();
+  const art = ART_TYPE[$('catType').value];
+  $('catKind').classList.toggle('hidden', !art);
+  $('catGrid').classList.toggle('hidden', !art);
+  $('catTableWrap').classList.toggle('hidden', !!art);
+  if (art) {
+    renderCatGrid(art, rows);
+    return;
+  }
   $('catTable').querySelector('tbody').innerHTML =
     rows
       .map((r) => {
@@ -4558,45 +4661,195 @@ function renderCatTable() {
     .forEach(
       (b) =>
         (b.onclick = () => {
-          const r = catRows.find((x) => x.id === b.dataset.catEdit);
-          $('catId').value = r.id;
-          $('catName').value = r.name || r.title || '';
-          $('catPrice').value = num(r.price);
-          $('catEnabled').checked = r.enabled !== false;
-          $('catRarity').value = r.rarity || '';
-          $('catCategory').value = r.category || '';
-          $('catTags').value = (r.tags || []).join(', ');
-          $('catSkinBody').value = r.body || '#3a3a3a';
-          $('catSkinWing').value = r.wing || '#262626';
-          $('catSkinBelly').value = r.belly || '#e8e8e8';
-          $('catSkinBeak').value = r.beak || '#ffb300';
-          $('catSkinCheek').value = r.cheek || '#ff8a80';
-          $('catSkinDesc').value = r.desc || '';
-          $('catHatEmoji').value = r.emoji || '';
-          $('catFxColor').value = r.color || '#ffd54f';
-          DIFF_FIELDS.forEach((k) => {
-            const el = $('cat' + k[0].toUpperCase() + k.slice(1));
-            if (el) el.value = r[k] != null ? r[k] : 1;
-          });
+          fillCatEditor(catRows.find((x) => x.id === b.dataset.catEdit));
         }),
     );
 }
-async function loadCatalog() {
+function renderCatGrid(art, rows) {
+  const cell = (r) =>
+    `<div class="cat-item${r.exclusive ? ' excl' : ''}${r.enabled === false ? ' off' : ''}" role="button" tabindex="0" data-cat-edit="${esc(r.id)}">
+      <input type="checkbox" class="cat-row-sel" data-id="${esc(r.id)}" aria-label="Seleccionar ${esc(r.name)}" ${catSelected.has(r.id) ? 'checked' : ''}>
+      <span class="item-art">${artSlot(art, r.id, 104, 70)}</span>
+      <b>${esc(r.name || r.id)}</b>
+      <small>${esc(r.exclusive ? r.origin : num(r.price) + ' 🪙')}${r.enabled === false ? ' · Desactivado' : ''}</small>
+      <small class="mono">${esc(r.id)}</small></div>`;
+  const sec = (title, cls, list) =>
+    list.length ? `<div class="item-sec ${cls}">${title} · ${list.length}</div>` + list.map(cell).join('') : '';
+  const grid = $('catGrid');
+  grid.className = 'cat-grid';
+  grid.innerHTML =
+    sec('💎 Exclusivos: solo en pases y eventos', 'excl', rows.filter((r) => r.exclusive)) +
+      sec('🛒 De venta en la tienda', 'sale', rows.filter((r) => !r.exclusive)) ||
+    '<span class="muted">Sin objetos en esta categoría</span>';
+  grid.querySelectorAll('.cat-row-sel').forEach((cb) => {
+    cb.onclick = (e) => e.stopPropagation();
+    cb.onchange = () => {
+      if (cb.checked) catSelected.add(cb.dataset.id);
+      else catSelected.delete(cb.dataset.id);
+      $('catSelCount').textContent = catSelected.size + ' seleccionados';
+    };
+  });
+  grid.querySelectorAll('[data-cat-edit]').forEach((el) => {
+    const open = () => {
+      fillCatEditor(catRows.find((x) => x.id === el.dataset.catEdit));
+      catBackTo = el.dataset.catEdit;
+      $('catEditor').scrollIntoView({ block: 'start' });
+    };
+    el.onclick = open;
+    el.onkeydown = (e) => {
+      if (e.target === el && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        open();
+      }
+    };
+  });
+}
+/* ---- Editor con vista previa ---- */
+const HAT_SHAPE_NAMES = { tiara: 'Tiara', kabuto: 'Kabuto', cloud: 'Nube', laurel: 'Laurel', flowers: 'Flores', jester: 'Bufón', flame: 'Llamas', tricorn: 'Tricornio', sunhat: 'De playa', topper: 'Chistera', antlers: 'Astas', horned: 'Yelmo con cuernos', pumpkin: 'Calabaza', ufo: 'Platillo' };
+const TRAIL_NAMES = { streamer: 'Cinta', leaf: 'Hojas', bubble: 'Burbujas', dust: 'Polvo', ember: 'Brasas', flake: 'Copos', petal: 'Pétalos', heart: 'Corazones', note: 'Notas', star5: 'Estrellas', coin: 'Monedas', bolt: 'Rayos', shard: 'Cristales', plume: 'Plumas', confetti: 'Confeti' };
+const TRAIT_NAMES = { cape: 'Capa', orbit: 'Órbita', crystals: 'Cristales', flameCrest: 'Cresta de fuego', finCrest: 'Aleta', crownTuft: 'Corona', antlers: 'Astas', petals: 'Flor', scarf: 'Bufanda', leafTail: 'Cola de hojas', circuit: 'Circuitos', starry: 'Estrellado', wingsFeather: 'Alas grandes', foxEars: 'Orejas de zorro', horns: 'Cuernos', tentacles: 'Tentáculos', rainbow: 'Arcoíris', ghost: 'Fantasma', sparkle: 'Destellos', blush: 'Mejillas' };
+const optionsOf = (ids, names) => ids.map((k) => `<option value="${k}">${esc(names[k] || k)}</option>`).join('');
+$('catHatShape').innerHTML = '<option value="">Original / emoji</option>' + optionsOf(window.DAT.HAT_TYPES, HAT_SHAPE_NAMES);
+$('catFxKind').innerHTML = optionsOf(window.DAT.TRAIL_KINDS, TRAIL_NAMES);
+$('catTraits').innerHTML = window.DAT.SKIN_TRAITS.map(
+  (k) => `<label class="check"><input type="checkbox" data-trait="${k}"> ${esc(TRAIT_NAMES[k] || k)}</label>`,
+).join('');
+const SKIN_COLORS = { body: 'catSkinBody', wing: 'catSkinWing', belly: 'catSkinBelly', beak: 'catSkinBeak', cheek: 'catSkinCheek', a1: 'catSkinA1', a2: 'catSkinA2' };
+// Aspecto que hay ahora en el formulario, con los nombres de campo de la nube.
+function catLook(type) {
+  if (type === 'skins') {
+    const o = { desc: $('catSkinDesc').value.trim().slice(0, 160) };
+    Object.entries(SKIN_COLORS).forEach(([k, id]) => (o[k] = $(id).value));
+    o.traits = [...document.querySelectorAll('#catTraits [data-trait]')].filter((c) => c.checked).map((c) => c.dataset.trait);
+    return o;
+  }
+  if (type === 'hats') {
+    const shape = $('catHatShape').value;
+    return shape ? { shape, c: [0, 1, 2].map((i) => $('catHatC' + i).value) } : {};
+  }
+  if (type === 'effects')
+    return {
+      color: $('catFxColor').value,
+      color2: $('catFxColor2').value,
+      kind: $('catFxKind').value,
+      stars: $('catFxStars').checked,
+      rainbow: $('catFxRainbow').checked,
+    };
+  return {};
+}
+let catLookBase = ''; // aspecto con que se abrió: si no cambia, no se guarda
+function fillCatLook(type, d) {
+  if (type === 'skins') {
+    Object.entries(SKIN_COLORS).forEach(([k, id]) => {
+      $(id).value = d[k] || { a1: d.wing, a2: d.belly }[k] || $(id).defaultValue;
+    });
+    $('catSkinDesc').value = d.desc || '';
+    document.querySelectorAll('#catTraits [data-trait]').forEach((c) => (c.checked = d[c.dataset.trait] === true));
+  } else if (type === 'hats') {
+    $('catHatEmoji').value = d.emoji || '';
+    $('catHatShape').value = window.DAT.HAT_TYPES.includes(d.type) ? d.type : '';
+    [0, 1, 2].forEach((i) => ($('catHatC' + i).value = (d.c && d.c[i]) || $('catHatC' + i).defaultValue));
+  } else if (type === 'effects') {
+    $('catFxColor').value = d.color || '#ffd54f';
+    $('catFxColor2').value = d.color2 || d.color || '#ffd54f';
+    $('catFxKind').value = window.FX.trailKind(d);
+    $('catFxStars').checked = d.stars === true;
+    $('catFxRainbow').checked = d.rainbow === true;
+  }
+  catLookBase = JSON.stringify(catLook(type));
+}
+function paintCatPreview() {
+  const type = $('catType').value;
+  const art = ART_TYPE[type];
+  const base = artDef(art, $('catId').value.trim());
+  const editable = ['skins', 'hats', 'effects'].includes(type);
+  const show = !!art && !!(base || editable);
+  $('catPreviewWrap').classList.toggle('hidden', !show);
+  if (!show) return;
+  const look = catLook(type);
+  const d = { ...(base || { id: 'nuevo' }), ...look };
+  if (type === 'hats') {
+    if (look.shape) d.type = look.shape;
+    else if (!base) d.emoji = $('catHatEmoji').value || '🎩';
+  }
+  if (type === 'skins') window.DAT.SKIN_TRAITS.forEach((k) => (d[k] = look.traits.includes(k)));
+  drawItem($('catPreview'), art, d, 168, 112);
+  $('catPreviewNote').textContent = base ? 'Vista previa en vivo' : 'Objeto nuevo';
+}
+// Escribir el ID de un objeto que ya existe carga su aspecto real: si no, al
+// guardar se le pondrían los colores que hubiera en el formulario.
+$('catId').addEventListener('input', () => {
+  const type = $('catType').value;
+  const def = artDef(ART_TYPE[type], $('catId').value.trim());
+  if (!def) return;
+  fillCatLook(type, def);
+  $('catExcl').value = isExclusiveItem(type, def.id) ? 'excl' : 'sale';
+});
+$('catEditor').addEventListener('input', paintCatPreview);
+$('catEditor').addEventListener('change', paintCatPreview);
+function fillCatEditor(r) {
+  const type = $('catType').value;
+  $('catId').value = r.id;
+  $('catName').value = r.name || r.title || '';
+  $('catPrice').value = num(r.price);
+  $('catEnabled').checked = r.enabled !== false;
+  $('catExcl').value = r.exclusive ? 'excl' : 'sale';
+  $('catRarity').value = r.rarity || '';
+  $('catCategory').value = r.category || '';
+  $('catTags').value = (r.tags || []).join(', ');
+  fillCatLook(type, artDef(ART_TYPE[type], r.id) || {});
+  DIFF_FIELDS.forEach((k) => {
+    const el = $('cat' + k[0].toUpperCase() + k.slice(1));
+    if (el) el.value = r[k] != null ? r[k] : 1;
+  });
+  paintCatPreview();
+}
+// Todo lo que existe en el juego, con lo editado en la nube encima. Antes solo
+// se listaba lo que ya tenía documento, así que lo nuevo no aparecía.
+function catalogRows(type, docs) {
+  const D = window.DAT;
+  const list = { skins: D.SKINS, hats: D.HATS, effects: D.EFFECTS, maps: D.MAPS, tools: D.TOOLS, eggs: D.EGGS, decor: D.DECOR, achievements: D.ACH, missions: D.MISSIONS, difficulties: D.DIFFS }[type] || [];
+  const seen = new Set();
+  const rows = list.map((o) => {
+    const v = docs.find((x) => x.id === o.id || (o.key && x.id === o.key));
+    if (v) seen.add(v.id);
+    const row = { ...(v || {}), id: v ? v.id : o.id, name: o.name || (v && v.name) || '', enabled: v ? v.enabled !== false : true };
+    if (ART_TYPE[type]) {
+      row.price = o.basePrice || o.price || 0;
+      row.rarity = o.rarity || '';
+      row.exclusive = !!(o.exclusive || o.theme);
+      row.origin = D.originOf(o);
+    }
+    if (type === 'difficulties') DIFF_FIELDS.forEach((k) => (row[k] = (v && v[k]) ?? o[k] ?? 1));
+    return row;
+  });
+  return rows.concat(docs.filter((x) => !seen.has(x.id)));
+}
+async function loadCatalog(keepSelection) {
   try {
     const type = $('catType').value;
     updateCatFieldVisibility();
     const snap = await getDocs(collection(db, 'catalog', type, 'items'));
-    const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    rows.sort((a, b) => String(a.id).localeCompare(String(b.id)));
-    catRows = rows;
-    catSelected = new Set();
+    if ($('catType').value !== type) return; // se cambió de categoría mientras cargaba
+    if (ART_TYPE[type]) {
+      catDocs[type] = {};
+      snap.docs.forEach((d) => (catDocs[type][d.id] = d.data()));
+      applyPanelCatalog();
+    }
+    catRows = catalogRows(type, snap.docs.map((d) => ({ ...d.data(), id: d.id })));
+    if (keepSelection !== true) catSelected = new Set();
     window.PIO_ADMIN_CATALOG = window.PIO_ADMIN_CATALOG || {};
-    window.PIO_ADMIN_CATALOG[type] = rows.map((r) => r.id);
+    window.PIO_ADMIN_CATALOG[type] = catRows.map((r) => r.id);
     renderCatTable();
   } catch (e) {
     toast(e.message, true);
   }
 }
+$('catType').addEventListener('change', () => {
+  $('catId').value = '';
+  paintCatPreview();
+  loadCatalog();
+});
 $('catLoad').onclick = () => loadCatalog();
 $('catSearch').addEventListener('input', renderCatTable);
 $('catStatusFilter').addEventListener('change', renderCatTable);
@@ -4646,10 +4899,19 @@ $('catSave').onclick = async () => {
     };
     if (mode === 'price') {
       patch.price = Math.max(0, num($('catPrice').value));
+      const known = artDef(ART_TYPE[type], id);
+      const wasExcl = isExclusiveItem(type, id);
+      const excl = !$('catExclWrap').classList.contains('hidden') && $('catExcl').value === 'excl';
+      if (!excl && !patch.price && wasExcl) {
+        toast('Para ponerlo a la venta escribe un precio', true);
+        return;
+      }
+      // Solo se guarda si se cambió respecto a lo que rige hoy.
+      if (!$('catExclWrap').classList.contains('hidden') && (!known || wasExcl !== excl)) patch.excl = excl;
       // Precio 0 solo tiene sentido para las opciones "ninguno"/por defecto;
       // si se deja en 0 por error en cualquier otro objeto, se confirma antes
       // de guardar para no publicar algo gratis sin querer.
-      if (!patch.price && !FREE_DEFAULT_IDS.has(id)) {
+      if (!patch.price && !excl && !FREE_DEFAULT_IDS.has(id)) {
         if (
           !(await confirmAsk(
             '¿Guardar con precio 0?',
@@ -4682,26 +4944,18 @@ $('catSave').onclick = async () => {
       .slice(0, 8);
     if (tags.length) patch.tags = tags;
     else delete patch.tags;
-    // Campos de objeto nuevo (solo tienen efecto en el juego si el ID no
-    // existía todavía, y solo para skins/hats/effects).
-    if (type === 'skins') {
-      patch.body = $('catSkinBody').value;
-      patch.wing = $('catSkinWing').value;
-      patch.belly = $('catSkinBelly').value;
-      patch.beak = $('catSkinBeak').value;
-      patch.cheek = $('catSkinCheek').value;
-      patch.desc = $('catSkinDesc').value.trim().slice(0, 160);
-    } else if (type === 'hats') {
+    // Aspecto: solo si se tocó o si el objeto es nuevo. "look" le dice al juego
+    // que esos campos se editaron a propósito.
+    const look = catLook(type);
+    const isNew = !artDef(ART_TYPE[type], id);
+    if (type === 'hats') {
       const emoji = $('catHatEmoji').value.trim();
       if (emoji) patch.emoji = emoji.slice(0, 8);
-    } else if (type === 'effects') {
-      // El color del formulario solo se guarda si es un objeto nuevo o si se
-      // cambió: así editar el precio no recolorea una estela del juego.
-      const c = $('catFxColor').value;
-      const builtIn = MASTER_CATALOG.fx.some((o) => o.id === id);
-      if (!builtIn || (before && before.color) || c !== '#ffd54f') patch.color = c;
     }
+    if (Object.keys(look).length && (isNew || JSON.stringify(look) !== catLookBase))
+      Object.assign(patch, look, { look: true });
     await setDoc(doc(db, 'catalog', type, 'items', id), patch, { merge: true });
+    catLookBase = JSON.stringify(look);
     await audit(
       'guardar_catalogo',
       'catalog',
@@ -4710,7 +4964,12 @@ $('catSave').onclick = async () => {
       JSON.stringify({ before, after: patch }),
     );
     toast('Objeto guardado');
-    loadCatalog();
+    await loadCatalog(true);
+    if (catBackTo === id) {
+      const card = document.querySelector('#catGrid [data-cat-edit="' + CSS.escape(id) + '"]');
+      if (card) card.scrollIntoView({ block: 'center' });
+    }
+    catBackTo = '';
   } catch (e) {
     toast(e.message, true);
   }
@@ -4721,7 +4980,13 @@ $('catDelete').onclick = async () => {
     toast('Escribe un ID', true);
     return;
   }
-  if (!(await confirmAsk('Eliminar objeto', 'Se borrará del catálogo de la nube.'))) return;
+  if (
+    !(await confirmAsk(
+      'Quitar cambios',
+      'Un objeto del juego vuelve a su versión original. Uno creado en el panel desaparece del juego.',
+    ))
+  )
+    return;
   try {
     const type = $('catType').value;
     const cur = await getDoc(doc(db, 'catalog', type, 'items', id));
@@ -4742,6 +5007,26 @@ $('catDelete').onclick = async () => {
     toast(e.message, true);
   }
 };
+// Aplica un cambio a varios objetos, tengan o no documento en la nube todavía.
+async function catPatchMany(type, ids, patchOf) {
+  let n = 0;
+  catalogBusy = true;
+  try {
+    for (const id of ids) {
+      const r = catRows.find((x) => x.id === id) || {};
+      await setDoc(
+        doc(db, 'catalog', type, 'items', id),
+        { type, id, name: r.name || id, ...patchOf(r), updatedAt: Date.now() },
+        { merge: true },
+      )
+        .then(() => n++)
+        .catch(() => null);
+    }
+  } finally {
+    catalogBusy = false;
+  }
+  return n;
+}
 async function catBulkEnable(enabled) {
   const type = $('catType').value;
   if (
@@ -4752,16 +5037,7 @@ async function catBulkEnable(enabled) {
   )
     return;
   try {
-    const snap = await getDocs(collection(db, 'catalog', type, 'items'));
-    let n = 0;
-    for (const d of snap.docs) {
-      await updateDoc(doc(db, 'catalog', type, 'items', d.id), {
-        enabled,
-        updatedAt: Date.now(),
-      })
-        .then(() => n++)
-        .catch(() => null);
-    }
+    const n = await catPatchMany(type, catRows.map((r) => r.id), () => ({ enabled }));
     await audit(
       enabled ? 'activar_catalogo' : 'desactivar_catalogo',
       'catalog',
@@ -4788,7 +5064,18 @@ async function catBulkSelected(action) {
     return;
   }
   const label =
-    action === 'enable' ? 'activar' : action === 'disable' ? 'desactivar' : 'cambiar el precio de';
+    { enable: 'activar', disable: 'desactivar', price: 'cambiar el precio de', excl: 'hacer exclusivos', sale: 'poner a la venta' }[action];
+  if (action === 'excl' || action === 'sale') {
+    if (!['skins', 'hats', 'effects', 'maps', 'tools'].includes(type)) {
+      toast('Solo aves, sombreros, estelas, mapas y herramientas', true);
+      return;
+    }
+    const free = action === 'sale' ? catRows.filter((r) => catSelected.has(r.id) && !(num(r.price) > 0)) : [];
+    if (free.length) {
+      toast('Ponles precio antes de venderlos: ' + free.map((r) => r.name).slice(0, 4).join(', '), true);
+      return;
+    }
+  }
   if (
     !(await confirmAsk(
       'Selección múltiple',
@@ -4805,16 +5092,9 @@ async function catBulkSelected(action) {
     }
   }
   try {
-    let n = 0;
-    for (const id of ids) {
-      const patch = { updatedAt: Date.now() };
-      if (action === 'enable') patch.enabled = true;
-      else if (action === 'disable') patch.enabled = false;
-      else if (action === 'price') patch.price = price;
-      await updateDoc(doc(db, 'catalog', type, 'items', id), patch)
-        .then(() => n++)
-        .catch(() => null);
-    }
+    const n = await catPatchMany(type, ids, () =>
+      action === 'enable' ? { enabled: true } : action === 'disable' ? { enabled: false } : action === 'price' ? { price } : { excl: action === 'excl' },
+    );
     await audit(
       'bulk_' + action + '_catalogo',
       'catalog',
@@ -4830,6 +5110,8 @@ async function catBulkSelected(action) {
 $('catBulkEnable').onclick = () => catBulkSelected('enable');
 $('catBulkDisable').onclick = () => catBulkSelected('disable');
 $('catBulkPriceApply').onclick = () => catBulkSelected('price');
+$('catBulkExcl').onclick = () => catBulkSelected('excl');
+$('catBulkSale').onclick = () => catBulkSelected('sale');
 
 /* ==================================================================
    SANCIONES
@@ -5773,6 +6055,11 @@ $('tplSaveEv').onclick = () => {
 
 /* ====================== Ranking de ventas ====================== */
 const SALE_TYPES = ['skins', 'hats', 'effects', 'maps', 'tools', 'eggs', 'decor'];
+const ART_TYPE = { skins: 'skin', hats: 'hat', effects: 'fx', maps: 'map', tools: 'tool', decor: 'decor', eggs: 'egg' };
+function isExclusiveItem(type, id) {
+  const d = artDef(ART_TYPE[type], id);
+  return !!(d && (d.exclusive || d.theme));
+}
 async function loadSales() {
   $('slTop').textContent = 'Cargando…';
   $('slLow').textContent = 'Cargando…';
@@ -5783,7 +6070,7 @@ async function loadSales() {
         const snap = await getDocs(collection(db, 'catalog', type, 'items')).catch(() => ({ docs: [] }));
         snap.docs.forEach((d) => {
           const v = d.data() || {};
-          items.push({ type, id: d.id, name: v.name || v.id || d.id, price: num(v.price), purchases: num(v.purchases), revenue: num(v.revenue), enabled: v.enabled !== false, exclusive: v.exclusive === true });
+          items.push({ type, id: d.id, name: v.name || v.id || d.id, price: num(v.price), purchases: num(v.purchases), revenue: num(v.revenue), enabled: v.enabled !== false, exclusive: isExclusiveItem(type, d.id) });
         });
       }),
     );
@@ -6014,11 +6301,8 @@ $('playerFileBtn').onclick = async () => {
 /* ====================== Calendario de eventos ====================== */
 let calMonth = new Date();
 calMonth.setDate(1);
-const CAL_THEMES = [
-  { id: 'navidad', n: '🎄 Navidad', from: [12, 1], to: [1, 6], c: '#2fbf71' },
-  { id: 'halloween', n: '🎃 Halloween', from: [10, 15], to: [11, 2], c: '#ff8a1f' },
-  { id: 'sanvalentin', n: '💘 San Valentín', from: [2, 1], to: [2, 16], c: '#ff4f8b' },
-];
+// Sale de los temas del juego: un tema nuevo aparece aquí sin tocar el panel.
+const CAL_THEMES = window.DAT.THEMES.map((t) => ({ id: t.id, n: t.icon + ' ' + t.name, from: t.from, to: t.to, c: t.accent }));
 async function calItems(year) {
   const items = [];
   try {
@@ -6049,7 +6333,7 @@ async function loadCalendar() {
   const first = new Date(y, m, 1);
   const days = new Date(y, m + 1, 0).getDate();
   const lead = (first.getDay() + 6) % 7;
-  let html = '<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px">' + ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((d) => `<b style="text-align:center">${d}</b>`).join('');
+  let html = '<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px">' + ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((d) => `<b style="text-align:center">${d}</b>`).join('');
   for (let i = 0; i < lead; i++) html += '<div></div>';
   const today = new Date();
   const overlap = [];
@@ -6308,7 +6592,7 @@ $('uiClear').onclick = () => paintUiCfg({ ui: { schedule: uiSched } });
 /* ---------- Cambios programados ---------- */
 let uiSched = [];
 const SCH_LABEL = { banner: '📣 Portada', off: '🚧 Sección apagada', note: '📝 Aviso de panel', lite: '⚡ Modo ligero', theme: '🎄 Temporada temática' };
-const THEME_OPTS = [['navidad', '🎄 Navidad'], ['halloween', '🎃 Halloween'], ['sanvalentin', '💘 San Valentín']];
+const THEME_OPTS = CAL_THEMES.map((t) => [t.id, t.n]);
 function fmtSchDate(ms) {
   return new Date(ms).toLocaleString('es', { dateStyle: 'short', timeStyle: 'short' });
 }
