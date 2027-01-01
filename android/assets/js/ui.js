@@ -1009,10 +1009,261 @@ window.UI = (function () {
     if (ev.win && ev.win.end) bits.push('quedan ' + EVT.left(ev.win.end - Date.now()));
     el.innerHTML = '<span class="ht-ico">' + esc(ev.icon) + '</span><span class="ht-txt"><b>' + esc(ev.name) + '</b><small>' + esc(bits.join(' · ')) + '</small></span><span class="ht-go">›</span>';
   }
+  /* ---------- Torneos ---------- */
+  let tours = [];
+  let tourGate = (next) => next();
+  let tourUnsubs = [];
+  let tourBusy = '';
+  const tourData = {}; // tabla → { me, rows, rank, err } ya leída de la nube
+  const tourAsked = {}; // tablas pedidas en esta sesión para avisar de premios
+  const tourNow = () => (window.CLOUD && CLOUD.serverNow ? CLOUD.serverNow() : Date.now());
+  function setTours(list) {
+    tours = list || [];
+    flushTours();
+    checkTourPrizes();
+    refreshHome();
+    if (currentGeneric === 'tour') keepPlace(renderTours);
+  }
+  function applyTourBoard(t, ed, d) {
+    const rows = TOUR.rank(t, ed, d.rows);
+    const me = d.me && TOUR.valid(t, ed, d.me) ? d.me : null;
+    const row = me && rows.find((r) => r.uid === me.uid);
+    tourData[ed.board] = { me: d.me, rows: rows, rank: row ? row.rank : me ? d.ahead + 1 : 0 };
+  }
+  function loadTour(t, ed) {
+    return CLOUD.tourBoard(ed.board, 100).then(
+      (d) => applyTourBoard(t, ed, d),
+      () => (tourData[ed.board] = Object.assign({ rows: [] }, tourData[ed.board], { err: true })),
+    );
+  }
+  function findEdition(board) {
+    for (const t of tours) {
+      const e = TOUR.editions(t, tourNow());
+      const ed = [e.now, e.prev].find((x) => x && x.board === board);
+      if (ed) return { t: t, ed: ed };
+    }
+    return null;
+  }
+  // Marcas que no se pudieron subir por falta de conexión.
+  function flushTours() {
+    const all = SAVE.get().tours || {};
+    Object.keys(all).forEach((board) => {
+      const score = all[board].p;
+      const hit = score > 0 && findEdition(board);
+      if (!hit) return;
+      // Fuera de plazo no se sube: borraría la fecha válida de la mejor marca.
+      if (tourNow() > hit.ed.end + 240000) return SAVE.tourNote(board, { p: 0 });
+      CLOUD.tourWrite(board, hit.t.attempts, score).then(() => SAVE.tourNote(board, { p: 0 }), () => {});
+    });
+  }
+  function tourPrize(t) {
+    const ed = TOUR.editions(t, tourNow()).prev;
+    const d = ed && tourData[ed.board];
+    if (!ed || !d || d.err || !TOUR.claimable(ed, tourNow())) return null;
+    const st = SAVE.tourState(ed.board);
+    return { ed: ed, rank: d.rank, best: d.me ? d.me.best : 0, rows: d.rows, prize: TOUR.prizeFor(t, d.rank), claimed: !!(st && st.c) };
+  }
+  const toursReady = () =>
+    tours.filter((t) => {
+      const p = tourPrize(t);
+      return p && p.prize && !p.claimed;
+    }).length;
+  // Solo se consulta una edición terminada si este jugador la jugó.
+  function checkTourPrizes() {
+    tours.forEach((t) => {
+      const ed = TOUR.editions(t, tourNow()).prev;
+      const st = ed && SAVE.tourState(ed.board);
+      if (!st || st.c || tourAsked[ed.board] || !TOUR.claimable(ed, tourNow())) return;
+      tourAsked[ed.board] = true;
+      loadTour(t, ed).then(() => {
+        if (tourData[ed.board].err) tourAsked[ed.board] = false;
+        refreshHome();
+      });
+    });
+  }
+  const liveTour = () => tours.find((t) => TOUR.status(t, tourNow()) === 'live');
+  function tourStop() {
+    tourUnsubs.forEach((f) => f());
+    tourUnsubs = [];
+  }
+  function visibleTours() {
+    const now = tourNow();
+    const order = { live: 0, soon: 1, end: 2 };
+    return tours
+      .map((t) => ({ t: t, s: TOUR.status(t, now), e: TOUR.editions(t, now) }))
+      .filter((x) => x.s === 'live' || x.s === 'soon' || (x.s === 'end' && x.e.prev && (now - x.e.prev.end < 7 * 86400000 || (SAVE.tourState(x.e.prev.board) && TOUR.claimable(x.e.prev, now)))))
+      .sort((a, b) => order[a.s] - order[b.s] || ((a.e.now || a.e.next || a.e.prev).start - (b.e.now || b.e.next || b.e.prev).start));
+  }
+  function tourCard(x) {
+    const ed = x.e.now;
+    const d = (ed && tourData[ed.board]) || { rows: [] };
+    const local = (ed && SAVE.tourState(ed.board)) || { n: 0 };
+    const uid = window.CLOUD ? CLOUD.status().uid : '';
+    const last = tourPrize(x.t);
+    return TOUR.card(
+      x.t,
+      {
+        uid: uid,
+        rows: d.rows,
+        used: Math.max(d.me ? d.me.games : 0, local.n),
+        best: d.me ? d.me.best : 0,
+        rank: d.rank,
+        busy: tourBusy === x.t.id || (!!ed && !tourData[ed.board]),
+        offline: !!d.err || !window.CLOUD || !CLOUD.status().ready,
+        banned: x.t.banned.indexOf(uid) !== -1,
+        last: last && (last.rank || tourNow() - last.ed.end < 7 * 86400000) ? last : null,
+      },
+      { now: tourNow(), art: (type, def, w, h) => itemCanvas(type, def, w, h, h * 0.29), on: tourAction },
+    );
+  }
+  function repaintTour(id) {
+    if (currentGeneric !== 'tour') return;
+    const old = $('genBody').querySelector('.tr[data-tour="' + CSS.escape(id) + '"]');
+    const x = visibleTours().find((v) => v.t.id === id);
+    if (old && x) old.replaceWith(tourCard(x));
+  }
+  function renderTours() {
+    const body = $('genBody');
+    body.innerHTML = '';
+    tourStop();
+    const list = visibleTours();
+    list.forEach((x) => {
+      body.appendChild(tourCard(x));
+      const e = x.e;
+      const jobs = [];
+      if (e.now) jobs.push(loadTour(x.t, e.now));
+      if (e.prev && TOUR.claimable(e.prev, tourNow()) && (!tourData[e.prev.board] || tourData[e.prev.board].err)) jobs.push(loadTour(x.t, e.prev));
+      Promise.all(jobs).then(() => {
+        repaintTour(x.t.id);
+        refreshHome();
+      });
+      if (!e.now || !window.CLOUD) return;
+      // Tabla en vivo: los 20 primeros. El resto del puesto llega con cada recarga.
+      let first = true;
+      tourUnsubs.push(
+        CLOUD.watchTourBoard(e.now.board, 20, (rows) => {
+          const d = tourData[e.now.board];
+          if (first || !d || d.err) return (first = false);
+          const mine = rows.find((r) => d.me && r.uid === d.me.uid);
+          const top = TOUR.rank(x.t, e.now, rows);
+          const in20 = mine && top.find((r) => r.uid === mine.uid);
+          d.rows = top.concat(d.rows.filter((r) => !top.some((n) => n.uid === r.uid) && r.rank > top.length));
+          if (in20) {
+            d.me = mine;
+            d.rank = in20.rank;
+          }
+          repaintTour(x.t.id);
+        }),
+      );
+    });
+    if (!list.length) {
+      const d = document.createElement('div');
+      d.className = 'evx-empty';
+      d.innerHTML = '<span style="font-size:40px">🏆</span><b>No hay torneos ahora mismo</b>Cuando empiece uno lo verás aquí y en la portada.';
+      body.appendChild(d);
+    }
+    EVT.tick(() => {
+      if (currentGeneric === 'tour') keepPlace(renderTours);
+    });
+  }
+  function tourAction(act, t) {
+    SND.sfx.click();
+    if (act === 'claim') {
+      const p = tourPrize(t);
+      const got = p && p.prize && SAVE.claimTour(p.ed.board, t.name, p.rank, p.prize.reward);
+      if (!got) return toast('Este premio ya no está disponible', 'info');
+      SND.sfx.power();
+      toast('🎁 ' + EVT.rewardList(got).map((i) => i.name).join(' · '), 'good');
+      $('genCoins').textContent = SAVE.get().coins;
+      repaintTour(t.id);
+      refreshHome();
+      return;
+    }
+    if (act === 'play') tourGate(() => playTour(t));
+  }
+  function playTour(t) {
+    const ed = TOUR.editions(t, tourNow()).now;
+    if (!ed || tourBusy) return;
+    tourBusy = t.id;
+    repaintTour(t.id);
+    CLOUD.tourWrite(ed.board, t.attempts).then(
+      (r) => {
+        tourBusy = '';
+        if (!r) {
+          toast('Ya usaste todos tus intentos', 'info');
+          return loadTour(t, ed).then(() => repaintTour(t.id));
+        }
+        SAVE.tourNote(ed.board, { n: r.used });
+        // Si salió de la pantalla mientras se preparaba, el vuelo empieza igual:
+        // el intento ya está gastado.
+        currentGeneric = null;
+        tourStop();
+        const cfg = { seed: ed.seed, map: TOUR.mapOf(t).id, diff: t.diff, rules: t.rules, enemies: t.enemies, powers: t.powers, done: (score) => tourDone(t, ed, r, score) };
+        if (G.getState() !== 'menu') G.goMenu();
+        G.startTour(cfg);
+      },
+      () => {
+        tourBusy = '';
+        toast('No se pudo empezar: revisa tu conexión. No gastaste ningún intento.', 'warn');
+        repaintTour(t.id);
+      },
+    );
+  }
+  function tourDone(t, ed, r, score) {
+    const best = Math.max(r.best, score);
+    toast('🏆 Intento ' + r.used + ' de ' + t.attempts + ': ' + score + ' puntos · mejor marca ' + best, 'good');
+    if (score <= r.best) return; // no mejora: no hay nada que subir
+    const prev = SAVE.tourState(ed.board);
+    score = Math.max(score, (prev && prev.p) || 0);
+    SAVE.tourNote(ed.board, { p: score });
+    if (tourNow() > ed.end + 240000) return toast('El torneo terminó antes de este vuelo', 'info');
+    CLOUD.tourWrite(ed.board, t.attempts, score).then(
+      () => {
+        SAVE.tourNote(ed.board, { p: 0 });
+        loadTour(t, ed).then(() => repaintTour(t.id));
+      },
+      () => toast('Tu marca se subirá cuando vuelva la conexión', 'warn'),
+    );
+  }
+  function paintHomeTour() {
+    const ref = document.getElementById('homeTutorial');
+    if (!ref || !ref.parentNode) return;
+    let el = document.getElementById('homeTourCard');
+    const ready = toursReady();
+    const t = tours.find((x) => (ready ? (tourPrize(x) || {}).prize && !tourPrize(x).claimed : false)) || liveTour();
+    const badge = document.getElementById('badgeTour');
+    if (badge) {
+      badge.textContent = ready ? '🎁' : '1';
+      badge.classList.toggle('hidden', !t);
+    }
+    if (!t) {
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement('button');
+      el.id = 'homeTourCard';
+      el.className = 'home-theme';
+      el.onclick = () => {
+        SND.sfx.click();
+        openGeneric('tour');
+      };
+      ref.parentNode.insertBefore(el, ref.nextSibling);
+    }
+    const sty = EVT.STYLES[t.style];
+    el.style.setProperty('--ac', sty.c[0]);
+    el.style.setProperty('--ac2', sty.c[1]);
+    const ed = TOUR.editions(t, tourNow()).now;
+    const used = ed && SAVE.tourState(ed.board) ? SAVE.tourState(ed.board).n : 0;
+    const left = Math.max(0, t.attempts - used);
+    const bits = ready ? ['🎁 Tienes un premio por reclamar'] : ['🏆 Torneo', left === 1 ? 'te queda 1 intento' : left ? 'te quedan ' + left + ' intentos' : 'ya jugaste tus intentos', 'termina en ' + EVT.left(ed.end - tourNow())];
+    el.innerHTML = '<span class="ht-ico">' + esc(t.icon) + '</span><span class="ht-txt"><b>' + esc(t.name) + '</b><small>' + esc(bits.join(' · ')) + '</small></span><span class="ht-go">›</span>';
+  }
   function paintHomeTheme() {
     const home = document.getElementById('screen-home');
     if (!home) return;
     paintHomeEvent();
+    paintHomeTour();
     let el = document.getElementById('homeThemeCard');
     const a = DAT.activeTheme && DAT.activeTheme();
     if (!a) {
@@ -1697,6 +1948,8 @@ const rw = rewardParts(t)[0];
           ? '· ' + s.stats.mpMatches + ' carreras'
           : '· Online 1v1',
     );
+    const lt = liveTour();
+    setTag('mpTourSub', lt ? '· ' + lt.name : '');
     setTag('mpDailySub', SAVE.challengePlayedToday() ? '🌙 Ya jugaste hoy' : '');
     setTag('mpZenSub', s.stats.zenBest || 0 ? '· Mejor ' + s.stats.zenBest + ' m' : '');
     setTag(
@@ -4633,6 +4886,7 @@ const rw = rewardParts(t)[0];
         return;
       }
     }
+    tourStop();
     if (currentGeneric === 'records') {
       const oldCloud = $('genBody').querySelector('.lb-cloud');
       if (oldCloud && oldCloud.__stopCloud) oldCloud.__stopCloud();
@@ -4666,6 +4920,7 @@ const rw = rewardParts(t)[0];
       inventory: 'INVENTARIO',
       help: 'AYUDA',
       events: 'EVENTOS',
+      tour: 'TORNEOS',
       news: 'NOVEDADES',
       pvp: 'MULTIJUGADOR',
       friends: 'AMIGOS',
@@ -4709,6 +4964,9 @@ const rw = rewardParts(t)[0];
       case 'events':
         renderEvents();
         break;
+      case 'tour':
+        renderTours();
+        break;
       case 'news':
         renderNews();
         break;
@@ -4748,6 +5006,7 @@ const rw = rewardParts(t)[0];
     inventory: { ico: '🎒', t: 'Inventario', search: '.inv-card' },
     help: { ico: '❓', t: 'Ayuda', search: '.help-sec' },
     events: { ico: '🎉', t: 'Eventos' },
+    tour: { ico: '🏆', t: 'Torneos' },
     news: { ico: '🔔', t: 'Novedades', search: '.news-card' },
     friends: { ico: '👥', t: 'Amigos' },
     clan: { ico: '🛡️', t: 'Clan' },
@@ -4798,6 +5057,8 @@ const rw = rewardParts(t)[0];
         sub = 'Guía rápida: controles, modos y trucos.';
       } else if (kind === 'events') {
         sub = 'Eventos con premios por tiempo limitado.';
+      } else if (kind === 'tour') {
+        sub = 'Compite en el mismo recorrido que todos y gana premios por puesto.';
       } else if (kind === 'friends') {
         sub = 'Agrega amigos con su código e invítalos directo a tus salas.';
         chips.push(['🟢', friendsData.friends.filter((f) => f.online).length + ' conectados'], ['👥', friendsData.friends.length + ' amigos']);
@@ -4871,6 +5132,7 @@ const rw = rewardParts(t)[0];
 
   function closeGeneric() {
     const inGame = G.getState() === 'play';
+    tourStop();
     if (currentGeneric === 'records') {
       const oldCloud = $('genBody').querySelector('.lb-cloud');
       if (oldCloud && oldCloud.__stopCloud) oldCloud.__stopCloud();
@@ -6287,6 +6549,7 @@ const rw = rewardParts(t)[0];
     wind: 'Viento 💨',
     challenge: 'Semilla 🌱',
     duel: 'Duelo 🆚',
+    tour: 'Torneo 🏆',
     replay: 'Replay 🎬',
   };
 
@@ -8098,6 +8361,7 @@ const rw = rewardParts(t)[0];
     missions: 'Ver misiones',
     maps: 'Ver mapas',
     records: 'Ver récords',
+    tour: 'Ver torneos',
     profile: 'Abrir perfil',
     pvp: 'Ir al multijugador',
     friends: 'Ver amigos',
@@ -10026,6 +10290,8 @@ const rw = rewardParts(t)[0];
     refreshOpenPanel,
     closeGeneric,
     showModePick,
+    setTours,
+    setTourGate: (f) => (tourGate = f),
     closeModePick,
     isModePickOpen,
     openMultiplayer,

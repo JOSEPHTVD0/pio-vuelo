@@ -252,6 +252,7 @@ window.SAVE = (function () {
       specialM: { claimed: [] }, // misiones especiales de temporada (no rotan)
       specialBase: {}, // progreso de 0 para las misiones especiales
       passClaimed: [],
+      tours: {}, // torneos jugados: { tabla: { c: cobrado, p: marca sin subir, n: intentos } }
       eventProg: {}, // progreso de las misiones de eventos (ver trackEvents)
       eventsClaimed: [], // ids de eventos del panel admin ya reclamados (evita duplicar recompensa)
       passSeason: '',
@@ -497,6 +498,7 @@ window.SAVE = (function () {
         if (!Array.isArray(data.specialM.claimed)) data.specialM.claimed = [];
         if (!data.specialBase || typeof data.specialBase !== 'object') data.specialBase = {};
         if (!Array.isArray(data.eventsClaimed)) data.eventsClaimed = [];
+        if (!data.tours || typeof data.tours !== 'object' || Array.isArray(data.tours)) data.tours = {};
         if (!data.eventProg || typeof data.eventProg !== 'object' || Array.isArray(data.eventProg)) data.eventProg = {};
         if (data.set && !data.set.artStyle) data.set.artStyle = 'classic';
         // Panel de administración local: rol, auditoría, sanciones y eventos.
@@ -1271,6 +1273,7 @@ window.SAVE = (function () {
       'boss',
       'wind',
       'replay',
+      'tour',
     ];
     return allowed.indexOf(v) !== -1 ? v : 'free';
   }
@@ -2266,6 +2269,27 @@ window.SAVE = (function () {
     scheduleSave();
     if (window.UI && UI.toast) UI.toast('🎯 ' + (fresh.length === 1 ? 'Misión de evento completada: ' + fresh[0] : fresh.length + ' misiones de evento completadas'), 'good');
   }
+  /* Torneos: qué tablas se jugaron, marcas pendientes de subir y premios. */
+  function tourState(board) {
+    return data.tours[board] || null;
+  }
+  function tourNote(board, patch) {
+    data.tours[board] = Object.assign({ c: 0, p: 0, n: 0 }, data.tours[board], patch, { at: Date.now() });
+    Object.keys(data.tours).forEach((k) => {
+      if (Date.now() - num(data.tours[k].at) > 60 * 86400000) delete data.tours[k];
+    });
+    save();
+  }
+  function claimTour(board, name, place, reward) {
+    const st = tourState(board);
+    if (!reward || (st && st.c)) return null;
+    tourNote(board, { c: 1 });
+    if (reward.xp) addXp(reward.xp);
+    grantReward(reward);
+    pushHistory('recompensa', name, 'Puesto ' + place);
+    save();
+    return reward;
+  }
   function claimEventMission(ev, id) {
     const m = ev && ev.missions.find((x) => x.id === id);
     if (!m || !m.reward) return null;
@@ -3126,6 +3150,9 @@ window.SAVE = (function () {
     eventInfo,
     eventsReady,
     claimEventMission,
+    tourState,
+    tourNote,
+    claimTour,
     setEventBoost,
     getEventBoost,
     isShopMaintenance,

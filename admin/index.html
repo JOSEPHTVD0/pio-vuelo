@@ -122,6 +122,9 @@
           <button class="nav-btn" data-section="events">
             <span>🎪</span> Eventos
           </button>
+          <button class="nav-btn" data-section="tourneys">
+            <span>🏆</span> Torneos
+          </button>
           <button class="nav-btn" data-section="seasons">
             <span>🎫</span> Pases y temporada
           </button>
@@ -225,6 +228,14 @@
               >
             </div>
             <div class="guide-grid">
+              <div class="guide-item">
+                <h4>🏆 Torneos</h4>
+                <p>
+                  Crea torneos con el mismo recorrido para todos, elige fechas,
+                  intentos y premios por puesto, y sigue la tabla en vivo. Si
+                  ves una marca sospechosa, expulsa al jugador desde la tabla.
+                </p>
+              </div>
               <div class="guide-item">
                 <h4>👥 Jugadores</h4>
                 <p>
@@ -760,6 +771,23 @@
 
         <!-- ==================== ANALÍTICAS ==================== -->
         <section class="view hidden" id="view-analytics">
+          <div class="card">
+            <div class="card-head">
+              <h3>📈 Gráficas de jugadores</h3>
+              <div class="seg" id="pcRange">
+                <button type="button" class="btn small" data-days="7">7 días</button>
+                <button type="button" class="btn small active" data-days="14">14 días</button>
+                <button type="button" class="btn small" data-days="30">30 días</button>
+              </div>
+            </div>
+            <div class="pc-grid">
+              <div class="pc pc-wide"><h4>Jugadores por día</h4><p class="muted" id="pcDaysNote"></p><div id="pcDays"></div></div>
+              <div class="pc"><h4>¿Cuántos vuelven?</h4><p class="muted">Jugadores nuevos que volvieron a entrar</p><div id="pcReturn"></div></div>
+              <div class="pc"><h4>¿Dónde abandonan?</h4><p class="muted" id="pcFunnelNote"></p><div id="pcFunnel"></div></div>
+              <div class="pc pc-wide"><h4>Nivel en el que se quedaron</h4><p class="muted" id="pcLevelsNote"></p><div id="pcLevels"></div></div>
+            </div>
+            <div class="row wrap"><button class="btn small" id="pcHistory" type="button">🕓 Completar con vuelos anteriores</button><span class="muted" id="pcHistoryNote">Lee el historial de vuelos para rellenar los días previos a esta versión.</span></div>
+          </div>
           <div class="card">
             <div class="card-head">
               <h3>Jugadores</h3>
@@ -1345,6 +1373,93 @@
             </div>
           </div>
         </section>
+        <section class="view hidden" id="view-tourneys">
+          <div class="card">
+            <div class="card-head">
+              <h3>🏆 Torneos</h3>
+              <button class="btn primary" id="toNew" type="button">➕ Nuevo torneo</button>
+            </div>
+            <p class="muted">Todos los jugadores vuelan el mismo recorrido con los mismos intentos. Lo que publiques aparece en el juego en segundos.</p>
+            <div id="toList" class="ev-list"><span class="muted">Cargando…</span></div>
+          </div>
+          <div class="card hidden" id="toBoard">
+            <div class="card-head">
+              <h3 id="toBoardTitle">📊 Tabla</h3>
+              <span class="row wrap">
+                <select id="toBoardEd" aria-label="Edición"></select>
+                <button class="btn small" id="toBoardClose" type="button">Cerrar</button>
+              </span>
+            </div>
+            <p class="muted" id="toBoardInfo"></p>
+            <div class="table-wrap">
+              <table id="toBoardTable">
+                <thead><tr><th>Puesto</th><th>Jugador</th><th>Mejor marca</th><th>Intentos</th><th>Último vuelo</th><th>Premio</th><th></th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card hidden" id="toEditor">
+            <div class="card-head"><h3 id="toEditorTitle">➕ Nuevo torneo</h3></div>
+            <p class="muted hidden" id="toLiveWarn">⚠️ Este torneo está en curso. Si cambias la fecha de inicio empieza una tabla nueva y se pierde la actual. Si cambias las reglas, quien ya jugó conserva su marca.</p>
+            <div class="ev-edit">
+              <div class="ev-form">
+                <details class="ev-step" open>
+                  <summary><b>1</b> Lo básico <small>nombre y aspecto</small></summary>
+                  <div class="form-grid">
+                    <label>Nombre<input id="toName" maxlength="48" placeholder="Copa del fin de semana" /></label>
+                    <label>Icono (emoji)<input id="toIcon" maxlength="8" value="🏆" /></label>
+                  </div>
+                  <label>Descripción<textarea id="toDesc" maxlength="300" rows="2" placeholder="Todos vuelan el mismo recorrido. Gana quien llegue más lejos."></textarea></label>
+                  <span class="muted">Colores de la tarjeta</span>
+                  <div class="ev-styles" id="toStyles"></div>
+                </details>
+                <details class="ev-step" open>
+                  <summary><b>2</b> Cuándo <small>fechas y repetición</small></summary>
+                  <div class="form-grid">
+                    <label>Empieza<input id="toStart" type="datetime-local" /></label>
+                    <label>Termina<input id="toEnd" type="datetime-local" /></label>
+                    <label>¿Se repite?<select id="toRepeat">
+                        <option value="weekly">Sí, cada semana a la misma hora</option>
+                        <option value="none">No, una sola vez</option>
+                      </select></label>
+                  </div>
+                  <p class="muted" id="toWhen"></p>
+                  <label class="check"><input id="toActive" type="checkbox" checked /> Encendido</label>
+                </details>
+                <details class="ev-step" open>
+                  <summary><b>3</b> Recorrido y reglas <small>iguales para todos</small></summary>
+                  <div class="form-grid">
+                    <label>Intentos por jugador<input id="toAttempts" type="number" min="1" max="10" value="3" /></label>
+                    <label>Modo<select id="toRules"></select></label>
+                    <label>Mapa<select id="toMap"></select></label>
+                    <label>Dificultad<select id="toDiff"></select></label>
+                  </div>
+                  <div class="row wrap">
+                    <label class="check"><input id="toEnemies" type="checkbox" checked /> Con enemigos</label>
+                    <label class="check"><input id="toPowers" type="checkbox" /> Con poderes</label>
+                  </div>
+                  <p class="muted">Las herramientas, las mejoras y la habilidad del ave nunca cuentan en un torneo. Cada semana el recorrido cambia solo.</p>
+                </details>
+                <details class="ev-step" open>
+                  <summary><b>4</b> Premios <small>por puesto</small></summary>
+                  <div class="row wrap ev-bar">
+                    <span class="muted grow">Cada fila premia hasta el puesto que indiques. Con 0, premia a todos los demás que puntúen.</span>
+                    <button class="btn small" id="toAddPrize" type="button">➕ Añadir premio</button>
+                  </div>
+                  <div id="toPrizes"></div>
+                </details>
+              </div>
+              <aside class="ev-preview">
+                <div class="row wrap"><b class="grow">👁️ Así lo verá el jugador</b></div>
+                <div id="toPreview" inert></div>
+              </aside>
+            </div>
+            <div class="row wrap ev-save">
+              <button class="btn primary" id="toSave" type="button">Publicar torneo</button>
+              <button class="btn ghost" id="toClear" type="button">Cancelar</button>
+            </div>
+          </div>
+        </section>
 
         <!-- ==================== CUPONES ==================== -->
         <section class="view hidden" id="view-coupons">
@@ -1452,6 +1567,7 @@
                 <select id="nwLink">
                   <option value="">Sin botón</option>
                   <option value="events">Ver eventos</option>
+                  <option value="tour">Ver torneos</option>
                   <option value="pass">Ver el pase</option>
                   <option value="shop">Ir a la tienda</option>
                   <option value="missions">Ver misiones</option>
@@ -2784,6 +2900,7 @@
 
     <script src="game/data.js"></script>
     <script src="game/events.js"></script>
+    <script src="game/tour.js"></script>
     <script src="game/entities.js"></script>
     <script src="game/fx.js"></script>
     <script type="module" src="app.js"></script>

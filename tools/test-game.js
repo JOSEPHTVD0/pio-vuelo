@@ -264,7 +264,7 @@ sandbox.globalThis = sandbox;
 sandbox.self = sandbox;
 
 vm.createContext(sandbox);
-for (const f of ['js/data.js', 'js/events.js', 'js/mp.js', 'js/save.js', 'js/game.js']) {
+for (const f of ['js/data.js', 'js/events.js', 'js/tour.js', 'js/mp.js', 'js/save.js', 'js/game.js']) {
   vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), sandbox, {
     filename: f,
   });
@@ -3292,6 +3292,37 @@ section('Eventos: misiones, fechas y premios');
   const boosted = gain();
   SAVE.setEventBoost(1, 1);
   ok(base > 0 && near(boosted, base * 3, 2) && gain() === base, 'experiencia multiplicada solo durante el evento', base + '/' + boosted);
+}
+
+/* ---------------- Torneos ---------------- */
+console.log('■ Torneos: ediciones, tabla y premios');
+{
+  const TOUR = sandbox.TOUR;
+  const H = 3600000;
+  const day = 24 * H;
+  const s0 = Date.UTC(2027, 0, 1, 22);
+  const raw = { id: 'x1', name: 'Copa', start: s0, end: s0 + 52 * H, repeat: 'weekly', attempts: 3, prizes: [{ to: 0, reward: { coins: 5 } }, { to: 3, reward: { coins: 50 } }, { to: 1, reward: { coins: 100 } }], banned: ['malo'] };
+  const t = TOUR.normalize(raw);
+  ok(t.weekly && t.prizes.map((p) => p.to).join() === '1,3,0', 'premios ordenados por puesto', t.prizes.map((p) => p.to).join());
+  ok(TOUR.status(t, s0 - 1) === 'soon' && TOUR.status(t, s0) === 'live' && TOUR.status(t, s0 + 53 * H) === 'soon', 'estados del torneo semanal');
+  const e = TOUR.editions(t, s0 + 7 * day + H);
+  ok(e.now.k === 1 && e.prev.k === 0 && e.next.k === 2 && e.now.start === s0 + 7 * day, 'ediciones semanales');
+  ok(e.now.board !== e.prev.board && e.now.seed !== e.prev.seed, 'cada edición tiene su tabla y su recorrido');
+  ok(JSON.stringify(TOUR.editions(TOUR.normalize(raw), s0 + 7 * day + 30 * H).now) === JSON.stringify(e.now), 'todos calculan la misma edición');
+  const once = TOUR.normalize(Object.assign({}, raw, { repeat: 'none' }));
+  ok(TOUR.status(once, s0 + 53 * H) === 'end' && !TOUR.editions(once, s0 + 9 * day).next, 'torneo de una vez termina');
+  const at = e.prev.start + H;
+  const rows = [
+    { uid: 'a', best: 20, games: 3, at }, { uid: 'b', best: 30, games: 1, at }, { uid: 'c', best: 20, games: 2, at: at + 1 }, { uid: 'd', best: 5, games: 2, at },
+    { uid: 'malo', best: 99, games: 1, at }, { uid: 'tramposo', best: 98, games: 4, at }, { uid: 'tarde', best: 97, games: 1, at: e.prev.end + H }, { uid: 'cero', best: 0, games: 1, at },
+  ];
+  const r = TOUR.rank(t, e.prev, rows);
+  ok(r.map((x) => x.uid + x.rank).join() === 'b1,a2,c2,d4', 'empates comparten puesto y se descartan marcas no válidas', r.map((x) => x.uid + x.rank).join());
+  ok([1, 2, 4, 900].map((n) => TOUR.prizeFor(t, n).reward.coins).join() === '100,50,5,5' && !TOUR.prizeFor(t, 0), 'premio según el puesto');
+  ok(!TOUR.claimable(e.prev, e.prev.end) && TOUR.claimable(e.prev, e.prev.end + H) && !TOUR.claimable(e.prev, e.prev.end + 31 * day), 'plazo para reclamar');
+  const c0 = SAVE.get().coins;
+  ok(SAVE.claimTour(e.prev.board, 'Copa', 1, { coins: 100 }) && SAVE.get().coins === c0 + 100, 'el premio se entrega');
+  ok(!SAVE.claimTour(e.prev.board, 'Copa', 1, { coins: 100 }) && SAVE.get().coins === c0 + 100, 'no se cobra dos veces');
 }
 
 /* ---------------- Resumen ---------------- */

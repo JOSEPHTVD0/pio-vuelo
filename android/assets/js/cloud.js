@@ -899,6 +899,7 @@ window.CLOUD = (function () {
         state.username = '';
       }
 
+      pingDay();
       await syncProfile();
       await syncEntitlements();
       await syncLeaderboard();
@@ -1177,19 +1178,21 @@ window.CLOUD = (function () {
 
     if (JSON.stringify(local) === cloudRaw) return { stop: false };
 
-    // Un dispositivo nuevo (sin partidas) recupera la cuenta sin preguntar.
-    if (isFreshSave(local)) {
-      if (restoreCloud(cloudRaw)) return { stop: true };
-      await writeAccount(state.username);
-      return { stop: false };
-    }
-
     const sameDevice = !!(
       local.profile &&
       cloudSave.profile &&
       local.profile.id &&
       local.profile.id === cloudSave.profile.id
     );
+    // Un dispositivo nuevo (sin partidas) recupera la cuenta sin preguntar.
+    // Si ya es el mismo jugador no hace falta: recargar en cada arranque dejaba
+    // sin poder entrar a las cuentas recién creadas.
+    if (!sameDevice && isFreshSave(local)) {
+      if (restoreCloud(cloudRaw)) return { stop: true };
+      await writeAccount(state.username);
+      return { stop: false };
+    }
+
     if (sameDevice) {
       // Mismo jugador: el progreso más avanzado manda sin molestar.
       if (compareSaves(local, cloudSave) < 0) {
@@ -1716,6 +1719,143 @@ window.CLOUD = (function () {
     } catch (err) {
       warn('pushRun:', err);
       return false;
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Torneos y actividad diaria                                          */
+  /* ------------------------------------------------------------------ */
+  let tourUnsub = null;
+  function tourEntry(board) {
+    return M.fsMod.doc(db, 'leaderboards', board, 'entries', state.uid);
+  }
+  function tourRow(d) {
+    const v = d.data() || {};
+    return { uid: d.id, name: String(v.name || 'Jugador').slice(0, 16), best: clampInt(v.best, 0, 10000000), games: clampInt(v.games, 0, 1000), at: tsToMs(v.updatedAt) };
+  }
+  // Torneos publicados por el panel, en vivo.
+  function watchTournaments(cb) {
+    init().then(function () {
+      if (!state.ready || !db) return;
+      if (tourUnsub) tourUnsub();
+      tourUnsub = M.fsMod.onSnapshot(
+        M.fsMod.doc(db, 'config', 'tournaments'),
+        function (snap) {
+          cb(TOUR.list(snap.exists() ? snap.data() : null));
+        },
+        function (err) {
+          warn('watchTournaments:', err);
+        },
+      );
+    });
+  }
+  // Suma un intento o una marca a mi fila. Con intentos agotados devuelve null.
+  async function tourWrite(board, max, score) {
+    await init();
+    if (!state.ready || !db || !state.uid) throw new Error('Sin conexión');
+    const ref = tourEntry(board);
+    const s = localSave() || {};
+    return M.fsMod.runTransaction(db, async function (tx) {
+      const snap = await tx.get(ref);
+      const prev = snap.exists() ? snap.data() : {};
+      const games = clampInt(prev.games, 0, 1000);
+      const start = score === undefined;
+      if (start && games >= max) return null;
+      const row = {
+        uid: state.uid,
+        name: localProfile().name || 'Jugador',
+        best: Math.max(clampInt(prev.best, 0, 10000000), clampInt(score, 0, 10000000)),
+        last: clampInt(start ? prev.last : score, 0, 10000000),
+        games: start ? games + 1 : Math.max(1, games),
+        level: clampInt(s.level, 1, 999),
+        updatedAt: M.fsMod.serverTimestamp(),
+      };
+      tx.set(ref, row);
+      return { used: row.games, best: row.best };
+    });
+  }
+  // Mi fila y la tabla: { me, rows, ahead } (ahead = cuántos van por delante).
+  async function tourBoard(board, max) {
+    await init();
+    if (!state.ready || !db) throw new Error('Sin conexión');
+    const F = M.fsMod;
+    // Del servidor: una tabla guardada en el teléfono daría un puesto falso.
+    const [mine, top] = await Promise.all([F.getDocFromServer(tourEntry(board)), F.getDocsFromServer(topQuery(board, max || 100))]);
+    const rows = top.docs.map(tourRow);
+    const me = mine.exists() ? tourRow(mine) : null;
+    let ahead = 0;
+    if (me && me.best > 0 && !rows.some((r) => r.uid === me.uid)) {
+      const c = await F.getCountFromServer(F.query(F.collection(db, 'leaderboards', board, 'entries'), F.where('best', '>', me.best)));
+      ahead = c.data().count;
+    }
+    return { me: me, rows: rows, ahead: ahead };
+  }
+  function watchTourBoard(board, max, cb) {
+    if (!state.ready || !db) return function () {};
+    return M.fsMod.onSnapshot(
+      topQuery(board, max),
+      function (snap) {
+        cb(snap.docs.map(tourRow));
+      },
+      function (err) {
+        warn('watchTourBoard:', err);
+      },
+    );
+  }
+
+  /* Un documento por jugador y día para las gráficas del panel:
+     leaderboards/d_AAAA-MM-DD/entries/{uid}, con games = vuelos del día,
+     best = mejor puntuación del día y last = tubos del último vuelo. Sin nombre. */
+  const DAY_KEY = 'piovuelo_day';
+  let dayAt = 0;
+  async function pingDay(run) {
+    const d = new Date(serverNow());
+    const day = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    let log = {};
+    try {
+      log = JSON.parse(localStorage.getItem(DAY_KEY) || '{}') || {};
+    } catch (e) {}
+    if (log.day !== day || (log.uid && state.uid && log.uid !== state.uid)) log = { day: day, uid: state.uid, n: 0, best: 0, last: 0, sent: -1 };
+    if (run) {
+      log.n++;
+      log.best = Math.max(log.best, clampInt(run.score, 0, 10000000));
+      log.last = clampInt(run.pipes, 0, 10000000);
+    }
+    const store = () => {
+      try {
+        localStorage.setItem(DAY_KEY, JSON.stringify(log));
+      } catch (e) {}
+    };
+    store();
+    // Como mucho una escritura cada 2 minutos; lo pendiente sale al cerrar.
+    if (!state.ready || !db || !state.uid || log.sent === log.n || (run && Date.now() - dayAt < 120000)) return;
+    dayAt = Date.now();
+    log.uid = state.uid;
+    try {
+      const ref = M.fsMod.doc(db, 'leaderboards', 'd_' + day, 'entries', state.uid);
+      await M.fsMod.runTransaction(db, async function (tx) {
+        const snap = await tx.get(ref);
+        const prev = snap.exists() ? snap.data() : {};
+        const fresh = log.sent < 0 ? 0 : log.sent;
+        tx.set(ref, {
+          uid: state.uid,
+          name: 'Jugador',
+          best: Math.max(clampInt(prev.best, 0, 10000000), log.best),
+          last: log.n ? log.last : clampInt(prev.last, 0, 10000000),
+          games: clampInt(prev.games, 0, 100000) + (log.n - fresh),
+          level: clampInt((localSave() || {}).level, 1, 999),
+          updatedAt: M.fsMod.serverTimestamp(),
+        });
+      });
+      // Puede haber terminado otro vuelo mientras se enviaba: solo se marca lo enviado.
+      const sent = log.n;
+      const cur = JSON.parse(localStorage.getItem(DAY_KEY) || '{}');
+      if (cur.day === day) log = cur;
+      log.uid = state.uid;
+      log.sent = sent;
+      store();
+    } catch (err) {
+      warn('pingDay:', err);
     }
   }
 
@@ -3521,7 +3661,7 @@ window.CLOUD = (function () {
       // secciones apagadas y avisos por panel, todo editable desde el admin.
       ui: (function () {
         const u = c.ui && typeof c.ui === 'object' ? c.ui : {};
-        const KINDS = ['shop','maps','missions','pass','home','records','events','news','inventory','help','profile','pvp','friends','clan','album','support'];
+        const KINDS = ['shop','maps','missions','pass','home','records','events','tour','news','inventory','help','profile','pvp','friends','clan','album','support'];
         const off = {};
         KINDS.forEach((k) => {
           if (u.sectionsOff && u.sectionsOff[k] === true) off[k] = true;
@@ -3691,7 +3831,7 @@ window.CLOUD = (function () {
      announcements/{id}. El juego solo lee los activos; los vencidos se
      descartan aquí. Los eventos y el aviso global se suman en la interfaz. */
   const NEWS_TYPES = ['news', 'info', 'event', 'update'];
-  const NEWS_LINKS = ['events', 'pass', 'shop', 'missions', 'maps', 'records', 'profile', 'pvp', 'friends', 'clan', 'album', 'home', 'inventory', 'support'];
+  const NEWS_LINKS = ['events', 'tour', 'pass', 'shop', 'missions', 'maps', 'records', 'profile', 'pvp', 'friends', 'clan', 'album', 'home', 'inventory', 'support'];
   function tsToMs(v) {
     if (!v) return 0;
     if (typeof v === 'number') return v;
@@ -4575,6 +4715,7 @@ window.CLOUD = (function () {
         const out = originalEndRun.apply(this, arguments);
         try {
           submitRun(score, pipes, coins, dist, mode, Date.now() % 2147483647);
+          pingDay({ score: score, pipes: pipes });
         } catch (e) {
           warn('hook endRun:', e);
         }
@@ -4640,6 +4781,7 @@ window.CLOUD = (function () {
     });
     if (typeof document !== 'undefined' && document.addEventListener) {
       document.addEventListener('visibilitychange', function () {
+        if (state.ready) pingDay();
         if (document.visibilityState === 'hidden' && state.account && !state.pending) {
           if (saveTimer) {
             clearTimeout(saveTimer);
@@ -4679,6 +4821,11 @@ window.CLOUD = (function () {
     checkName: checkName,
     claimName: claimName,
     submitRun: submitRun,
+    pingDay: pingDay,
+    watchTournaments: watchTournaments,
+    tourWrite: tourWrite,
+    tourBoard: tourBoard,
+    watchTourBoard: watchTourBoard,
     flushQueue: flushQueue,
     leaderboard: leaderboard,
     watchLeaderboard: watchLeaderboard,

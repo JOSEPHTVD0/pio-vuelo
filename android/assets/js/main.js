@@ -336,6 +336,7 @@ window.APP = (function () {
         if (UI.refreshHome) UI.refreshHome();
       }, 8);
     }
+    if (typeof CLOUD.watchTournaments === 'function') CLOUD.watchTournaments(UI.setTours);
     // Novedades: noticias e información que publica el panel. La primera
     // lectura solo actualiza el distintivo; lo que llega después, con el juego
     // abierto, avisa con un mensaje breve.
@@ -612,6 +613,12 @@ window.APP = (function () {
   }
 
   function startPlaySafe(mode) {
+    // «Otra vez» tras un torneo: se vuelve a su pantalla, donde se ven los intentos.
+    if (mode === undefined && G.getMode() === 'tour') {
+      G.goMenu();
+      UI.openGeneric('tour');
+      return false;
+    }
     if (!canPlay()) return false;
     G.startPlay(mode);
     return true;
@@ -687,6 +694,11 @@ window.APP = (function () {
         SND.sfx.click();
         UI.openMultiplayer();
       };
+    UI.setTourGate(guardFirstRun);
+    $('mpTour').onclick = () => {
+      SND.sfx.click();
+      UI.openGeneric('tour');
+    };
     $('mpDaily').onclick = () => {
       if (SAVE.challengePlayedToday()) {
         UI.toast('Ya jugaste el desafío de hoy 🌙 ¡Vuelve mañana!', 'info');

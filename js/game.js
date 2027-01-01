@@ -142,6 +142,27 @@ window.G = (function () {
   // RNG determinado por semilla (partida idéntica para todos: Semilla diaria + Replay fiel)
   let rng = Math.random;
   let curSeed = 0;
+  let tour = null; // torneo en curso: { seed, map, diff, rules, enemies, powers, done(score) }
+  let tourSeq = {};
+  // En un torneo cada tubo, moneda, enemigo… sale de su propia semilla (tipo y
+  // número de orden): lo que haga un jugador no cambia el recorrido.
+  function course(kind, make) {
+    if (mode !== 'tour') return make();
+    const keep = rng;
+    tourSeq[kind] = (tourSeq[kind] || 0) + 1;
+    rng = mulberry32(TOUR.hash(curSeed + kind + tourSeq[kind]));
+    try {
+      return make();
+    } finally {
+      rng = keep;
+    }
+  }
+  // Entrega la marca una sola vez, también si se abandona el vuelo.
+  function tourFinish() {
+    const c = tour;
+    tour = null;
+    if (c && c.done) c.done(score);
+  }
   let replayTaps = []; // tiempos (ms) de cada aleteo de la partida actual (modo free)
   let replayMode = false; // reproduciendo un Replay
   let replayIdx = 0;
@@ -460,6 +481,11 @@ window.G = (function () {
     if (mode === 'pvp' && pvp) {
       curSeed = pvp.cfg.seed;
       rng = mulberry32(curSeed);
+    } else if (mode === 'tour' && tour) {
+      curSeed = tour.seed;
+      rng = mulberry32(curSeed);
+      tourSeq = {};
+      usedStockShield = true; // los escudos guardados no valen en un torneo
     } else if (mode === 'challenge') {
       curSeed = daySeed();
       rng = mulberry32(curSeed);
@@ -487,6 +513,8 @@ window.G = (function () {
     const mapId =
       mode === 'pvp' && pvp
         ? pvp.cfg.map
+        : mode === 'tour' && tour
+          ? tour.map
         : mode === 'challenge'
           ? challengeMap
           : mode === 'replay' && replayMode && rp
@@ -501,11 +529,11 @@ window.G = (function () {
       }
     } catch (e) {}
     diff = DAT.getDiff(
-      mode === 'pvp' && pvp ? pvp.cfg.diff : mode === 'challenge' ? 'normal' : SAVE.get().set.diff,
+      mode === 'pvp' && pvp ? pvp.cfg.diff : mode === 'tour' && tour ? tour.diff : mode === 'challenge' ? 'normal' : SAVE.get().set.diff,
     );
     ENTS.setHC(!!SAVE.get().set.hc);
     if (ENTS.setArtStyle) ENTS.setArtStyle(SAVE.get().set.artStyle || 'classic');
-    skinStats = DAT.skinStats(SAVE.get().skin);
+    skinStats = mode === 'tour' ? SKIN_DEF_STATS : DAT.skinStats(SAVE.get().skin);
     worldSpeed = 0;
     FX.clear();
     FX.shake(0);
@@ -544,6 +572,9 @@ window.G = (function () {
   }
 
   function mkPipe(x, D) {
+    course('tubo', () => buildPipe(x, D));
+  }
+  function buildPipe(x, D) {
     const margin = 80;
     const big = giantsMade > 0 && giantsMade % 6 === 0; // tubería gigante cada 6
     const w = big ? ip.width * 1.7 : ip.width;
@@ -1240,7 +1271,7 @@ window.G = (function () {
           wind.on = true;
           wind.t0 = t;
           wind.dur = plays('wind') ? 6.5 : 5;
-          wind.dir = rng() < 0.5 ? -1 : 1;
+          wind.dir = course('viento', () => (rng() < 0.5 ? -1 : 1));
           FX.text(bird.x, bird.y - bird.r - 70, '💨 ¡Viento lateral!', 15, '#81d4fa');
         }
       }
@@ -1256,7 +1287,7 @@ window.G = (function () {
       // Corrientes de aire verticales: columnas que empujan al ave hacia arriba o
       // abajo. Su sentido sale de un hash del número de tramo (no consume rng()),
       // así no altera la semilla de tubos ni los replays.
-      if (!plays('zen') && mode !== 'pvp' && mode !== 'duel' && !replayMode && !tut && score >= 6 && !(window.PV_WORLD && PV_WORLD.draftsOff)) {
+      if (!plays('zen') && mode !== 'pvp' && mode !== 'tour' && mode !== 'duel' && !replayMode && !tut && score >= 6 && !(window.PV_WORLD && PV_WORLD.draftsOff)) {
         const dz = Math.floor(totalDist / (30 * 380));
         if (dz > draftZoneLast) {
           draftZoneLast = dz;
@@ -1341,8 +1372,8 @@ window.G = (function () {
 
       // generar obstáculos, enemigos y power-ups (Zen no genera nada)
       if (!plays('zen')) {
-        const allowEnemies = !(mode === 'pvp' && pvp && pvp.cfg.enemies === false);
-        const allowPowers = !(mode === 'pvp' && pvp && pvp.cfg.powers === false);
+        const allowEnemies = !(mode === 'pvp' && pvp && pvp.cfg.enemies === false) && !(mode === 'tour' && tour && !tour.enemies);
+        const allowPowers = !(mode === 'pvp' && pvp && pvp.cfg.powers === false) && !(mode === 'tour' && tour && !tour.powers);
         spawnDist += spd * dt;
         if (spawnDist >= D.spawnEvery) {
           spawnDist = 0;
@@ -1351,22 +1382,22 @@ window.G = (function () {
         spawnEDist += spd * dt;
         if (allowEnemies && spawnEDist >= D.enemyEvery) {
           spawnEDist = 0;
-          spawnEnemy();
+          course('enemigo', spawnEnemy);
         }
         spawnPwDist += spd * dt;
         if (allowPowers && spawnPwDist >= D.powerEvery) {
           spawnPwDist = 0;
-          spawnPower();
+          course('poder', spawnPower);
         }
         spawnMegaDist += spd * dt;
         if (spawnMegaDist >= (rt.radar ? D.megaEvery / 1.6 : D.megaEvery)) {
           spawnMegaDist = 0;
-          spawnMega();
+          course('mega', spawnMega);
         }
         spawnChDist += spd * dt;
         if (spawnChDist >= (rt.radar ? D.chainEvery / 1.6 : D.chainEvery)) {
           spawnChDist = 0;
-          spawnChain();
+          course('cadena', spawnChain);
         }
       }
 
@@ -1691,7 +1722,7 @@ window.G = (function () {
   /* ---- Pasiva del ave (v3.24): bonus pequeño según la skin equipada ----
      No se aplica en carreras online (pvp) para que sean justas. */
   function perk(kind) {
-    if (mode === 'pvp' || tut) return 0;
+    if (mode === 'pvp' || mode === 'tour' || tut) return 0;
     try {
       const pk = DAT.skinPerk(SAVE.get().skin);
       return pk && pk.kind === kind ? pk.pct / 100 : 0;
@@ -1944,6 +1975,7 @@ window.G = (function () {
     else if (mode === 'challenge') result = 'Semilla ' + dayKey();
     else if (mode === 'duel') result = 'Duelo vs IA';
     else if (mode === 'pvp') result = 'Sala online';
+    else if (mode === 'tour') result = 'Torneo';
     else if (mode === 'zen') result = 'Zen';
     else if (mode === 'boss') result = 'Boss';
     else if (mode === 'wind') result = 'Viento';
@@ -2147,7 +2179,9 @@ window.G = (function () {
       }
       UI.toast('🆚 Perdiste el duelo (IA: ' + rivP + ' · tú: ' + pipesDone + ')', '');
     }
-    mode = SAVE.get().set.mode;
+    const inTour = mode === 'tour';
+    if (inTour) tourFinish();
+    else mode = SAVE.get().set.mode; // tras un torneo, «otra vez» vuelve al torneo
     challengeMap = null;
     SND.sfx.over();
     UI.showGameOver(score, s.stats.best, coinCount, pipesDone, dist, isRecord, ach, levelUps);
@@ -3060,12 +3094,14 @@ window.G = (function () {
       m === 'zen' ||
       m === 'boss' ||
       m === 'wind' ||
+      m === 'tour' ||
       m === 'pvp';
     if (m !== undefined && !valid) return; // modos no disponibles no inician vuelo
     // 'pvp' solo arranca a través de startPvp(room), que prepara el objeto
     // `pvp` (sala, lado, config) antes de llamar aquí. Sin eso no hay nada
     // que jugar: evita un estado "play" en modo pvp sin datos de la carrera.
     if (m === 'pvp' && !pvp) return;
+    if (!tour && (m || mode) === 'tour') return; // solo desde startTour (gasta un intento)
     if (blockedMode(m) || blockedMode(mode)) {
       // Con metas, Rompe récords y Duelo (vs IA) siguen retirados.
       if (typeof UI !== 'undefined' && UI.toast) UI.toast('Ese modo ya no está disponible', 'info');
@@ -3085,7 +3121,7 @@ window.G = (function () {
     // Las habilidades automáticas se arman al preparar la partida, pero sus
     // efectos (tiempo, puntos, invulnerabilidad…) se activan en el primer
     // aleteo real para que no se consuman antes de empezar a volar.
-    pendingAutoTools = mode !== 'replay' && !(mode === 'pvp' && pvp && !pvp.cfg.tools);
+    pendingAutoTools = mode !== 'replay' && mode !== 'tour' && !(mode === 'pvp' && pvp && !pvp.cfg.tools);
     if (mode === 'pvp' && pvp) {
       pvp.reportT = 0;
       pvpReport(true);
@@ -3146,7 +3182,13 @@ window.G = (function () {
     return (rc && rc.target) || 60;
   }
   function plays(m) {
-    return mode === m || (mode === 'challenge' && challengeRules === m);
+    return mode === m || (mode === 'challenge' && challengeRules === m) || (mode === 'tour' && !!tour && tour.rules === m);
+  }
+  function startTour(cfg) {
+    if (state === 'play') return false;
+    tour = cfg;
+    startPlay('tour');
+    return true;
   }
 
   // Escenario rotativo del desafío diario (cambia cada día)
@@ -3672,7 +3714,7 @@ window.G = (function () {
       UI.toast('Empieza a volar para usar habilidades', 'info', true);
       return;
     }
-    if (mode === 'pvp' && pvp && !pvp.cfg.tools) {
+    if (mode === 'tour' || (mode === 'pvp' && pvp && !pvp.cfg.tools)) {
       UI.toast('Las herramientas están desactivadas en esta sala', 'info', true);
       return;
     }
@@ -3769,6 +3811,7 @@ window.G = (function () {
   }
 
   function goMenu() {
+    if (tour) tourFinish(); // abandonar también cuenta la marca
     tut = null;
     state = 'menu';
     paused = false;
@@ -3781,7 +3824,7 @@ window.G = (function () {
     pvpCleanup(); // salir del multijugador cierra/libera la sala
     if (typeof UI !== 'undefined' && UI.setHudVisible) UI.setHudVisible(false);
     if (window.RADAR) RADAR.setActive(false);
-    if (mode === 'challenge' || mode === 'replay' || mode === 'pvp') {
+    if (mode === 'challenge' || mode === 'replay' || mode === 'pvp' || mode === 'tour') {
       // 'pvp' nunca es un modo "de fondo": al salir se vuelve al que estaba
       // guardado antes de entrar a la sala (igual que challenge/replay).
       const saved = SAVE.get().set.mode;
@@ -4195,7 +4238,9 @@ window.G = (function () {
     ctx.fillText('¡TOCA PARA VOLAR!', W / 2, H * 0.74);
     ctx.font = '700 12px "Segoe UI", sans-serif';
     const sub =
-      mode === 'challenge'
+      mode === 'tour'
+        ? '🏆 Torneo · mismo recorrido para todos'
+        : mode === 'challenge'
         ? '🌱 Semilla del día ' + dayKey() + ' · misma partida para todos · ¡Suma puntos!'
         : mode === 'goal'
           ? '🎯 Con metas · cruza ' + goalTarget + ' tubos para completar la carrera'
@@ -4447,6 +4492,7 @@ window.G = (function () {
     loop,
     flap,
     startPlay,
+    startTour,
     togglePause,
     canPause,
     setPaused,

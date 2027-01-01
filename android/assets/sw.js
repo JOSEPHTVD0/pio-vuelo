@@ -1,4 +1,4 @@
-var CACHE = "piovuelo-v88";
+var CACHE = "piovuelo-v89";
 var FILES = [
   "./",
   "./index.html",
@@ -9,6 +9,7 @@ var FILES = [
   "./js/i18n.js",
   "./js/data.js",
   "./js/events.js",
+  "./js/tour.js",
   "./js/mp.js",
   "./js/audio.js",
   "./js/save.js",

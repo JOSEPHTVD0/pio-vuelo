@@ -27,6 +27,7 @@ import {
   limit,
   where,
   onSnapshot,
+  runTransaction,
   connectFirestoreEmulator,
 } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js';
 import {
@@ -650,6 +651,7 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
       rankings: 'Rankings y récords',
       economy: 'Economía y recompensas',
       events: 'Eventos',
+      tourneys: 'Torneos',
       news: 'Novedades y avisos',
       coupons: 'Cupones',
       seasons: 'Pases y temporada',
@@ -709,6 +711,7 @@ const LIVE_SOURCES = {
   support: [['rtdb', 'support']],
   mproom: [['rtdb', 'rooms']],
   events: [['fs', 'adminEvents']],
+  tourneys: [['doc', 'config/tournaments']],
   news: [['fs', 'announcements']],
   coupons: [['fs', 'coupons']],
   sanctions: [['fs', 'adminSanctions']],
@@ -822,6 +825,7 @@ function loadSection(fromLive) {
     loadEvents();
     form(loadConfig);
   }
+  if (currentSection === 'tourneys') loadTourneys();
   if (currentSection === 'news') loadNews();
   if (currentSection === 'coupons') loadCoupons();
   if (currentSection === 'seasons') loadSeasons();
@@ -887,6 +891,199 @@ function toMillis(v) {
   if (v && typeof v.toMillis === 'function') return v.toMillis();
   return num(v, 0);
 }
+/* ====================== Gráficas de jugadores ======================
+   Entradas por día: leaderboards/d_AAAA-MM-DD/entries (las escribe el juego,
+   js/cloud.js → pingDay). Altas, vuelos y nivel: players. */
+const DAY_MS = 86400000;
+const PC_BLUE = '#338ced';
+const PC_ORANGE = '#e76624';
+const pcDay = (ms) => {
+  const d = new Date(ms);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+};
+let pcRangeDays = 14;
+let pcPlayers = []; // [{uid, born, seen, flights, level}]
+const pcHist = {}; // día → Map(uid → vuelos), del historial de vuelos
+let pcHistDays = 0; // hasta dónde se completó
+let pcRun = 0;
+
+/* Columnas apiladas: cats [{label, full}], series [{name, color, vals}]. */
+function pcColumns(box, cats, series, label) {
+  box.pcAgain = () => pcColumns(box, cats, series, label);
+  box.pcWidth = box.clientWidth;
+  const W = Math.max(260, box.clientWidth || 720); // 1 unidad = 1 px: el texto no cambia de tamaño
+  const H = 210;
+  const L = 34;
+  const B = 24;
+  const T = 16;
+  const totals = cats.map((_, i) => series.reduce((n, s) => n + s.vals[i], 0));
+  const top = Math.max(1, ...totals);
+  const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000, 50000].find((s) => top / s <= 4) || Math.ceil(top / 4);
+  const max = Math.ceil(top / step) * step;
+  const y = (v) => T + (H - T - B) * (1 - v / max);
+  const band = (W - L) / cats.length;
+  const w = Math.min(24, band * 0.66);
+  const peak = totals.indexOf(Math.max(...totals));
+  const every = Math.ceil(cats.length / Math.max(3, Math.floor((W - L) / 70)));
+  let g = '';
+  for (let v = 0; v <= max; v += step) g += `<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" class="pc-grid-l"/><text x="${L - 7}" y="${y(v) + 4}" text-anchor="end">${v.toLocaleString('es')}</text>`;
+  cats.forEach((c, i) => {
+    const x = L + band * i + (band - w) / 2;
+    let base = 0;
+    const live = series.filter((s) => s.vals[i] > 0);
+    live.forEach((s, k) => {
+      const y0 = y(base) - (k ? 2 : 0); // separación de 2 px entre tramos
+      const y1 = y(base + s.vals[i]);
+      const h = Math.max(1, y0 - y1);
+      const r = k === live.length - 1 ? Math.min(4, h) : 0;
+      g += `<path fill="${s.color}" d="M${x},${y0}V${y0 - h + r}Q${x},${y0 - h} ${x + r},${y0 - h}H${x + w - r}Q${x + w},${y0 - h} ${x + w},${y0 - h + r}V${y0}Z"/>`;
+      base += s.vals[i];
+    });
+    if (totals[i] && (i === peak || i === cats.length - 1)) g += `<text class="pc-v" x="${x + w / 2}" y="${y(totals[i]) - 5}" text-anchor="middle">${totals[i].toLocaleString('es')}</text>`;
+    if (i % every === 0) g += `<text x="${x + w / 2}" y="${H - 7}" text-anchor="middle">${esc(c.label)}</text>`;
+    g += `<rect class="pc-hit" data-i="${i}" tabindex="0" role="img" aria-label="${esc(c.full + ': ' + series.map((s) => s.name + ' ' + s.vals[i]).join(', '))}" x="${L + band * i}" y="0" width="${band}" height="${H - B}"/>`;
+  });
+  const legend = series.length > 1 ? '<div class="pc-legend">' + series.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('') + '</div>' : '';
+  box.innerHTML =
+    `${legend}<div class="pc-plot"><svg viewBox="0 0 ${W} ${H}" role="group" aria-label="${esc(label)}">${g}</svg><div class="pc-tip hidden"></div></div>` +
+    `<details class="pc-table"><summary>Ver como tabla</summary><div class="table-wrap"><table><thead><tr><th></th>${series.map((s) => `<th>${esc(s.name)}</th>`).join('')}</tr></thead><tbody>${cats.map((c, i) => `<tr><td>${esc(c.full)}</td>${series.map((s) => `<td>${s.vals[i].toLocaleString('es')}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
+  const tip = box.querySelector('.pc-tip');
+  const show = (e) => {
+    const r = e.target.closest('.pc-hit');
+    if (!r) return tip.classList.add('hidden');
+    const i = Number(r.dataset.i);
+    tip.innerHTML = `<b>${esc(cats[i].full)}</b>` + series.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name)}: <b>${s.vals[i].toLocaleString('es')}</b></span>`).join('');
+    tip.classList.remove('hidden');
+    const at = ((L + band * (i + 0.5)) / W) * 100;
+    tip.style.left = Math.max(14, Math.min(86, at)) + '%';
+  };
+  const plot = box.querySelector('.pc-plot');
+  ['pointermove', 'pointerdown', 'focusin'].forEach((t) => plot.addEventListener(t, show));
+  ['pointerleave', 'focusout'].forEach((t) => plot.addEventListener(t, () => tip.classList.add('hidden')));
+}
+let pcResizeT = 0;
+window.addEventListener('resize', () => {
+  clearTimeout(pcResizeT);
+  pcResizeT = setTimeout(() => [$('pcDays'), $('pcLevels')].forEach((b) => b.clientWidth && b.firstChild && b.pcAgain && b.clientWidth !== b.pcWidth && b.pcAgain()), 150);
+});
+// Barras horizontales con su valor al final: rows [{name, v, text, note}].
+function pcBars(box, rows, max) {
+  box.innerHTML = rows
+    .map((r) => `<div class="pc-row" title="${esc(r.note || '')}"><span>${esc(r.name)}</span><div><i style="width:${max ? Math.max(r.v ? 1.5 : 0, (r.v / max) * 100) : 0}%"></i></div><b>${esc(r.text)}</b>${r.note ? `<small>${esc(r.note)}</small>` : ''}</div>`)
+    .join('');
+}
+async function loadPlayerCharts(docs) {
+  const run = ++pcRun;
+  if (docs)
+    pcPlayers = docs.map((d) => {
+      const p = d.data() || {};
+      return { uid: d.id, born: toMillis(p.createdAt), seen: toMillis(p.updatedAt), flights: num(p.flights), level: num(p.level, 1) };
+    });
+  const now = Date.now();
+  const days = [];
+  for (let i = pcRangeDays - 1; i >= 0; i--) {
+    const d = new Date();
+    d.setHours(12, 0, 0, 0);
+    d.setDate(d.getDate() - i);
+    days.push({ key: pcDay(d.getTime()), ms: d.getTime() });
+  }
+  const logs = await Promise.all(days.map((d) => getDocs(collection(db, 'leaderboards', 'd_' + d.key, 'entries')).then((s) => s.docs, () => [])));
+  if (run !== pcRun) return; // se eligió otro periodo mientras cargaba
+  const born = new Map(pcPlayers.map((p) => [p.uid, p.born ? pcDay(p.born) : '']));
+  const active = days.map((d, i) => {
+    const set = new Set(logs[i].map((x) => x.id));
+    (pcHist[d.key] || new Map()).forEach((_, uid) => set.add(uid));
+    born.forEach((b, uid) => b === d.key && set.add(uid));
+    return set;
+  });
+  const cats = days.map((d) => ({ label: new Date(d.ms).toLocaleDateString('es', { day: 'numeric', month: 'short' }), full: new Date(d.ms).toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' }) }));
+  const fresh = active.map((s, i) => [...s].filter((u) => born.get(u) === days[i].key).length);
+  pcColumns($('pcDays'), cats, [
+    { name: 'Volvieron', color: PC_BLUE, vals: active.map((s, i) => s.size - fresh[i]) },
+    { name: 'Nuevos', color: PC_ORANGE, vals: fresh },
+  ], 'Jugadores por día');
+  // Desde qué día hay registro completo de entradas.
+  const logged = logs.findIndex((l) => l.length);
+  const from = pcHistDays >= pcRangeDays ? 0 : logged;
+  $('pcDaysNote').textContent =
+    (from > 0 ? 'El registro de entradas empieza el ' + cats[from].label + '. Antes solo se ven los jugadores nuevos.' : from < 0 ? 'Aún no hay entradas registradas: se cuentan desde que los jugadores instalan esta versión.' : 'Personas distintas que entraron cada día.');
+
+  const today = days.length - 1;
+  const back = [1, 3, 7].map((n) => {
+    let all = 0;
+    let came = 0;
+    days.forEach((d, i) => {
+      const at = i + n;
+      if (from < 0 || at < from || at >= today) return; // hoy no ha terminado
+      born.forEach((b, uid) => {
+        if (b !== d.key) return;
+        all++;
+        if (active[at].has(uid)) came++;
+      });
+    });
+    return { name: n === 1 ? 'Al día siguiente' : 'A los ' + n + ' días', v: all ? (came / all) * 100 : 0, text: all ? Math.round((came / all) * 100) + ' %' : '—', note: all ? came + ' de ' + all + ' nuevos' : 'Todavía sin datos suficientes' };
+  });
+  const old = pcPlayers.filter((p) => p.born && now - p.born > DAY_MS);
+  const again = old.filter((p) => pcDay(p.seen) > pcDay(p.born)).length;
+  back.push({ name: 'Algún otro día', v: old.length ? (again / old.length) * 100 : 0, text: old.length ? Math.round((again / old.length) * 100) + ' %' : '—', note: again + ' de ' + old.length + ' desde el principio' });
+  pcBars($('pcReturn'), back, 100);
+
+  const total = pcPlayers.length;
+  const steps = [['Entraron', 0], ['1 vuelo', 1], ['5 vuelos', 5], ['10 vuelos', 10], ['25 vuelos', 25], ['50 vuelos', 50]].map(([name, n]) => ({ name, v: pcPlayers.filter((p) => p.flights >= n).length }));
+  let worst = 0;
+  steps.forEach((s, i) => {
+    s.text = s.v.toLocaleString('es');
+    s.note = total ? Math.round((s.v / total) * 100) + ' % del total' : '';
+    s.lost = i && steps[i - 1].v ? 1 - s.v / steps[i - 1].v : 0;
+    if (s.lost > steps[worst].lost) worst = i;
+  });
+  pcBars($('pcFunnel'), steps, total);
+  $('pcFunnelNote').textContent = worst ? `La mayor pérdida está entre «${steps[worst - 1].name}» y «${steps[worst].name}»: se queda por el camino el ${Math.round(steps[worst].lost * 100)} %.` : 'Cuántos jugadores llegan a cada número de vuelos.';
+
+  const gone = pcPlayers.filter((p) => p.seen && now - p.seen > 7 * DAY_MS);
+  const buckets = [[1, 1], [2, 2], [3, 3], [4, 4], [5, 6], [7, 9], [10, 14], [15, 24], [25, 999]];
+  const name = ([a, b]) => (a === b ? 'Nv. ' + a : b === 999 ? 'Nv. ' + a + '+' : 'Nv. ' + a + '-' + b);
+  $('pcLevelsNote').textContent = gone.length ? gone.length + (gone.length === 1 ? ' jugador lleva' : ' jugadores llevan') + ' más de 7 días sin entrar. Este es su último nivel.' : 'Nadie lleva más de 7 días sin entrar.';
+  if (gone.length) pcColumns($('pcLevels'), buckets.map((b) => ({ label: name(b), full: name(b) })), [{ name: 'Jugadores', color: PC_BLUE, vals: buckets.map(([a, b]) => gone.filter((p) => p.level >= a && p.level <= b).length) }], 'Último nivel de los jugadores que no vuelven');
+  else $('pcLevels').innerHTML = '';
+}
+$('pcRange').onclick = (c) => {
+  const b = c.target.closest('[data-days]');
+  if (!b) return;
+  pcRangeDays = Number(b.dataset.days);
+  $('pcRange').querySelectorAll('.btn').forEach((x) => x.classList.toggle('active', x === b));
+  loadPlayerCharts().catch((e) => toast(e.message, true));
+};
+$('pcHistory').onclick = async () => {
+  const since = Date.now() - pcRangeDays * DAY_MS;
+  const list = pcPlayers.filter((p) => p.seen >= since);
+  if (!list.length) return toast('No hay jugadores con actividad en este periodo', true);
+  if (!(await confirmAsk('Completar con vuelos anteriores', `Se leerán hasta 200 vuelos de cada uno de los ${list.length} jugadores activos en los últimos ${pcRangeDays} días. Cada vuelo leído cuenta en tu cuota de Firebase.`))) return;
+  $('pcHistory').disabled = true;
+  try {
+    for (let i = 0; i < list.length; i += 10) {
+      $('pcHistoryNote').textContent = `Leyendo ${Math.min(i + 10, list.length)} de ${list.length} jugadores…`;
+      await Promise.all(
+        list.slice(i, i + 10).map(async (p) => {
+          const snap = await getDocs(query(collection(db, 'players', p.uid, 'runs'), where('createdAt', '>=', new Date(since)), orderBy('createdAt', 'desc'), limit(200)));
+          const mine = {};
+          snap.docs.forEach((d) => {
+            const k = pcDay(toMillis(d.data().createdAt));
+            mine[k] = (mine[k] || 0) + 1;
+          });
+          Object.keys(mine).forEach((k) => (pcHist[k] = pcHist[k] || new Map()).set(p.uid, mine[k]));
+        }),
+      );
+    }
+    pcHistDays = Math.max(pcHistDays, pcRangeDays);
+    await loadPlayerCharts();
+    $('pcHistoryNote').textContent = 'Listo: los días anteriores cuentan a quienes volaron al menos una vez.';
+  } catch (e) {
+    toast(e.message, true);
+  }
+  $('pcHistory').disabled = false;
+};
+
 const ANALYTICS_CATALOG_TYPES = [
   'skins',
   'hats',
@@ -916,6 +1113,7 @@ async function loadAnalytics() {
       sumParts = 0,
       sumShields = 0;
     const total = playersSnap.size;
+    loadPlayerCharts(playersSnap.docs).catch((e) => toast(e.message, true));
     playersSnap.forEach((d) => {
       const p = d.data() || {};
       const age = now - toMillis(p.updatedAt);
@@ -2943,7 +3141,6 @@ async function undoAudit(i) {
    (game/events.js): la vista previa es exactamente lo que verá el jugador.
    ================================================================== */
 EVT.lookup = artDef;
-const DAY_MS = 86400000;
 let evEditing = null;
 let evRows = [];
 let evFilter = '';
@@ -2983,7 +3180,7 @@ function rewardRowHtml(r) {
   );
 }
 // Conecta las filas de misiones y de metas: cada campo guarda en su fila.
-function wireRows(box, list, redraw) {
+function wireRows(box, list, redraw, preview = paintEvPreview) {
   box.querySelectorAll('[data-i]').forEach((row) => {
     const it = list[Number(row.dataset.i)];
     row.querySelectorAll('[data-f]').forEach((el) => {
@@ -3007,7 +3204,7 @@ function wireRows(box, list, redraw) {
       redraw();
     };
   });
-  paintEvPreview();
+  preview();
 }
 const newMissionId = () => 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
 function renderEvMissions() {
@@ -3452,6 +3649,332 @@ $('evToggle').onclick = async () => {
   } catch (e) {
     toast(e.message, true);
   }
+};
+
+/* ==================================================================
+   TORNEOS (config/tournaments; marcas en leaderboards/t_…/entries)
+   Fechas, premios por puesto y tarjeta son los del juego (game/tour.js).
+   ================================================================== */
+const TOUR_DOC = () => doc(db, 'config', 'tournaments');
+let toRaw = []; // tal como está guardado
+let toEditing = null;
+let toStyle = 'oro';
+let toPrizes = []; // [{to, reward}]
+let toUnsub = null;
+let toShown = null; // { id, board } de la tabla abierta
+const TO_STATE = { live: '🟢 En curso', soon: '🔵 Programado', end: '⚪ Terminado', off: '⛔ Apagado' };
+const toFind = (id) => toRaw.find((t) => t.id === id);
+
+// Cambia la lista sobre la última versión guardada, para no pisar a otro admin.
+function toUpdate(change) {
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(TOUR_DOC());
+    const list = change((snap.exists() && snap.data().list) || []);
+    tx.set(TOUR_DOC(), { list, updatedAt: Date.now() });
+  });
+}
+async function loadTourneys() {
+  try {
+    const snap = await getDoc(TOUR_DOC());
+    toRaw = (snap.exists() && snap.data().list) || [];
+    renderToList();
+    if (toShown) openToBoard(toShown.id, toShown.board);
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+function renderToList() {
+  const now = Date.now();
+  const order = { live: 0, soon: 1, off: 2, end: 3 };
+  const rows = toRaw.map((r) => TOUR.normalize(r)).map((t) => ({ t, s: TOUR.status(t, now), e: TOUR.editions(t, now) }));
+  rows.sort((a, b) => order[a.s] - order[b.s] || b.t.start - a.t.start);
+  $('toList').innerHTML =
+    rows
+      .map(({ t, s, e }) => {
+        const sty = EVT.STYLES[t.style];
+        const ed = e.now || e.next || e.prev;
+        const facts = [RulesText(t), `🎯 ${t.attempts} ${t.attempts === 1 ? 'intento' : 'intentos'}`, '🗺️ ' + TOUR.mapOf(t).name];
+        if (t.banned.length) facts.push('🚫 ' + t.banned.length + (t.banned.length === 1 ? ' expulsado' : ' expulsados'));
+        return `<article class="ev-card" data-to-row="${esc(t.id)}">${EVT.banner({ icon: t.icon, name: t.name, desc: t.desc, tags: [TO_STATE[s]].concat(t.weekly ? ['🔁 Cada semana'] : []), c: sty.c, fx: sty.fx })}
+        <div class="ev-card-b"><p class="muted">📅 ${fmt(ed.start)} → ${fmt(ed.end)}</p>
+        <div class="row wrap">${facts.map((f) => `<span class="pill">${esc(f)}</span>`).join('')}</div>
+        <div class="row wrap ev-acts"><button type="button" class="btn small primary" data-to-act="board">📊 Tabla</button>
+        <button type="button" class="btn small" data-to-act="edit">✏️ Editar</button>
+        <button type="button" class="btn small" data-to-act="toggle">${t.active ? '⏸️ Apagar' : '▶️ Encender'}</button>
+        <button type="button" class="btn small" data-to-act="dup">⧉ Duplicar</button>
+        <button type="button" class="btn small" data-to-act="notify">📣 Avisar</button>
+        <button type="button" class="btn small danger" data-to-act="del">🗑️ Borrar</button></div></div></article>`;
+      })
+      .join('') || '<p class="muted">Todavía no hay torneos. Pulsa «Nuevo torneo»: ya viene preparado para este fin de semana.</p>';
+}
+function RulesText(t) {
+  return TOUR.RULES[t.rules].icon + ' ' + TOUR.RULES[t.rules].name;
+}
+$('toList').onclick = async (c) => {
+  const b = c.target.closest('[data-to-act]');
+  if (!b) return;
+  const t = toFind(b.closest('[data-to-row]').dataset.toRow);
+  if (!t) return;
+  const act = b.dataset.toAct;
+  if (act === 'board') return openToBoard(t.id);
+  if (act === 'edit') return openToEditor(t, t.id);
+  if (act === 'dup') return openToEditor({ ...t, name: (t.name || '') + ' (copia)', active: false, banned: [] }, null);
+  if (!can('events')) return toast('Tu rol no tiene permiso para esta acción', true);
+  if (act === 'del' && !(await confirmAsk('Borrar torneo', `"${t.name}" desaparecerá del juego y nadie podrá reclamar sus premios pendientes.`))) return;
+  if (act === 'toggle' && t.active !== false && !(await confirmAsk('Apagar torneo', `Nadie podrá jugar "${t.name}" ni reclamar sus premios hasta que lo enciendas.`))) return;
+  if (act === 'notify' && !(await confirmAsk('Avisar del torneo', `Se enviará "${t.name}" a todos los jugadores.`))) return;
+  b.disabled = true;
+  try {
+    if (act === 'notify') {
+      const snapP = await getDocs(collection(db, 'players'));
+      for (const d of snapP.docs) await sendNotice(d.id, t.name, String(t.desc || 'Entra a Torneos y compite por los premios.').slice(0, 160), 'event');
+      await audit('aviso_torneo', 'tournament', t.id, 'Avisó del torneo ' + t.name);
+      toast('Aviso de torneo enviado');
+    } else if (act === 'del') {
+      await toUpdate((l) => l.filter((x) => x.id !== t.id));
+      await audit('borrar_torneo', 'tournament', t.id, 'Borró el torneo ' + t.name, '', 'warn');
+      if (toEditing === t.id) $('toClear').click();
+      if (toShown && toShown.id === t.id) $('toBoardClose').click();
+      toast('Torneo borrado');
+    } else {
+      const on = t.active === false;
+      await toUpdate((l) => l.map((x) => (x.id === t.id ? { ...x, active: on } : x)));
+      await audit('editar_torneo', 'tournament', t.id, (on ? 'Encendió' : 'Apagó') + ' el torneo ' + t.name);
+      toast(on ? 'Torneo encendido' : 'Torneo apagado');
+    }
+  } catch (e) {
+    toast(e.message, true);
+  }
+  b.disabled = false;
+  if (act !== 'notify') loadTourneys();
+};
+
+/* --- Tabla en vivo de una edición --- */
+function openToBoard(id, board) {
+  const raw = toFind(id);
+  if (!raw) return $('toBoardClose').click();
+  const t = TOUR.normalize(raw);
+  const e = TOUR.editions(t, Date.now());
+  const list = [];
+  if (e.now) list.push(['En curso', e.now]);
+  const last = e.now ? e.now.k - 1 : e.prev ? e.prev.k : -1;
+  for (let k = last; k >= 0 && k > last - 8; k--) list.push(['', TOUR.editionAt(t, k)]);
+  if (!list.length) return toast('Este torneo todavía no ha empezado', true);
+  const pick = list.find((x) => x[1].board === board) || list[0];
+  const ed = pick[1];
+  const fresh = !toShown || toShown.id !== id;
+  toShown = { id, board: ed.board };
+  $('toBoard').classList.remove('hidden');
+  $('toBoardTitle').textContent = '📊 ' + t.icon + ' ' + t.name;
+  $('toBoardEd').innerHTML = list.map(([n, x]) => `<option value="${x.board}"${x === ed ? ' selected' : ''}>${n ? n + ' · ' : ''}${new Date(x.start).toLocaleDateString('es')} al ${new Date(x.end).toLocaleDateString('es')}</option>`).join('');
+  $('toBoardEd').onchange = () => openToBoard(id, $('toBoardEd').value);
+  if (toUnsub) toUnsub();
+  toUnsub = onSnapshot(
+    query(collection(db, 'leaderboards', ed.board, 'entries'), orderBy('best', 'desc'), limit(100)),
+    (snap) => paintToBoard(t, ed, snap.docs.map((d) => ({ uid: d.id, name: d.data().name || d.id, best: num(d.data().best), games: num(d.data().games), at: toMillis(d.data().updatedAt) }))),
+    (err) => toast(err.message, true),
+  );
+  if (fresh) $('toBoard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function paintToBoard(t, ed, rows) {
+  const ok = TOUR.rank(t, ed, rows);
+  const out = rows.filter((r) => !ok.some((x) => x.uid === r.uid));
+  const why = (r) => (t.banned.includes(r.uid) ? '🚫 Expulsado' : r.best <= 0 ? 'Sin puntos' : r.games > t.attempts ? '⚠️ Demasiados intentos' : '⚠️ Fuera de fecha');
+  const ended = Date.now() > ed.end;
+  $('toBoardInfo').textContent = (rows.length >= 100 ? 'Más de 100' : rows.length) + (rows.length === 1 ? ' participante' : ' participantes') + ' · ' + rows.reduce((n, r) => n + r.games, 0) + ' intentos usados · ' + (ended ? 'Terminado: cada jugador reclama su premio en el juego' : 'Se actualiza sola');
+  $('toBoardTable').querySelector('tbody').innerHTML =
+    ok
+      .concat(out)
+      .map((r) => {
+        const p = r.rank && TOUR.prizeFor(t, r.rank);
+        const banned = t.banned.includes(r.uid);
+        return `<tr><td>${r.rank ? ['🥇', '🥈', '🥉'][r.rank - 1] || r.rank : why(r)}</td><td>${esc(r.name)}</td><td><b>${r.best.toLocaleString('es')}</b></td><td>${r.games} / ${t.attempts}</td><td>${r.at ? fmt(r.at) : '—'}</td>
+        <td>${p ? esc(EVT.rewardList(p.reward).map((x) => x.name).join(' · ')) : '—'}</td>
+        <td><button type="button" class="btn small ${banned ? '' : 'danger'}" data-to-ban="${esc(r.uid)}" data-n="${esc(r.name)}">${banned ? 'Readmitir' : 'Expulsar'}</button></td></tr>`;
+      })
+      .join('') || '<tr><td colspan="7" class="muted">Nadie ha jugado esta edición todavía</td></tr>';
+}
+$('toBoardTable').onclick = async (c) => {
+  const b = c.target.closest('[data-to-ban]');
+  if (!b || !toShown) return;
+  if (!can('events')) return toast('Tu rol no tiene permiso para esta acción', true);
+  const uid = b.dataset.toBan;
+  const { id } = toShown;
+  const on = !(toFind(id).banned || []).includes(uid);
+  if (on && !(await confirmAsk('Expulsar del torneo', `${b.dataset.n} sale de la tabla, no podrá seguir jugando este torneo ni reclamar premio.`))) return;
+  try {
+    await toUpdate((l) => l.map((x) => (x.id === id ? { ...x, banned: (x.banned || []).filter((u) => u !== uid).concat(on ? [uid] : []) } : x)));
+    await audit('editar_torneo', 'tournament', id, (on ? 'Expulsó a ' : 'Readmitió a ') + b.dataset.n);
+    toast(on ? 'Jugador expulsado del torneo' : 'Jugador readmitido');
+    loadTourneys();
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+$('toBoardClose').onclick = () => {
+  if (toUnsub) toUnsub();
+  toUnsub = null;
+  toShown = null;
+  $('toBoard').classList.add('hidden');
+};
+
+/* --- Editor --- */
+$('toRules').innerHTML = Object.entries(TOUR.RULES).map(([id, r]) => `<option value="${id}">${r.icon} ${r.name}</option>`).join('');
+$('toDiff').innerHTML = window.DAT.DIFFS.map((d) => `<option value="${d.id}">${esc(d.name)}</option>`).join('');
+function renderToStyles() {
+  $('toStyles').innerHTML = Object.entries(EVT.STYLES)
+    .map(([id, s]) => `<button type="button" data-st="${id}" class="${id === toStyle ? 'on' : ''}" aria-pressed="${id === toStyle}" style="background:linear-gradient(120deg,${s.c.join(',')})">${s.fx[0]} ${s.name}</button>`)
+    .join('');
+}
+$('toStyles').onclick = (c) => {
+  const b = c.target.closest('[data-st]');
+  if (!b) return;
+  toStyle = b.dataset.st;
+  renderToStyles();
+  paintToPreview();
+};
+function renderToPrizes() {
+  $('toPrizes').innerHTML = toPrizes.length
+    ? toPrizes
+        .map(
+          (p, i) => `<div class="ev-item" data-i="${i}"><div class="ev-item-h"><span class="ev-n">${['🥇', '🥈', '🥉'][i] || '🎖️'}</span>
+          <label class="grow">Hasta el puesto (0 = todos los demás)<input type="number" min="0" max="100" data-f="to" value="${num(p.to)}" /></label>
+          <button type="button" class="btn small danger" data-rm aria-label="Quitar premio">✕</button></div>${rewardRowHtml(p.reward)}</div>`,
+        )
+        .join('')
+    : '<p class="muted">Sin premios. Añade al menos uno para el ganador.</p>';
+  wireRows($('toPrizes'), toPrizes, renderToPrizes, paintToPreview);
+}
+$('toAddPrize').onclick = () => {
+  if (toPrizes.length >= 10) return toast('Puedes poner hasta 10 premios', true);
+  const top = toPrizes.reduce((m, p) => Math.max(m, num(p.to)), 0);
+  toPrizes.push({ to: top + 1, reward: { coins: 100 } });
+  renderToPrizes();
+};
+function toFromForm() {
+  const old = toEditing ? toFind(toEditing) || {} : {};
+  return {
+    id: toEditing || 'x' + Date.now().toString(36),
+    name: $('toName').value.trim().slice(0, 48),
+    icon: $('toIcon').value.trim() || '🏆',
+    desc: $('toDesc').value.trim().slice(0, 300),
+    style: toStyle,
+    active: $('toActive').checked,
+    start: localInputToMs($('toStart').value),
+    end: localInputToMs($('toEnd').value),
+    repeat: $('toRepeat').value,
+    attempts: Math.max(1, Math.min(10, Math.floor(num($('toAttempts').value, 3)))),
+    map: $('toMap').value,
+    diff: $('toDiff').value,
+    rules: $('toRules').value,
+    enemies: $('toEnemies').checked,
+    powers: $('toPowers').checked,
+    prizes: toPrizes.map((p) => ({ to: Math.min(100, num(p.to)), reward: cleanRw(p.reward) })),
+    banned: old.banned || [],
+  };
+}
+// Próximo fin de semana: de viernes 18:00 a domingo 22:00.
+function nextWeekend() {
+  const d = new Date();
+  d.setDate(d.getDate() + ((5 - d.getDay() + 7) % 7));
+  d.setHours(18, 0, 0, 0);
+  if (d < new Date()) d.setDate(d.getDate() + 7);
+  const end = new Date(d);
+  end.setDate(end.getDate() + 2);
+  end.setHours(22);
+  return { start: d.getTime(), end: end.getTime() };
+}
+const TO_DEFAULT = () => ({
+  name: 'Copa del fin de semana', icon: '🏆', style: 'oro', desc: 'Todos vuelan el mismo recorrido. Gana quien llegue más lejos.', repeat: 'weekly', attempts: 3, diff: 'normal', rules: 'free',
+  ...nextWeekend(),
+  prizes: [
+    { to: 1, reward: { coins: 1000, items: [{ type: 'skin', id: 'x-campeon', qty: 1 }] } },
+    { to: 3, reward: { coins: 600, parts: 5 } },
+    { to: 10, reward: { coins: 300, shields: 2 } },
+    { to: 0, reward: { coins: 60 } },
+  ],
+});
+function openToEditor(t, id) {
+  toEditing = id || null;
+  $('toName').value = t.name || '';
+  $('toIcon').value = t.icon || '🏆';
+  $('toDesc').value = t.desc || '';
+  toStyle = EVT.STYLES[t.style] ? t.style : 'oro';
+  $('toStart').value = msToLocalInput(num(t.start));
+  $('toEnd').value = msToLocalInput(num(t.end));
+  $('toRepeat').value = t.repeat === 'weekly' ? 'weekly' : 'none';
+  $('toActive').checked = t.active !== false;
+  $('toAttempts').value = num(t.attempts, 3);
+  $('toRules').value = TOUR.RULES[t.rules] ? t.rules : 'free';
+  $('toMap').innerHTML = window.DAT.MAPS.map((m) => `<option value="${esc(m.id)}">${esc((m.icon || '🗺️') + ' ' + m.name)}</option>`).join('');
+  $('toMap').value = TOUR.mapOf(t).id;
+  $('toDiff').value = t.diff || 'normal';
+  $('toEnemies').checked = t.enemies !== false;
+  $('toPowers').checked = t.powers === true;
+  toPrizes = (t.prizes || []).map((p) => ({ to: num(p.to), reward: { ...(p.reward || {}), items: ((p.reward && p.reward.items) || []).slice() } }));
+  $('toEditorTitle').textContent = id ? '✏️ Editar torneo' : '➕ Nuevo torneo';
+  $('toSave').textContent = id ? 'Guardar cambios' : 'Publicar torneo';
+  $('toLiveWarn').classList.toggle('hidden', !id || TOUR.status(TOUR.normalize(t), Date.now()) !== 'live');
+  $('toEditor').classList.remove('hidden');
+  renderToStyles();
+  renderToPrizes();
+  $('toEditor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+$('toNew').onclick = () => openToEditor(TO_DEFAULT(), null);
+function toProblem(t) {
+  if (t.name.length < 2) return 'Escribe un nombre';
+  if (!t.start || !t.end) return 'Elige cuándo empieza y cuándo termina';
+  if (t.end - t.start < 600000) return 'El torneo tiene que durar al menos 10 minutos';
+  if (t.repeat === 'weekly' && t.end - t.start > 7 * DAY_MS - 3600000) return 'Un torneo semanal tiene que durar menos de 7 días';
+  if (t.repeat !== 'weekly' && t.end < Date.now()) return 'La fecha de fin ya pasó';
+  if (!t.prizes.length) return 'Añade al menos un premio';
+  if (t.prizes.some((p) => !Object.keys(p.reward).length)) return 'Hay un puesto sin premio';
+  if (new Set(t.prizes.map((p) => p.to)).size !== t.prizes.length) return 'Hay dos premios para el mismo puesto';
+  return '';
+}
+let toPreviewT = 0;
+function paintToPreview() {
+  clearTimeout(toPreviewT);
+  toPreviewT = setTimeout(() => {
+    const raw = toFromForm();
+    const t = TOUR.normalize({ ...raw, name: raw.name || 'Nombre del torneo' });
+    const w = t.start && t.end > t.start ? TOUR.editions(t, Date.now()) : null;
+    const ed = w && (w.now || w.next);
+    $('toWhen').textContent = !ed ? '⚠️ Revisa las fechas.' : (w.now ? '🟢 En curso hasta el ' + fmt(ed.end) : '🔵 Empieza el ' + fmt(ed.start) + ' y termina el ' + fmt(ed.end)) + (t.weekly ? ' · la siguiente edición empieza el ' + fmt((w.now ? w.next.start : ed.start + 7 * DAY_MS)) : '');
+    if (!ed) return;
+    // Se enseña en marcha, con jugadores de ejemplo.
+    const names = ['Ejemplo 1', 'Ejemplo 2', 'Tú', 'Ejemplo 3'];
+    const rows = names.map((name, i) => ({ uid: 'p' + i, name, best: 64 - i * 11, games: 1, rank: i + 1 }));
+    $('toPreview').replaceChildren(TOUR.card(t, { uid: 'p2', rows, used: Math.min(1, t.attempts - 1), best: 42, rank: 3 }, { art: evArt, now: ed.start + 1000 }));
+  }, 120);
+}
+['input', 'change'].forEach((e) => $('toEditor').addEventListener(e, paintToPreview));
+$('toSave').onclick = async () => {
+  const t = toFromForm();
+  const bad = toProblem(t);
+  if (bad) return toast(bad, true);
+  $('toSave').disabled = true;
+  try {
+    const isNew = !toEditing;
+    await toUpdate((l) => {
+      const cur = l.find((x) => x.id === t.id);
+      if (!isNew && !cur) throw new Error('Este torneo ya no existe');
+      if (isNew && l.length >= 30) throw new Error('Hay 30 torneos guardados. Borra alguno terminado antes de crear otro.');
+      return isNew ? l.concat([t]) : l.map((x) => (x === cur ? { ...t, banned: cur.banned || [] } : x));
+    });
+    await audit(isNew ? 'crear_torneo' : 'editar_torneo', 'tournament', t.id, 'Torneo: ' + t.name);
+    toast(isNew ? 'Torneo publicado' : 'Torneo actualizado');
+    $('toClear').click();
+    loadTourneys();
+  } catch (e) {
+    toast(e.message, true);
+  }
+  $('toSave').disabled = false;
+};
+$('toClear').onclick = () => {
+  toEditing = null;
+  $('toEditor').classList.add('hidden');
+  $('view-tourneys').scrollIntoView({ block: 'start' });
 };
 
 /* ==================================================================
@@ -6124,7 +6647,7 @@ const PERMS = [
   ['players_ban', '⛔ Banear y sancionar jugadores'],
   ['players_edit', '✏️ Editar jugadores (monedas, nivel, ítems)'],
   ['broadcast', '📣 Mensajes masivos, novedades y plantillas'],
-  ['events', '🎪 Eventos, temporadas, desafíos y calendario'],
+  ['events', '🎪 Eventos, torneos, temporadas, desafíos y calendario'],
   ['economy', '💰 Catálogo, precios, cupones y ventas'],
   ['config', '🎛️ Interfaz, mantenimiento y modos online'],
   ['danger', '🧰 Herramientas y borrados masivos'],
@@ -6137,7 +6660,7 @@ const ROLE_PERMS = {
 const SECTION_PERM = {
   alerts: 'reports', reports: 'reports', support: 'reports', mproom: 'reports', sanctions: 'players_ban',
   bcast: 'broadcast', news: 'broadcast', templates: 'broadcast',
-  events: 'events', seasons: 'events', calendar: 'events', challenges: 'events',
+  events: 'events', tourneys: 'events', seasons: 'events', calendar: 'events', challenges: 'events',
   economy: 'economy', coupons: 'economy', catalog: 'economy', sales: 'economy',
   maint: 'config', uicfg: 'config', mpcfg: 'config', config: 'config', tools: 'danger',
 };
@@ -6168,7 +6691,7 @@ const GUARDS = {
   progMaxTools: 'players_edit', progPassAll: 'players_edit', progResetAll: 'players_edit', itemGrantSend: 'players_edit',
   playerBan: 'players_ban', sanAdd: 'players_ban', sanBanPlayer: 'players_ban', sanUnbanPlayer: 'players_ban',
   bcSend: 'broadcast', globalSend: 'broadcast', batchSend: 'broadcast', nwSave: 'broadcast', nwDelete: 'broadcast',
-  evSave: 'events', seSave: 'events', chSave: 'events', chGenerate: 'events',
+  evSave: 'events', toSave: 'events', seSave: 'events', chSave: 'events', chGenerate: 'events',
   cpSave: 'economy', catSave: 'economy', catDelete: 'economy', rewardSend: 'economy',
   uiSave: 'config', cfgSave: 'config', mpSave: 'config', bannerSave: 'config',
 };
@@ -6292,6 +6815,13 @@ calMonth.setDate(1);
 const CAL_THEMES = window.DAT.THEMES.map((t) => ({ id: t.id, n: t.icon + ' ' + t.name, from: t.from, to: t.to, c: t.accent }));
 async function calItems(year) {
   const items = [];
+  try {
+    const ts = await getDoc(TOUR_DOC());
+    TOUR.list(ts.exists() ? ts.data() : null).filter((t) => t.active).forEach((t) => {
+      const e = TOUR.editions(t, Date.now());
+      [e.prev, e.now, e.next].forEach((x) => x && items.push({ n: t.icon + ' ' + t.name, from: x.start, to: x.end, c: '#ffd166', t: 'Torneo' }));
+    });
+  } catch (e) {}
   try {
     (await getDocs(collection(db, 'adminEvents'))).docs.forEach((d) => {
       const e = d.data();
@@ -6455,6 +6985,7 @@ const UI_KINDS = [
   ['home', '🪺 Nido'],
   ['records', '🏆 Récords'],
   ['events', '🎉 Eventos'],
+  ['tour', '🏆 Torneos'],
   ['news', '🔔 Novedades'],
   ['inventory', '🎒 Inventario'],
   ['help', '❓ Ayuda'],

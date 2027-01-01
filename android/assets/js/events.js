@@ -405,5 +405,5 @@
     }, 1000);
   }
 
-  window.EVT = { METRICS, COMMUNITY, KINDS, STYLES, normalize, cleanReward, windowOf, split, left, repeatText, missionTitle, lookup, rewardList, steps, banner, card, tick };
+  window.EVT = { METRICS, COMMUNITY, KINDS, STYLES, normalize, cleanReward, windowOf, split, left, repeatText, missionTitle, lookup, rewardList, steps, banner, card, rewardsHtml, paintArts, tick };
 })();

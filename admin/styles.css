@@ -780,3 +780,29 @@ input[type='color'] { min-height: 40px; padding: 4px 6px; cursor: pointer; }
   .ev-rw input { width: 100%; }
 }
 .pv-app .ev-save { bottom: calc(66px + env(safe-area-inset-bottom)); }
+
+/* Gráficas de jugadores */
+.pc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 12px; }
+.pc { padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); min-width: 0; }
+.pc-wide { grid-column: 1 / -1; }
+.pc h4 { margin: 0; font-size: 15px; }
+.pc > p { margin: 3px 0 12px; }
+.pc-plot { position: relative; }
+.pc-plot svg { display: block; width: 100%; height: auto; }
+.pc-plot text { fill: var(--mut); font-size: 12px; }
+.pc-plot .pc-v { fill: var(--txt); font-weight: 700; }
+.pc-grid-l { stroke: var(--line); stroke-width: 1; }
+.pc-hit { fill: transparent; outline: none; }
+.pc-hit:hover, .pc-hit:focus { fill: #ffffff10; }
+.pc-tip { position: absolute; top: 0; transform: translateX(-50%); display: grid; gap: 3px; padding: 8px 11px; border-radius: 10px; background: #060c1a; border: 1px solid var(--line); font-size: 12.5px; pointer-events: none; white-space: nowrap; }
+.pc-tip.hidden { display: none; }
+.pc-tip i, .pc-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+.pc-legend { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 8px; font-size: 12.5px; color: var(--mut); }
+.pc-table { margin-top: 8px; font-size: 12.5px; color: var(--mut); }
+.pc-table summary { cursor: pointer; }
+.pc-row { display: grid; grid-template-columns: 112px minmax(0, 1fr) 52px; align-items: center; gap: 2px 10px; margin-bottom: 10px; font-size: 13px; }
+.pc-row > div { height: 16px; }
+.pc-row i { display: block; height: 100%; background: #338ced; border-radius: 0 4px 4px 0; }
+.pc-row b { text-align: right; }
+.pc-row small { grid-column: 2 / -1; color: var(--mut); }
+@media (max-width: 800px) { .pc-grid { grid-template-columns: minmax(0, 1fr); } .pc-row { grid-template-columns: 96px minmax(0, 1fr) 46px; } }
