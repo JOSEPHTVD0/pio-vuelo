@@ -191,8 +191,21 @@ function itemChip(r, extra = '') {
   return `<span class="reward-chip">${art}${esc(def ? def.name : r.id)}${extra}</span>`;
 }
 const qtyText = (r) => (r.type === 'tool' && r.qty > 1 ? ' x' + r.qty : '');
-// Botones Todo / Exclusivos / De venta.
-function wireSeg(id, onPick) {
+// Un exclusivo nunca se mezcla con lo normal: cada lista va en tres grupos.
+const ITEM_GROUPS = [
+  ['🔒 Exclusivos reservados: solo salen si tú los habilitas', 'excl', (o) => o.reserved],
+  ['💎 Exclusivos de pases y eventos', 'excl', (o) => o.special && !o.reserved],
+  ['🛒 Normales', 'sale', (o) => !o.special],
+];
+const groupedItems = (items, cell) =>
+  ITEM_GROUPS.map(([title, cls, test]) => {
+    const list = items.filter(test);
+    return list.length ? `<div class="item-sec ${cls}">${title} · ${list.length}</div>` + list.map(cell).join('') : '';
+  }).join('');
+const exclusiveTag = (o, price) =>
+  o.exclusive ? (o.reserved ? '🔒 Reservado' : o.origin) : (o.special ? '🟢 En la tienda · ' : '') + num(price) + ' 🪙';
+// Botones Todo / Exclusivos / Normales.
+function wireSeg(id, onPick, start = '') {
   const btns = $(id).querySelectorAll('[data-kind]');
   btns.forEach((b) => {
     b.onclick = () => {
@@ -200,7 +213,7 @@ function wireSeg(id, onPick) {
       onPick(b.dataset.kind);
     };
   });
-  btns.forEach((x) => x.classList.toggle('active', x.dataset.kind === ''));
+  btns.forEach((x) => x.classList.toggle('active', x.dataset.kind === start));
 }
 
 /* Cambios del catálogo aplicados también aquí, en vivo: lo que se ve en el
@@ -230,6 +243,7 @@ function watchCatalog() {
         snap.docs.forEach((d) => (catDocs[t][d.id] = d.data()));
         applyPanelCatalog();
         if (currentSection === 'catalog' && $('catType').value === t && !catalogBusy) loadCatalog(true);
+        if (currentSection === 'exclusives' && exType === t) renderExclusives();
       },
       () => {},
     ),
@@ -298,15 +312,12 @@ function openRewardPicker(initial, onConfirm) {
     const items = rewardCatalogFor(tab).filter(
       (o) =>
         (!q || o.name.toLowerCase().includes(q) || o.id.toLowerCase().includes(q)) &&
-        (!kind || (kind === 'excl') === o.exclusive),
+        (!kind || (kind === 'excl') === o.special),
     );
     const cell = (o) =>
-      `<button type="button" class="reward-opt${o.exclusive ? ' excl' : ''}${isSel(o.type, o.id) ? ' on' : ''}" data-rw-pick="${o.type}|${esc(o.id)}"><span class="item-art">${artSlot(o.type, o.id, 96, 64)}</span>${esc(o.name)}<small>${esc(o.exclusive ? o.origin : (o.def.price || 0) + ' 🪙')}</small></button>`;
-    const sec = (title, cls, list) =>
-      list.length ? `<div class="item-sec ${cls}">${title} · ${list.length}</div>` + list.map(cell).join('') : '';
+      `<button type="button" class="reward-opt${o.special ? ' excl' : ''}${isSel(o.type, o.id) ? ' on' : ''}" data-rw-pick="${o.type}|${esc(o.id)}"><span class="item-art">${artSlot(o.type, o.id, 96, 64)}</span>${esc(o.name)}<small>${esc(exclusiveTag(o, o.def.price))}</small></button>`;
     listEl.innerHTML =
-      sec('💎 Exclusivos', 'excl', items.filter((o) => o.exclusive)) +
-        sec('🛒 De venta', 'sale', items.filter((o) => !o.exclusive)) || '<span class="muted">Sin resultados</span>';
+      groupedItems(items, cell) || '<span class="muted">Sin resultados</span>';
     listEl.querySelectorAll('[data-rw-pick]').forEach((b) => {
       b.onclick = () => {
         const [type, id] = b.dataset.rwPick.split('|');
@@ -657,6 +668,7 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
       seasons: 'Pases y temporada',
       challenges: 'Desafíos diarios',
       catalog: 'Catálogo',
+      exclusives: 'Artículos exclusivos',
       sanctions: 'Sanciones',
       config: 'Avisos y configuración',
       audit: 'Auditoría y roles',
@@ -831,6 +843,7 @@ function loadSection(fromLive) {
   if (currentSection === 'seasons') loadSeasons();
   if (currentSection === 'challenges') loadChallenges();
   if (currentSection === 'catalog') loadCatalog();
+  if (currentSection === 'exclusives') renderExclusives();
   if (currentSection === 'sanctions') loadSanctions();
   if (currentSection === 'config') {
     form(loadConfig);
@@ -5094,13 +5107,13 @@ updateCatFieldVisibility();
 
 let catRows = []; // última carga completa (sin filtrar) del tipo actual
 let catSelected = new Set();
-let catKind = '';
+let catKind = 'sale';
 let catBackTo = ''; // artículo desde el que se abrió el editor: al guardar se vuelve a él
 let catalogBusy = false; // guardando varios: se recarga una sola vez al final
 wireSeg('catKind', (k) => {
   catKind = k;
   renderCatTable();
-});
+}, catKind);
 
 // Etiquetas/categoría son solo del panel (organización): no viajan al juego.
 function catTagsOf(r) {
@@ -5138,7 +5151,7 @@ function catVisibleRows() {
     if (st === 'on' && !on) return false;
     if (st === 'off' && on) return false;
     if (tag && catTagsOf(r).indexOf(tag) === -1) return false;
-    if (catKind && (catKind === 'excl') !== !!r.exclusive) return false;
+    if (catKind && ART_TYPE[$('catType').value] && (catKind === 'excl') !== !!r.special) return false;
     return true;
   });
 }
@@ -5194,19 +5207,16 @@ function renderCatTable() {
 }
 function renderCatGrid(art, rows) {
   const cell = (r) =>
-    `<div class="cat-item${r.exclusive ? ' excl' : ''}${r.enabled === false ? ' off' : ''}" role="button" tabindex="0" data-cat-edit="${esc(r.id)}">
+    `<div class="cat-item${r.special ? ' excl' : ''}${r.enabled === false ? ' off' : ''}" role="button" tabindex="0" data-cat-edit="${esc(r.id)}">
       <input type="checkbox" class="cat-row-sel" data-id="${esc(r.id)}" aria-label="Seleccionar ${esc(r.name)}" ${catSelected.has(r.id) ? 'checked' : ''}>
       <span class="item-art">${artSlot(art, r.id, 104, 70)}</span>
       <b>${esc(r.name || r.id)}</b>
-      <small>${esc(r.exclusive ? r.origin : num(r.price) + ' 🪙')}${r.enabled === false ? ' · Desactivado' : ''}</small>
+      <small>${esc(exclusiveTag(r, r.price))}${r.enabled === false ? ' · Desactivado' : ''}</small>
       <small class="mono">${esc(r.id)}</small></div>`;
-  const sec = (title, cls, list) =>
-    list.length ? `<div class="item-sec ${cls}">${title} · ${list.length}</div>` + list.map(cell).join('') : '';
   const grid = $('catGrid');
   grid.className = 'cat-grid';
   grid.innerHTML =
-    sec('💎 Exclusivos: solo en pases y eventos', 'excl', rows.filter((r) => r.exclusive)) +
-      sec('🛒 De venta en la tienda', 'sale', rows.filter((r) => !r.exclusive)) ||
+    groupedItems(rows, cell) ||
     '<span class="muted">Sin objetos en esta categoría</span>';
   grid.querySelectorAll('.cat-row-sel').forEach((cb) => {
     cb.onclick = (e) => e.stopPropagation();
@@ -5232,9 +5242,9 @@ function renderCatGrid(art, rows) {
   });
 }
 /* ---- Editor con vista previa ---- */
-const HAT_SHAPE_NAMES = { tiara: 'Tiara', kabuto: 'Kabuto', cloud: 'Nube', laurel: 'Laurel', flowers: 'Flores', jester: 'Bufón', flame: 'Llamas', tricorn: 'Tricornio', sunhat: 'De playa', topper: 'Chistera', antlers: 'Astas', horned: 'Yelmo con cuernos', pumpkin: 'Calabaza', ufo: 'Platillo' };
-const TRAIL_NAMES = { streamer: 'Cinta', leaf: 'Hojas', bubble: 'Burbujas', dust: 'Polvo', ember: 'Brasas', flake: 'Copos', petal: 'Pétalos', heart: 'Corazones', note: 'Notas', star5: 'Estrellas', coin: 'Monedas', bolt: 'Rayos', shard: 'Cristales', plume: 'Plumas', confetti: 'Confeti' };
-const TRAIT_NAMES = { cape: 'Capa', orbit: 'Órbita', crystals: 'Cristales', flameCrest: 'Cresta de fuego', finCrest: 'Aleta', crownTuft: 'Corona', antlers: 'Astas', petals: 'Flor', scarf: 'Bufanda', leafTail: 'Cola de hojas', circuit: 'Circuitos', starry: 'Estrellado', wingsFeather: 'Alas grandes', foxEars: 'Orejas de zorro', horns: 'Cuernos', tentacles: 'Tentáculos', rainbow: 'Arcoíris', ghost: 'Fantasma', sparkle: 'Destellos', blush: 'Mejillas' };
+const HAT_SHAPE_NAMES = { tiara: 'Tiara', kabuto: 'Kabuto', cloud: 'Nube', laurel: 'Laurel', flowers: 'Flores', jester: 'Bufón', flame: 'Llamas', tricorn: 'Tricornio', sunhat: 'De playa', topper: 'Chistera', antlers: 'Astas', horned: 'Yelmo con cuernos', pumpkin: 'Calabaza', ufo: 'Platillo', chef: 'Gorro de chef', graduate: 'Birrete', astro: 'Casco espacial', crystal: 'Corona de cristal', cake: 'Pastel', planet: 'Planeta', dragon: 'Dragón', sombrero: 'Sombrero charro', spartan: 'Espartano', rocket: 'Cohete', donut: 'Dona', castle: 'Castillo', butterfly: 'Mariposa', tv: 'Tele' };
+const TRAIL_NAMES = { streamer: 'Cinta', leaf: 'Hojas', bubble: 'Burbujas', dust: 'Polvo', ember: 'Brasas', flake: 'Copos', petal: 'Pétalos', heart: 'Corazones', note: 'Notas', star5: 'Estrellas', coin: 'Monedas', bolt: 'Rayos', shard: 'Cristales', plume: 'Plumas', confetti: 'Confeti', clover: 'Tréboles', gem: 'Gemas', moon: 'Lunas', butterfly: 'Mariposas', paw: 'Huellas', fish: 'Peces', ring: 'Aros', flame: 'Llamas', pixel: 'Píxeles', skull: 'Calaveras', arrow: 'Flechas', spiral: 'Espirales' };
+const TRAIT_NAMES = { cape: 'Capa', orbit: 'Órbita', crystals: 'Cristales', flameCrest: 'Cresta de fuego', finCrest: 'Aleta', crownTuft: 'Corona', antlers: 'Astas', petals: 'Flor', scarf: 'Bufanda', leafTail: 'Cola de hojas', circuit: 'Circuitos', starry: 'Estrellado', wingsFeather: 'Alas grandes', foxEars: 'Orejas de zorro', horns: 'Cuernos', tentacles: 'Tentáculos', rainbow: 'Arcoíris', ghost: 'Fantasma', sparkle: 'Destellos', blush: 'Mejillas', dragonWings: 'Alas de dragón', butterflyWings: 'Alas de mariposa', peacockTail: 'Cola de pavo real', cometTail: 'Cola de cometa', jetpack: 'Propulsores', unicorn: 'Unicornio', halo: 'Aureola', bunnyEars: 'Orejas de conejo', shades: 'Gafas de sol', visor: 'Visor robot', mohawk: 'Cresta punk', armor: 'Armadura', spots: 'Manchas', mustache: 'Bigote', necktie: 'Corbata', antennae: 'Antenas', tiger: 'Rayas', raptorBeak: 'Pico de rapaz' };
 const optionsOf = (ids, names) => ids.map((k) => `<option value="${k}">${esc(names[k] || k)}</option>`).join('');
 $('catHatShape').innerHTML = '<option value="">Original / emoji</option>' + optionsOf(window.DAT.HAT_TYPES, HAT_SHAPE_NAMES);
 $('catFxKind').innerHTML = optionsOf(window.DAT.TRAIL_KINDS, TRAIL_NAMES);
@@ -5346,6 +5356,8 @@ function catalogRows(type, docs) {
       row.rarity = o.rarity || '';
       row.exclusive = !!(o.exclusive || o.theme);
       row.origin = D.originOf(o);
+      row.special = D.isSpecial(o);
+      row.reserved = D.isReserved(o);
     }
     if (type === 'difficulties') DIFF_FIELDS.forEach((k) => (row[k] = (v && v[k]) ?? o[k] ?? 1));
     return row;
@@ -5553,6 +5565,96 @@ async function catPatchMany(type, ids, patchOf) {
     catalogBusy = false;
   }
   return n;
+}
+/* ---------- Exclusivos: qué hay, dónde está y habilitarlo de un toque ---------- */
+let exType = 'skins';
+// Precio que se propone según la rareza; el admin lo cambia antes de publicar.
+const EX_PRICE = { rara: 900, épica: 1600, legendaria: 2800, mítica: 4500 };
+wireSeg('exType', (k) => {
+  exType = k || 'skins';
+  renderExclusives();
+});
+$('exSearch').oninput = () => renderExclusives();
+$('exState').onchange = () => renderExclusives();
+function renderExclusives() {
+  const grid = $('exGrid');
+  const typing = grid.contains(document.activeElement) && document.activeElement.matches('.ex-price') ? document.activeElement : null;
+  const draft = typing && { id: typing.dataset.exPrice, v: typing.value };
+  const all = catalogRows(exType, Object.entries(catDocs[exType] || {}).map(([id, v]) => ({ ...v, id }))).filter((r) => r.special);
+  const q = $('exSearch').value.trim().toLowerCase();
+  const st = $('exState').value;
+  const rows = all.filter(
+    (r) =>
+      (!q || r.name.toLowerCase().includes(q)) &&
+      (!st || (st === 'sale' ? !r.exclusive : st === 'reserved' ? r.reserved : !r.reserved)),
+  );
+  $('exCount').textContent = `${all.length} en total · ${all.filter((r) => r.reserved).length} reservados · ${all.filter((r) => !r.exclusive).length} en la tienda`;
+  const cell = (r) => {
+    const sale = !r.exclusive;
+    const act = sale
+      ? `<button type="button" class="btn small danger" data-ex-off="${esc(r.id)}">Quitar de la tienda</button>`
+      : `<input type="number" min="1" class="ex-price" data-ex-price="${esc(r.id)}" aria-label="Precio de ${esc(r.name)}" value="${num(r.price) || EX_PRICE[r.rarity] || 1500}"><button type="button" class="btn small" data-ex-on="${esc(r.id)}">🛒 Poner en la tienda</button>`;
+    return `<div class="cat-item excl ex-item${sale ? ' on' : ''}">
+      <span class="item-art">${artSlot(ART_TYPE[exType], r.id, 104, 70)}</span>
+      <b>${esc(r.name)}</b>
+      <small>${esc(r.rarity || 'exclusivo')} · ${esc(r.reserved ? 'reservado' : r.origin)}</small>
+      <small class="ex-state">${sale ? '🟢 En la tienda · ' + num(r.price) + ' 🪙' : r.reserved ? '🔒 Oculto en la tienda' : '🎫 Solo en su pase o evento'}</small>
+      ${act}
+      <button type="button" class="btn small ghost" data-ex-edit="${esc(r.id)}">✏️ Editar</button></div>`;
+  };
+  grid.innerHTML = groupedItems(rows, cell) || '<span class="muted">Sin resultados</span>';
+  const row = (id) => all.find((r) => r.id === id);
+  grid.querySelectorAll('[data-ex-on]').forEach((b) => {
+    b.onclick = () => {
+      const price = Math.floor(num(grid.querySelector('[data-ex-price="' + CSS.escape(b.dataset.exOn) + '"]').value));
+      if (!(price > 0)) return toast('Escribe un precio mayor que 0', true);
+      setExclusiveSale(b, row(b.dataset.exOn), price);
+    };
+  });
+  grid.querySelectorAll('[data-ex-off]').forEach((b) => (b.onclick = () => setExclusiveSale(b, row(b.dataset.exOff), 0)));
+  grid.querySelectorAll('[data-ex-edit]').forEach((b) => {
+    b.onclick = async () => {
+      const id = b.dataset.exEdit;
+      $('catType').value = exType;
+      document.querySelector('.nav-btn[data-section="catalog"]').click();
+      document.querySelector('#catKind [data-kind="excl"]').click(); // que se vea donde está
+      await loadCatalog();
+      const r = catRows.find((x) => x.id === id);
+      if (!r) return;
+      fillCatEditor(r);
+      $('catEditor').scrollIntoView({ block: 'start' });
+    };
+  });
+  if (draft) {
+    const el = grid.querySelector('[data-ex-price="' + CSS.escape(draft.id) + '"]');
+    if (el) {
+      el.value = draft.v;
+      el.focus();
+    }
+  }
+}
+// price > 0 lo pone a la venta; 0 lo retira. Quien ya lo tenga lo conserva.
+async function setExclusiveSale(btn, r, price) {
+  if (!r) return;
+  btn.disabled = true;
+  const type = exType;
+  try {
+    const before = (catDocs[type] || {})[r.id] || null;
+    const patch = { type, id: r.id, name: r.name, excl: !price, updatedAt: Date.now() };
+    if (price) Object.assign(patch, { price, enabled: true });
+    await setDoc(doc(db, 'catalog', type, 'items', r.id), patch, { merge: true });
+    await audit(
+      'guardar_catalogo',
+      'catalog',
+      type + '/' + r.id,
+      price ? `Puso en la tienda el exclusivo "${r.name}" por ${price}` : `Quitó de la tienda el exclusivo "${r.name}"`,
+      JSON.stringify({ before, after: { ...(before || {}), ...patch } }),
+    );
+    toast(price ? `${r.name} ya está en la tienda` : `${r.name} ya no está en la tienda`);
+  } catch (e) {
+    btn.disabled = false;
+    toast(e.message, true);
+  }
 }
 async function catBulkEnable(enabled) {
   const type = $('catType').value;
@@ -6661,7 +6763,7 @@ const SECTION_PERM = {
   alerts: 'reports', reports: 'reports', support: 'reports', mproom: 'reports', sanctions: 'players_ban',
   bcast: 'broadcast', news: 'broadcast', templates: 'broadcast',
   events: 'events', tourneys: 'events', seasons: 'events', calendar: 'events', challenges: 'events',
-  economy: 'economy', coupons: 'economy', catalog: 'economy', sales: 'economy',
+  economy: 'economy', coupons: 'economy', catalog: 'economy', exclusives: 'economy', sales: 'economy',
   maint: 'config', uicfg: 'config', mpcfg: 'config', config: 'config', tools: 'danger',
 };
 let myPerms = ROLE_PERMS.support;

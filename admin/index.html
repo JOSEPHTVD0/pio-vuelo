@@ -134,6 +134,9 @@
           <button class="nav-btn" data-section="coupons">
             <span>🎟️</span> Cupones
           </button>
+          <button class="nav-btn" data-section="exclusives">
+            <span>💎</span> Exclusivos
+          </button>
           <button class="nav-btn" data-section="catalog">
             <span>📦</span> Catálogo
           </button>
@@ -1874,6 +1877,39 @@
           </div>
         </section>
 
+        <!-- ==================== EXCLUSIVOS ==================== -->
+        <section class="view hidden" id="view-exclusives">
+          <div class="card">
+            <div class="card-head">
+              <h3>💎 Artículos exclusivos</h3>
+              <span class="muted" id="exCount"></span>
+            </div>
+            <p class="hint">
+              Aquí solo está lo exclusivo; lo normal sigue en Catálogo. Los
+              <b>reservados</b> no aparecen en el juego hasta que los pongas en
+              la tienda o los elijas como premio en Eventos, Torneos, Pases,
+              Cupones o Jugadores.
+            </p>
+            <div class="tabs seg" id="exType">
+              <button type="button" class="btn small active" data-kind="">🐤 Aves</button>
+              <button type="button" class="btn small" data-kind="hats">🎩 Sombreros</button>
+              <button type="button" class="btn small" data-kind="effects">💫 Estelas</button>
+              <button type="button" class="btn small" data-kind="tools">🎒 Herramientas</button>
+              <button type="button" class="btn small" data-kind="maps">🗺️ Mapas</button>
+            </div>
+            <div class="row wrap">
+              <input id="exSearch" class="grow" placeholder="Buscar por nombre…" />
+              <select id="exState">
+                <option value="">Todos</option>
+                <option value="reserved">🔒 Solo reservados</option>
+                <option value="passes">🎫 Solo de pases y eventos</option>
+                <option value="sale">🟢 Solo los que están en la tienda</option>
+              </select>
+            </div>
+            <div id="exGrid" class="cat-grid"></div>
+          </div>
+        </section>
+
         <!-- ==================== CATÁLOGO ==================== -->
         <section class="view hidden" id="view-catalog">
           <div class="card">
@@ -1941,9 +1977,9 @@
               </button>
             </div>
             <div class="tabs seg" id="catKind">
-              <button type="button" class="btn small active" data-kind="">Todo</button>
+              <button type="button" class="btn small" data-kind="sale">🛒 Normales</button>
               <button type="button" class="btn small" data-kind="excl">💎 Exclusivos</button>
-              <button type="button" class="btn small" data-kind="sale">🛒 De venta</button>
+              <button type="button" class="btn small" data-kind="">Todo</button>
             </div>
             <div id="catGrid"></div>
             <div class="table-wrap" id="catTableWrap">
@@ -2887,7 +2923,7 @@
         <div class="tabs seg" id="rewardKind">
           <button type="button" class="btn small active" data-kind="">Todo</button>
           <button type="button" class="btn small" data-kind="excl">💎 Exclusivos</button>
-          <button type="button" class="btn small" data-kind="sale">🛒 De venta</button>
+          <button type="button" class="btn small" data-kind="sale">🛒 Normales</button>
         </div>
         <div class="reward-selected" id="rewardSelected"></div>
         <div class="reward-list" id="rewardList"></div>

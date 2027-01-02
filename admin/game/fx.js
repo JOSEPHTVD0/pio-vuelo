@@ -97,12 +97,141 @@ window.FX = (function () {
       c.lineTo(-z * 0.5, 0);
       c.fill();
     },
+    clover(c, z) {
+      for (let k = 0; k < 4; k++) {
+        const a = Math.PI / 4 + (k * Math.PI) / 2;
+        c.beginPath();
+        c.arc(Math.cos(a) * z * 0.62, Math.sin(a) * z * 0.62, z * 0.6, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.fillRect(-z * 0.1, z * 0.4, z * 0.2, z * 1.1);
+    },
+    gem(c, z) {
+      c.beginPath();
+      c.moveTo(-z * 0.7, -z);
+      c.lineTo(z * 0.7, -z);
+      c.lineTo(z * 1.25, -z * 0.3);
+      c.lineTo(0, z * 1.25);
+      c.lineTo(-z * 1.25, -z * 0.3);
+      c.fill();
+      c.fillStyle = 'rgba(255,255,255,0.45)';
+      c.beginPath();
+      c.moveTo(-z * 0.45, -z * 0.3);
+      c.lineTo(z * 0.45, -z * 0.3);
+      c.lineTo(0, z * 1.1);
+      c.fill();
+    },
+    moon(c, z) {
+      c.beginPath();
+      c.arc(0, 0, z * 1.25, Math.PI * 0.35, Math.PI * 1.65);
+      c.quadraticCurveTo(-z * 0.75, 0, z * 0.57, z * 1.11);
+      c.fill();
+    },
+    butterfly(c, z) {
+      [-1, 1].forEach((d) => {
+        c.beginPath();
+        c.ellipse(d * z * 0.75, -z * 0.45, z * 0.8, z * 0.6, d * -0.6, 0, Math.PI * 2);
+        c.ellipse(d * z * 0.55, z * 0.55, z * 0.55, z * 0.45, d * 0.6, 0, Math.PI * 2);
+        c.fill();
+      });
+      c.fillStyle = 'rgba(30,20,40,0.7)';
+      c.fillRect(-z * 0.12, -z * 0.8, z * 0.24, z * 1.7);
+    },
+    paw(c, z) {
+      c.beginPath();
+      c.ellipse(0, z * 0.45, z * 0.8, z * 0.62, 0, 0, Math.PI * 2);
+      c.fill();
+      [[-0.95, -0.2], [-0.36, -0.82], [0.36, -0.82], [0.95, -0.2]].forEach((q) => {
+        c.beginPath();
+        c.arc(q[0] * z, q[1] * z, z * 0.31, 0, Math.PI * 2);
+        c.fill();
+      });
+    },
+    fish(c, z) {
+      c.beginPath();
+      c.ellipse(z * 0.25, 0, z * 1.1, z * 0.62, 0, 0, Math.PI * 2);
+      c.fill();
+      c.beginPath();
+      c.moveTo(-z * 0.6, 0);
+      c.lineTo(-z * 1.55, -z * 0.75);
+      c.lineTo(-z * 1.55, z * 0.75);
+      c.fill();
+      c.fillStyle = 'rgba(20,20,30,0.85)';
+      c.beginPath();
+      c.arc(z * 0.8, -z * 0.12, z * 0.16, 0, Math.PI * 2);
+      c.fill();
+    },
+    ring(c, z) {
+      c.strokeStyle = c.fillStyle;
+      c.lineWidth = Math.max(1, z * 0.36);
+      c.beginPath();
+      c.arc(0, 0, z * 1.15, 0, Math.PI * 2);
+      c.stroke();
+    },
+    flame(c, z) {
+      c.beginPath();
+      c.moveTo(0, -z * 1.7);
+      c.bezierCurveTo(z * 0.3, -z * 0.8, z * 1.2, -z * 0.3, z * 0.85, z * 0.6);
+      c.bezierCurveTo(z * 0.55, z * 1.3, -z * 0.55, z * 1.3, -z * 0.85, z * 0.6);
+      c.bezierCurveTo(-z * 1.1, -z * 0.1, -z * 0.3, -z * 0.5, 0, -z * 1.7);
+      c.fill();
+      c.fillStyle = 'rgba(255,255,255,0.5)';
+      c.beginPath();
+      c.ellipse(0, z * 0.5, z * 0.35, z * 0.5, 0, 0, Math.PI * 2);
+      c.fill();
+    },
+    pixel(c, z) {
+      c.fillRect(-z, -z, z, z);
+      c.fillRect(0, 0, z, z);
+      c.globalAlpha *= 0.55;
+      c.fillRect(0, -z, z, z);
+    },
+    skull(c, z) {
+      c.beginPath();
+      c.arc(0, -z * 0.25, z, 0, Math.PI * 2);
+      c.fill();
+      c.fillRect(-z * 0.55, z * 0.4, z * 1.1, z * 0.75);
+      c.fillStyle = 'rgba(20,12,35,0.9)';
+      [-0.4, 0.4].forEach((x) => {
+        c.beginPath();
+        c.arc(x * z, -z * 0.2, z * 0.27, 0, Math.PI * 2);
+        c.fill();
+      });
+      c.fillRect(-z * 0.25, z * 0.72, z * 0.12, z * 0.43);
+      c.fillRect(z * 0.13, z * 0.72, z * 0.12, z * 0.43);
+    },
+    arrow(c, z) {
+      [-0.7, 0.35].forEach((x) => {
+        c.beginPath();
+        c.moveTo((x - 0.6) * z, -z);
+        c.lineTo(x * z, -z);
+        c.lineTo((x + 0.9) * z, 0);
+        c.lineTo(x * z, z);
+        c.lineTo((x - 0.6) * z, z);
+        c.lineTo((x + 0.3) * z, 0);
+        c.fill();
+      });
+    },
+    spiral(c, z) {
+      c.strokeStyle = c.fillStyle;
+      c.lineWidth = Math.max(1, z * 0.3);
+      c.beginPath();
+      for (let k = 0; k <= 22; k++) {
+        const a = k * 0.55;
+        const q = (k / 22) * z * 1.45;
+        if (k) c.lineTo(Math.cos(a) * q, Math.sin(a) * q);
+        else c.moveTo(0, 0);
+      }
+      c.stroke();
+    },
     plume(c, z) {
       c.beginPath();
       c.ellipse(0, 0, z * 1.6, z * 0.5, 0, 0, Math.PI * 2);
       c.fill();
     },
   };
+  // Dibujos que se leen mal girados.
+  const UPRIGHT = { heart: 1, note: 1, clover: 1, gem: 1, butterfly: 1, paw: 1, fish: 1, flame: 1, skull: 1, arrow: 1 };
   function trim() {
     const over = parts.length - budget;
     if (over > 0) parts.splice(0, over);
@@ -160,7 +289,7 @@ window.FX = (function () {
       if (SHAPES[kind]) {
         ctx.save();
         ctx.translate(px, py);
-        ctx.rotate(kind === 'heart' || kind === 'note' ? Math.sin(i) * 0.3 : i * 0.9);
+        ctx.rotate(UPRIGHT[kind] ? Math.sin(i) * 0.3 : i * 0.9);
         SHAPES[kind](ctx, z * (1.15 - k * 0.3));
         ctx.restore();
       } else if (kind === 'confetti') {
@@ -228,6 +357,18 @@ window.FX = (function () {
         shard: { shape: 'shard', vy: -10, grav: 80, size: 4.4, life: 0.75 },
         plume: { shape: 'plume', vy: 8, grav: 40, size: 4, life: 1 },
         confetti: { shape: 'rect', vy: -40, grav: 200, size: 7, life: 0.9 },
+        clover: { shape: 'clover', vy: -6, grav: 46, size: 4.2, life: 0.95 },
+        gem: { shape: 'gem', vy: -24, grav: 120, size: 4, life: 0.85 },
+        moon: { shape: 'moon', vy: -12, grav: -10, size: 4.2, life: 0.95 },
+        butterfly: { shape: 'butterfly', vy: -28, grav: -20, size: 4, life: 1 },
+        paw: { shape: 'paw', vy: 6, grav: 20, size: 4.2, life: 0.9 },
+        fish: { shape: 'fish', vy: 0, grav: 14, size: 4, life: 0.95 },
+        ring: { shape: 'ring', vy: 0, grav: 0, size: 4.4, life: 0.7 },
+        flame: { shape: 'flame', vy: -34, grav: -90, size: 4, life: 0.65 },
+        pixel: { shape: 'pixel', vy: -10, grav: 60, size: 3.4, life: 0.8 },
+        skull: { shape: 'skull', vy: -22, grav: -18, size: 4.2, life: 0.95 },
+        arrow: { shape: 'arrow', vy: 0, grav: 0, size: 4, life: 0.55 },
+        spiral: { shape: 'spiral', vy: -8, grav: 0, size: 4.6, life: 0.85 },
       }[kind];
       if (spec) {
         for (let i = 0; i < n; i++) {
@@ -242,8 +383,8 @@ window.FX = (function () {
             color: color2 && i % 2 ? color2 : color,
             grav: spec.grav,
             shape: spec.shape,
-            rot: Math.random() * 6.28,
-            spin: (Math.random() - 0.5) * 6,
+            rot: UPRIGHT[kind] ? (Math.random() - 0.5) * 0.6 : Math.random() * 6.28,
+            spin: (Math.random() - 0.5) * (UPRIGHT[kind] ? 1 : 6),
           });
         }
         if (stars) spark(x - Math.random() * 20, y + (Math.random() - 0.5) * 18, color);

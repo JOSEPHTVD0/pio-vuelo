@@ -806,3 +806,9 @@ input[type='color'] { min-height: 40px; padding: 4px 6px; cursor: pointer; }
 .pc-row b { text-align: right; }
 .pc-row small { grid-column: 2 / -1; color: var(--mut); }
 @media (max-width: 800px) { .pc-grid { grid-template-columns: minmax(0, 1fr); } .pc-row { grid-template-columns: 96px minmax(0, 1fr) 46px; } }
+/* Exclusivos */
+.ex-item { cursor: default; }
+.ex-item.on { border-color: var(--acc); }
+.ex-item .btn { width: 100%; }
+.ex-item .ex-price { position: static; width: 100%; height: auto; text-align: center; }
+.ex-item .ex-state { color: var(--txt); }

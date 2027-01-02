@@ -1679,10 +1679,10 @@ window.DAT = (function () {
     const s = save.get();
     const pool = [];
     SKINS.forEach((sk) => {
-      if (!sk.theme && !save.owns(s.skinsOwned, sk.id)) pool.push({ kind: 'skin', item: sk });
+      if (!sk.theme && !isSpecial(sk) && !save.owns(s.skinsOwned, sk.id)) pool.push({ kind: 'skin', item: sk });
     });
     EFFECTS.forEach((f) => {
-      if (!f.theme && !save.owns(s.fxOwned, f.id)) pool.push({ kind: 'fx', item: f });
+      if (!f.theme && !isSpecial(f) && !save.owns(s.fxOwned, f.id)) pool.push({ kind: 'fx', item: f });
     });
     return pool;
   }
@@ -2448,7 +2448,7 @@ window.DAT = (function () {
   }
   function sellable(i, now) {
     if (!i || i.adminDisabled || i.theme || !(i.price > 0)) return false;
-    if (isExclusive(i)) return false;
+    if (isSpecial(i)) return false; // puesto a la venta, se vende solo a su precio
     if (i.week && !isUnlocked(i)) return false;
     return true;
   }
@@ -3345,6 +3345,117 @@ window.DAT = (function () {
     { id: 'fxx-tropico', name: 'Olas y Estrellas', price: 0, exclusive: true, origin: 'playa', rarity: 'legendaria', kind: 'star5', color: '#4fd8f5', color2: '#ffe27a' },
     { id: 'fxx-campeon', name: 'Estela del Campeón', price: 0, exclusive: true, origin: 'evento', rarity: 'mítica', kind: 'star5', color: '#ffcc33', color2: '#ffffff' },
     { id: 'fxx-codigo', name: 'Lluvia Digital', price: 0, exclusive: true, origin: 'evento', rarity: 'épica', kind: 'shard', color: '#35e07a', color2: '#b6ffcf' },
+  );
+
+  /* ---- EXCLUSIVOS RESERVADOS ----
+   * origin 'admin': no salen en ningún pase, evento, caja, huevo, oferta ni en
+   * el álbum. El jugador solo los ve si el panel los entrega como premio o los
+   * pone a la venta en la tienda. */
+  SKINS.push(
+    { id: 'vip-dragon-jade', name: 'Dragón de Jade', desc: 'Sus alas despiertan a los volcanes.', price: 0, exclusive: true, origin: 'admin', rarity: 'mítica', body: '#2fae7a', wing: '#14634a', belly: '#d9ffe6', beak: '#ffb347', cheek: '#9ff0c4', a1: '#1f8f5f', a2: '#ffe27a', dragonWings: true, horns: true },
+    { id: 'vip-dragon-carmesi', name: 'Dragón Carmesí', desc: 'Calienta el cielo por donde pasa.', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', body: '#d8342f', wing: '#7d1016', belly: '#ffe0b8', beak: '#2b1a1a', cheek: '#ff9a86', a1: '#8f1419', a2: '#ffb02e', dragonWings: true, flameCrest: true },
+    { id: 'vip-dragon-polar', name: 'Dragón Polar', desc: 'Respira escarcha en lugar de fuego.', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', body: '#a9e4ff', wing: '#3f86c9', belly: '#f6fdff', beak: '#27436b', cheek: '#d3f3ff', a1: '#5fb4ee', a2: '#ffffff', dragonWings: true, crystals: true },
+    { id: 'vip-monarca', name: 'Monarca', desc: 'Sus alas son un vitral.', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', body: '#3a2a3f', wing: '#1f1626', belly: '#ffd9a0', beak: '#ff8a1f', cheek: '#b07aa0', a1: '#ff8a1f', a2: '#ffe27a', butterflyWings: true, antennae: true },
+    { id: 'vip-morfo', name: 'Morfo Azul', desc: 'Un destello azul entre las hojas.', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', body: '#2b4fd8', wing: '#142a7a', belly: '#dbe6ff', beak: '#ffd23f', cheek: '#9db2ff', a1: '#2fb8ff', a2: '#bff3ff', butterflyWings: true, spots: true },
+    { id: 'vip-hada-lila', name: 'Hada Lila', desc: 'Deja un deseo en cada nube.', price: 0, exclusive: true, origin: 'admin', rarity: 'mítica', body: '#d9a7ff', wing: '#9a5cf0', belly: '#fbf0ff', beak: '#ffc93c', cheek: '#ffc0ea', a1: '#f3c9ff', a2: '#ffffff', butterflyWings: true, halo: true },
+    { id: 'vip-pavo-real', name: 'Pavo Real Imperial', desc: 'Abre la cola y se para el viento.', price: 0, exclusive: true, origin: 'admin', rarity: 'mítica', body: '#1568b3', wing: '#0b3f7a', belly: '#7fe3c8', beak: '#ffc93c', cheek: '#6fb6ff', a1: '#17a98a', a2: '#ffd23f', peacockTail: true, crownTuft: true },
+    { id: 'vip-pavo-blanco', name: 'Pavo Real Blanco', desc: 'Elegancia pura, sin una mancha.', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', body: '#f7f4ff', wing: '#cfc8ea', belly: '#ffffff', beak: '#e8b04a', cheek: '#ffd6e4', a1: '#e6defa', a2: '#b79cff', peacockTail: true },
+    { id: 'vip-cometa', name: 'Cometa Errante', desc: 'Pasa una vez cada cien años.', price: 0, exclusive: true, origin: 'admin', rarity: 'mítica', body: '#3a3f8f', wing: '#1b1e57', belly: '#dfe3ff', beak: '#ffb347', cheek: '#8f97ff', a1: '#7df3ff', a2: '#fff3a8', cometTail: true, starry: true },
+    { id: 'vip-bolido', name: 'Bólido', desc: 'Cruza el cielo antes de que lo veas.', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', body: '#ff5a3c', wing: '#a31f16', belly: '#ffe7c9', beak: '#3b2a26', cheek: '#ffb09c', a1: '#ff8a1f', a2: '#ffe45c', cometTail: true, shades: true },
+    { id: 'vip-unicornio', name: 'Unipío', desc: 'Mitad ave, mitad leyenda.', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', body: '#fff3fb', wing: '#ffb3de', belly: '#ffffff', beak: '#ff9f43', cheek: '#ffc4e4', a1: '#ff8ad1', a2: '#a98bff', unicorn: true, petals: true },
+    { id: 'vip-pegaso', name: 'Pegaso Plateado', desc: 'Galopa sobre las nubes.', price: 0, exclusive: true, origin: 'admin', rarity: 'mítica', body: '#dfe6f2', wing: '#a7b6cf', belly: '#ffffff', beak: '#f0a83c', cheek: '#ffd3de', a1: '#ffd76a', a2: '#7fb8ff', unicorn: true, wingsFeather: true },
+    { id: 'vip-angel', name: 'Arcángel', desc: 'Vuela sin hacer ruido.', price: 0, exclusive: true, origin: 'admin', rarity: 'mítica', body: '#fff8e6', wing: '#ffd98a', belly: '#ffffff', beak: '#f59b2d', cheek: '#ffd6b8', a1: '#ffd23f', a2: '#fff6c9', halo: true, wingsFeather: true },
+    { id: 'vip-caido', name: 'Ángel Caído', desc: 'Perdió la luz, no el orgullo.', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', body: '#2c2735', wing: '#14111c', belly: '#8d7fb0', beak: '#c9304a', cheek: '#6a5480', a1: '#c9304a', a2: '#8a7bd6', halo: true, cape: true },
+    { id: 'vip-conejo-luna', name: 'Conejo Lunar', desc: 'Salta de cráter en cráter.', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', body: '#f1eefb', wing: '#b9b0dc', belly: '#ffffff', beak: '#ff9fb8', cheek: '#ffcade', a1: '#ffb8d2', a2: '#cfc4ff', bunnyEars: true, scarf: true },
+    { id: 'vip-conejo-choco', name: 'Conejo de Chocolate', desc: 'Dulce por fuera, veloz por dentro.', price: 0, exclusive: true, origin: 'admin', rarity: 'rara', body: '#8a5533', wing: '#57311a', belly: '#f4dcc0', beak: '#ffb300', cheek: '#d99a73', a1: '#ffb8c8', a2: '#ffe7cf', bunnyEars: true, blush: true },
+    { id: 'vip-agente', name: 'Agente Pío', desc: 'Nadie sabe cuál es su misión.', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', body: '#23262f', wing: '#101219', belly: '#f5f5f5', beak: '#f2a33a', cheek: '#5b6070', a1: '#c9304a', a2: '#ffffff', shades: true, necktie: true },
+    { id: 'vip-surfista', name: 'Surfista', desc: 'Siempre encuentra la ola perfecta.', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', body: '#ffc44d', wing: '#f08a24', belly: '#fff6dd', beak: '#e0561b', cheek: '#ffb98a', a1: '#12b5c9', a2: '#ff6f91', shades: true, mohawk: true },
+    { id: 'vip-mafioso', name: 'Don Pío', desc: 'Una oferta que no podrás rechazar.', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', body: '#5a4a42', wing: '#352a25', belly: '#efe4d6', beak: '#e8a33a', cheek: '#a08474', a1: '#8f1d2c', a2: '#e8c35a', mustache: true, necktie: true },
+    { id: 'vip-bigotes', name: 'Don Bigotes', desc: 'El más distinguido del nido.', price: 0, exclusive: true, origin: 'admin', rarity: 'rara', body: '#7fa3c7', wing: '#4f7399', belly: '#f4f8fc', beak: '#f5a623', cheek: '#ffc4b0', a1: '#5a3a22', a2: '#b8864f', mustache: true, blush: true },
+    { id: 'vip-centinela', name: 'Centinela X', desc: 'Escanea el cielo sin parpadear.', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', body: '#8b97a8', wing: '#55617a', belly: '#d7dee8', beak: '#ff5a5a', cheek: '#aeb9c8', a1: '#00e5ff', a2: '#ff3d6e', visor: true, armor: true },
+    { id: 'vip-mecha', name: 'Mecha Pío', desc: 'Piloto automático: desactivado.', price: 0, exclusive: true, origin: 'admin', rarity: 'mítica', body: '#e9edf4', wing: '#2f56c9', belly: '#f7c52d', beak: '#e5383b', cheek: '#b9c6df', a1: '#ffcf33', a2: '#00d9ff', visor: true, jetpack: true },
+    { id: 'vip-cobalto', name: 'Dron Cobalto', desc: 'Fabricado para no fallar.', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', body: '#2d6cdf', wing: '#173a86', belly: '#c9ddff', beak: '#ffb02e', cheek: '#86aef5', a1: '#7df3ff', a2: '#ffffff', visor: true, circuit: true },
+    { id: 'vip-propulsor', name: 'Propulsor', desc: 'Despegue en tres, dos, uno.', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', body: '#ff9233', wing: '#b9500f', belly: '#fff0d9', beak: '#41464f', cheek: '#ffc592', a1: '#c7d0dc', a2: '#ff5a1f', jetpack: true, scarf: true },
+    { id: 'vip-caballero', name: 'Caballero Real', desc: 'Juró proteger el nido.', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', body: '#b9c3d3', wing: '#6f7c92', belly: '#eef2f8', beak: '#e9a63a', cheek: '#dfe5ee', a1: '#d9b23c', a2: '#a3142c', armor: true, cape: true },
+    { id: 'vip-templario', name: 'Templario Oscuro', desc: 'Su armadura absorbe la luz.', price: 0, exclusive: true, origin: 'admin', rarity: 'mítica', body: '#312a44', wing: '#181226', belly: '#8b7ab8', beak: '#c98bff', cheek: '#5d4c86', a1: '#6b3fd1', a2: '#d9b8ff', armor: true, horns: true },
+    { id: 'vip-rockero', name: 'Rockero', desc: 'Sube el volumen del cielo.', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', body: '#34313d', wing: '#1a1820', belly: '#ffd6e8', beak: '#ffd23f', cheek: '#ff7ab8', a1: '#ff2e93', a2: '#7df3ff', mohawk: true, shades: true },
+    { id: 'vip-punk-verde', name: 'Punk Tóxico', desc: 'No sigue ninguna bandada.', price: 0, exclusive: true, origin: 'admin', rarity: 'rara', body: '#b8e04a', wing: '#6f9a1c', belly: '#fbffe0', beak: '#ff6a3c', cheek: '#e2f09a', a1: '#7a2fd6', a2: '#39e07a', mohawk: true, spots: true },
+    { id: 'vip-guepardo', name: 'Guepardo Alado', desc: 'Cero a cien en un aleteo.', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', body: '#f5b942', wing: '#c9811c', belly: '#fff4da', beak: '#3a2a1a', cheek: '#ffd79a', a1: '#5a3513', a2: '#ffe9b0', spots: true, foxEars: true },
+    { id: 'vip-dalmata', name: 'Dálmata', desc: 'Cada mancha cuenta una historia.', price: 0, exclusive: true, origin: 'admin', rarity: 'rara', body: '#ffffff', wing: '#d6d9e2', belly: '#ffffff', beak: '#ffb02e', cheek: '#ffc9c9', a1: '#23262f', a2: '#e5383b', spots: true, scarf: true },
+    { id: 'vip-abejorro', name: 'Abejorro Real', desc: 'Zumba más fuerte que el viento.', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', body: '#ffcf33', wing: '#2d2418', belly: '#fff5cc', beak: '#2d2418', cheek: '#ffe08a', a1: '#cfeeff', a2: '#ffffff', butterflyWings: true, tiger: true, antennae: true },
+    { id: 'vip-luciernaga', name: 'Luciérnaga', desc: 'Enciende la noche ella sola.', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', body: '#3d4a2a', wing: '#1f2a16', belly: '#e6ff5c', beak: '#ffb347', cheek: '#9db86a', a1: '#c8ff3d', a2: '#fff9a8', antennae: true, starry: true },
+    { id: 'vip-medusa-real', name: 'Medusa Real', desc: 'Baila con las corrientes profundas.', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', body: '#ff9fe5', wing: '#a24fd6', belly: '#ffe9fb', beak: '#ffd76a', cheek: '#ffc8f2', a1: '#ffd7f7', a2: '#7df3ff', tentacles: true, halo: true },
+    { id: 'vip-kraken-dorado', name: 'Kraken Dorado', desc: 'Guarda el tesoro del abismo.', price: 0, exclusive: true, origin: 'admin', rarity: 'mítica', body: '#d9a22e', wing: '#8a5a10', belly: '#fff1c0', beak: '#2a1a3a', cheek: '#f5d48a', a1: '#5b2bd6', a2: '#7df3ff', tentacles: true, crownTuft: true },
+    { id: 'vip-faraon', name: 'Faraón Solar', desc: 'Reina desde lo alto de las pirámides.', price: 0, exclusive: true, origin: 'admin', rarity: 'mítica', body: '#e9bb3c', wing: '#1d4fa3', belly: '#fff3cf', beak: '#1d4fa3', cheek: '#ffe09a', a1: '#1d4fa3', a2: '#f5d76e', armor: true, crownTuft: true },
+    { id: 'vip-samurai', name: 'Samurái del Alba', desc: 'Un solo aleteo, un solo corte.', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', body: '#c9303a', wing: '#5a0f1c', belly: '#fff0e2', beak: '#f2c14e', cheek: '#ff9c94', a1: '#2a2a3a', a2: '#f2c14e', armor: true, mohawk: true },
+    { id: 'vip-fantasma-rosa', name: 'Fantasma Rosa', desc: 'Atraviesa paredes y corazones.', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', body: '#ffc1dd', wing: '#e07fb0', belly: '#fff3f9', beak: '#ff8a1f', cheek: '#ffd9ea', a1: '#ffffff', a2: '#ff5f93', ghost: true, bunnyEars: true },
+    { id: 'vip-galaxia', name: 'Galaxia Viva', desc: 'Lleva un universo bajo las plumas.', price: 0, exclusive: true, origin: 'admin', rarity: 'mítica', body: '#241a5e', wing: '#5a2fc2', belly: '#c9b8ff', beak: '#ffb3f0', cheek: '#7f63e0', a1: '#ff8ae0', a2: '#8ff0ff', orbit: true, cometTail: true, starry: true },
+    { id: 'vip-selva', name: 'Guardián de la Selva', desc: 'La selva entera vuela con él.', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', body: '#2f8f4e', wing: '#17542b', belly: '#e5f7c2', beak: '#ffb02e', cheek: '#9fdc8a', a1: '#5cc24a', a2: '#ffd23f', peacockTail: true, antlers: true },
+    { id: 'vip-trueno', name: 'Ave del Trueno', desc: 'Su vuelo suena antes de llegar.', price: 0, exclusive: true, origin: 'admin', rarity: 'mítica', body: '#2b3c6e', wing: '#15203f', belly: '#e2ebff', beak: '#ffd23f', cheek: '#7f95d6', a1: '#ffd23f', a2: '#9fd0ff', dragonWings: true, raptorBeak: true, circuit: true },
+  );
+  HATS.push(
+    { id: 'hvip-chef', name: 'Gorro de Chef', price: 0, exclusive: true, origin: 'admin', rarity: 'rara', type: 'chef', c: ['#ffffff', '#e5383b', '#f0e6d8'] },
+    { id: 'hvip-chef-oro', name: 'Chef Estrella', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', type: 'chef', c: ['#fff1c2', '#1f2430', '#ffd23f'] },
+    { id: 'hvip-birrete', name: 'Birrete', price: 0, exclusive: true, origin: 'admin', rarity: 'rara', type: 'graduate', c: ['#20242f', '#ffcf33', '#3a4152'] },
+    { id: 'hvip-birrete-real', name: 'Birrete de Honor', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', type: 'graduate', c: ['#6b1430', '#ffe08a', '#8f2145'] },
+    { id: 'hvip-astronauta', name: 'Casco Espacial', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', type: 'astro', c: ['#f2f5fa', '#3aa0ff', '#ff7a2f'] },
+    { id: 'hvip-cosmonauta', name: 'Casco Marciano', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', type: 'astro', c: ['#ff7a4a', '#2b1b3d', '#ffd23f'] },
+    { id: 'hvip-amatista', name: 'Corona de Amatista', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', type: 'crystal', c: ['#9a5cff', '#d9b8ff', '#ffd76a'] },
+    { id: 'hvip-rubi', name: 'Corona de Rubí', price: 0, exclusive: true, origin: 'admin', rarity: 'mítica', type: 'crystal', c: ['#ff2e55', '#ffb3c0', '#ffe08a'] },
+    { id: 'hvip-esmeralda', name: 'Corona de Esmeralda', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', type: 'crystal', c: ['#17b978', '#a8f5d2', '#fff0b3'] },
+    { id: 'hvip-pastel', name: 'Pastel de Fiesta', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', type: 'cake', c: ['#ffb3d6', '#fff6ee', '#ff5a8a'] },
+    { id: 'hvip-pastel-choco', name: 'Pastel de Chocolate', price: 0, exclusive: true, origin: 'admin', rarity: 'rara', type: 'cake', c: ['#6b3d22', '#ffe3c2', '#e5383b'] },
+    { id: 'hvip-saturno', name: 'Saturno', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', type: 'planet', c: ['#f0b25a', '#c98bff', '#fff0cf'] },
+    { id: 'hvip-neptuno', name: 'Neptuno', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', type: 'planet', c: ['#3f7bff', '#7df3ff', '#dff6ff'] },
+    { id: 'hvip-dragon-rojo', name: 'Cabeza de Dragón', price: 0, exclusive: true, origin: 'admin', rarity: 'mítica', type: 'dragon', c: ['#d8342f', '#ffd23f', '#fff3d6'] },
+    { id: 'hvip-dragon-verde', name: 'Dragón Ancestral', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', type: 'dragon', c: ['#2fa866', '#ffb02e', '#f4ffe0'] },
+    { id: 'hvip-charro', name: 'Sombrero de Charro', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', type: 'sombrero', c: ['#2a2430', '#ffcf33', '#e5383b'] },
+    { id: 'hvip-fiesta', name: 'Sombrero de Fiesta', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', type: 'sombrero', c: ['#f2c25a', '#17b0a0', '#ff4f8b'] },
+    { id: 'hvip-espartano', name: 'Yelmo Espartano', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', type: 'spartan', c: ['#c98a2e', '#d0222f', '#ffe08a'] },
+    { id: 'hvip-legionario', name: 'Yelmo de Plata', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', type: 'spartan', c: ['#b8c4d6', '#2f56c9', '#ffffff'] },
+    { id: 'hvip-cohete', name: 'Cohete', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', type: 'rocket', c: ['#f4f6fb', '#e5383b', '#6fd0ff'] },
+    { id: 'hvip-misil', name: 'Cohete Nocturno', price: 0, exclusive: true, origin: 'admin', rarity: 'rara', type: 'rocket', c: ['#3a4060', '#ffb02e', '#7df3ff'] },
+    { id: 'hvip-dona', name: 'Dona Glaseada', price: 0, exclusive: true, origin: 'admin', rarity: 'rara', type: 'donut', c: ['#d99a55', '#ff7ab8', '#fff3a8'] },
+    { id: 'hvip-dona-choco', name: 'Dona de Cacao', price: 0, exclusive: true, origin: 'admin', rarity: 'rara', type: 'donut', c: ['#c98a4b', '#5a2f1a', '#8ff0d0'] },
+    { id: 'hvip-castillo', name: 'Castillo', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', type: 'castle', c: ['#c3c8d6', '#e5383b', '#5b6478'] },
+    { id: 'hvip-castillo-arena', name: 'Castillo de Arena', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', type: 'castle', c: ['#f0cf8a', '#2fb8d0', '#b98a45'] },
+    { id: 'hvip-mariposa', name: 'Mariposa Azul', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', type: 'butterfly', c: ['#3a8bff', '#bfe6ff', '#20242f'] },
+    { id: 'hvip-mariposa-fuego', name: 'Mariposa de Fuego', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', type: 'butterfly', c: ['#ff6a1f', '#ffe45c', '#3a1a10'] },
+    { id: 'hvip-tele', name: 'Tele Retro', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', type: 'tv', c: ['#e8803a', '#7df3c0', '#3a2a20'] },
+    { id: 'hvip-arcade', name: 'Pantalla Arcade', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', type: 'tv', c: ['#5b2bd6', '#ff5fd2', '#17142a'] },
+    { id: 'hvip-alas-reales', name: 'Tiara Obsidiana', price: 0, exclusive: true, origin: 'admin', rarity: 'mítica', type: 'tiara', c: ['#2a2438', '#ff3d6e', '#b9a8e6'] },
+  );
+  EFFECTS.push(
+    { id: 'fvip-treboles', name: 'Lluvia de Tréboles', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', kind: 'clover', color: '#3fc25a', color2: '#c6f58a' },
+    { id: 'fvip-trebol-oro', name: 'Trébol Dorado', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', kind: 'clover', color: '#ffcc33', color2: '#fff3a8' },
+    { id: 'fvip-diamantes', name: 'Diamantes', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', kind: 'gem', color: '#7fe3ff', color2: '#ffffff' },
+    { id: 'fvip-rubies', name: 'Rubíes', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', kind: 'gem', color: '#ff3355', color2: '#ffb3c0' },
+    { id: 'fvip-esmeraldas', name: 'Esmeraldas', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', kind: 'gem', color: '#22c77e', color2: '#b6ffd9' },
+    { id: 'fvip-lunas', name: 'Lunas Crecientes', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', kind: 'moon', color: '#fff0a8', color2: '#b9a8ff' },
+    { id: 'fvip-luna-sangre', name: 'Luna de Sangre', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', kind: 'moon', color: '#d8202f', color2: '#ff9a6a' },
+    { id: 'fvip-mariposas', name: 'Mariposas', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', kind: 'butterfly', color: '#ff8ad1', color2: '#8a9bff' },
+    { id: 'fvip-mariposas-oro', name: 'Mariposas Doradas', price: 0, exclusive: true, origin: 'admin', rarity: 'mítica', kind: 'butterfly', color: '#ffc933', color2: '#fff6c9', stars: true },
+    { id: 'fvip-huellas', name: 'Huellitas', price: 0, exclusive: true, origin: 'admin', rarity: 'rara', kind: 'paw', color: '#8a5a3a', color2: '#f0c9a0' },
+    { id: 'fvip-huellas-neon', name: 'Huellas Neón', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', kind: 'paw', color: '#39ffb0', color2: '#ff4fd8' },
+    { id: 'fvip-peces', name: 'Banco de Peces', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', kind: 'fish', color: '#ff8a3c', color2: '#ffe08a' },
+    { id: 'fvip-peces-koi', name: 'Peces Koi', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', kind: 'fish', color: '#ff4a3c', color2: '#ffffff' },
+    { id: 'fvip-aros', name: 'Aros de Energía', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', kind: 'ring', color: '#4fd8ff', color2: '#d0f6ff' },
+    { id: 'fvip-aros-fuego', name: 'Aros de Fuego', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', kind: 'ring', color: '#ff6a1f', color2: '#ffe45c' },
+    { id: 'fvip-llamas', name: 'Llamas Azules', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', kind: 'flame', color: '#3a8bff', color2: '#b8ecff' },
+    { id: 'fvip-llamas-verdes', name: 'Fuego Esmeralda', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', kind: 'flame', color: '#2fd67a', color2: '#e0ffb0' },
+    { id: 'fvip-infierno', name: 'Infierno', price: 0, exclusive: true, origin: 'admin', rarity: 'mítica', kind: 'flame', color: '#ff2e1f', color2: '#ffcc33', stars: true },
+    { id: 'fvip-pixeles', name: 'Píxeles', price: 0, exclusive: true, origin: 'admin', rarity: 'rara', kind: 'pixel', color: '#4f7bff', color2: '#7dffb0' },
+    { id: 'fvip-pixeles-retro', name: 'Píxeles Retro', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', kind: 'pixel', color: '#ff4f8b', color2: '#ffd23f' },
+    { id: 'fvip-calaveras', name: 'Calaveras', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', kind: 'skull', color: '#ffffff', color2: '#b8a8e0' },
+    { id: 'fvip-calaveras-toxicas', name: 'Calaveras Tóxicas', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', kind: 'skull', color: '#b6ff3d', color2: '#5fbf1f' },
+    { id: 'fvip-flechas', name: 'Turbo Flechas', price: 0, exclusive: true, origin: 'admin', rarity: 'rara', kind: 'arrow', color: '#ffb02e', color2: '#ff5a1f' },
+    { id: 'fvip-flechas-neon', name: 'Flechas Neón', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', kind: 'arrow', color: '#00e5ff', color2: '#ff3df0' },
+    { id: 'fvip-espirales', name: 'Espirales', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', kind: 'spiral', color: '#b07aff', color2: '#ffb3f0' },
+    { id: 'fvip-hipnosis', name: 'Hipnosis', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', kind: 'spiral', color: '#ff2e93', color2: '#7df3ff' },
+    { id: 'fvip-cerezos', name: 'Cerezos en Flor', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', kind: 'petal', color: '#ffb7d5', color2: '#ffffff' },
+    { id: 'fvip-sinfonia', name: 'Sinfonía Dorada', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', kind: 'note', color: '#ffd23f', color2: '#ffffff' },
+    { id: 'fvip-tormenta', name: 'Tormenta Eléctrica', price: 0, exclusive: true, origin: 'admin', rarity: 'mítica', kind: 'bolt', color: '#fff04a', color2: '#7fb8ff', stars: true },
+    { id: 'fvip-realeza', name: 'Polvo Real', price: 0, exclusive: true, origin: 'admin', rarity: 'mítica', kind: 'star5', color: '#c98bff', color2: '#ffe08a', stars: true },
   );
 
   const MAPS = [
@@ -5021,6 +5132,27 @@ window.DAT = (function () {
     { id: 'tool-trofeo', key: 'trofeo', name: 'Trofeo de Evento', icon: '🏅', desc: 'Exclusiva de eventos: +1 escudo, +10 pts y +20 🪙 al instante.', price: 0, exclusive: true, origin: 'evento', rarity: 'legendaria', repairValue: 400, dur: 12 },
   );
 
+  /* Herramientas reservadas (ver EXCLUSIVOS RESERVADOS). "power" describe su
+   * efecto y lo aplica G.applyToolEffect: segundos, cantidades o 1 = toda la partida. */
+  TOOLS.push(
+    { id: 'tool-vip-volcan', key: 'vip-volcan', name: 'Corazón de Volcán', icon: '🌋', desc: 'Exclusiva: turbo 6 s y +12 pts al instante · más con mejoras.', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', repairValue: 300, dur: 12, power: { turbo: 6, score: 12 } },
+    { id: 'tool-vip-ancla', key: 'vip-ancla', name: 'Ancla del Tiempo', icon: '⚓', desc: 'Exclusiva: cámara lenta 12 s y caída suave toda la partida · más con mejoras.', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', repairValue: 300, dur: 12, power: { slow: 12, para: 1 } },
+    { id: 'tool-vip-corona', key: 'vip-corona', name: 'Corona Imperial', icon: '👑', desc: 'Exclusiva: +3 escudos y +15 pts al instante · más con mejoras.', price: 0, exclusive: true, origin: 'admin', rarity: 'mítica', repairValue: 500, dur: 12, power: { shield: 3, score: 15 } },
+    { id: 'tool-vip-dragon', key: 'vip-dragon', name: 'Aliento de Dragón', icon: '🐉', desc: 'Exclusiva: atraviesa tubos 8 s y +1 pt por tubo 15 s · más con mejoras.', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', repairValue: 400, dur: 12, power: { ghost: 8, aura: 15 } },
+    { id: 'tool-vip-cofre', key: 'vip-cofre', name: 'Cofre Maldito', icon: '🧰', desc: 'Exclusiva: +60 🪙 al instante y +2 por moneda 10 s · más con mejoras.', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', repairValue: 400, dur: 12, power: { coins: 60, ferro: 10 } },
+    { id: 'tool-vip-orbe', key: 'vip-orbe', name: 'Orbe Galáctico', icon: '🔮', desc: 'Exclusiva: imán 14 s y monedas dobles 14 s · más con mejoras.', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', repairValue: 400, dur: 12, power: { magnet: 14, xc: 14 } },
+    { id: 'tool-vip-pluma', key: 'vip-pluma', name: 'Pluma del Fénix', icon: '🪶', desc: 'Exclusiva: revives una vez y +1 escudo · más con mejoras.', price: 0, exclusive: true, origin: 'admin', rarity: 'mítica', repairValue: 500, dur: 12, power: { fenix: 1, shield: 1 } },
+    { id: 'tool-vip-libro', key: 'vip-libro', name: 'Grimorio', icon: '📕', desc: 'Exclusiva: +60 XP y +5 pts al instante · más con mejoras.', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', repairValue: 300, dur: 12, power: { xp: 60, score: 5 } },
+    { id: 'tool-vip-tridente', key: 'vip-tridente', name: 'Tridente Abisal', icon: '🔱', desc: 'Exclusiva: imán 12 s y cámara lenta 8 s · más con mejoras.', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', repairValue: 300, dur: 12, power: { magnet: 12, slow: 8 } },
+    { id: 'tool-vip-dado', key: 'vip-dado', name: 'Dado del Destino', icon: '🎲', desc: 'Exclusiva: +1 por moneda 15 s y +1 por power-up 15 s · más con mejoras.', price: 0, exclusive: true, origin: 'admin', rarity: 'rara', repairValue: 250, dur: 12, power: { bomb: 15, frenzy: 15 } },
+    { id: 'tool-vip-iman-oro', key: 'vip-iman-oro', name: 'Imán de Oro', icon: '🧭', desc: 'Exclusiva: imán 18 s y +30 🪙 al instante · más con mejoras.', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', repairValue: 300, dur: 12, power: { magnet: 18, coins: 30 } },
+    { id: 'tool-vip-gota', key: 'vip-gota', name: 'Gota de Vida', icon: '🩸', desc: 'Exclusiva: aguantas un choque más y +1 escudo · más con mejoras.', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', repairValue: 400, dur: 12, power: { flot: 1, shield: 1 } },
+    { id: 'tool-vip-estrella', key: 'vip-estrella', name: 'Estrella Fugaz', icon: '🌠', desc: 'Exclusiva: +20 pts y +30 XP al instante · más con mejoras.', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', repairValue: 400, dur: 12, power: { score: 20, xp: 30 } },
+    { id: 'tool-vip-martillo', key: 'vip-martillo', name: 'Martillo del Trueno', icon: '🔨', desc: 'Exclusiva: +1 pt por tubo toda la partida y +1 escudo · más con mejoras.', price: 0, exclusive: true, origin: 'admin', rarity: 'mítica', repairValue: 500, dur: 12, power: { doble: 1, shield: 1 } },
+    { id: 'tool-vip-mascara', key: 'vip-mascara', name: 'Máscara Espectral', icon: '🎭', desc: 'Exclusiva: atraviesa tubos 10 s · más con mejoras.', price: 0, exclusive: true, origin: 'admin', rarity: 'épica', repairValue: 300, dur: 12, power: { ghost: 10 } },
+    { id: 'tool-vip-cohete', key: 'vip-cohete', name: 'Cohete Experimental', icon: '🚀', desc: 'Exclusiva: turbo 9 s y monedas dobles 9 s · más con mejoras.', price: 0, exclusive: true, origin: 'admin', rarity: 'legendaria', repairValue: 400, dur: 12, power: { turbo: 9, xc: 9 } },
+  );
+
   const ACH = [
     {
       id: 'a-first',
@@ -5876,6 +6008,15 @@ window.DAT = (function () {
   function isExclusive(o) {
     return !!(o && o.exclusive);
   }
+  // Exclusivo de origen o por decisión del panel. Sigue siéndolo aunque el panel
+  // lo ponga a la venta: así nunca se mezcla con los normales.
+  function isSpecial(o) {
+    return !!(o && (o.exclusive || o.theme || FACTORY_SPECIAL.has(o.id)));
+  }
+  // Reservado: solo aparece en el juego cuando el panel lo entrega o lo vende.
+  function isReserved(o) {
+    return !!(o && (o.origin === 'admin' || (o.exclusive && !FACTORY_SPECIAL.has(o.id))));
+  }
   // De dónde sale un artículo que no se vende, para mostrarlo en el juego y el panel.
   function originOf(o) {
     if (!o) return '';
@@ -5884,7 +6025,8 @@ window.DAT = (function () {
     const th = themeById(o.theme || o.origin);
     if (th) return th.icon + ' Evento de ' + th.name;
     if (o.origin === 'evento') return '🏅 Eventos especiales';
-    if (!isExclusive(o)) return '';
+    if (o.origin === 'admin') return '💎 Edición exclusiva';
+    if (!isExclusive(o)) return isSpecial(o) ? '💎 Exclusivo' : '';
     return FACTORY_PREMIUM.has(o.id) ? '🎫 Pase Prémium' : '💎 Exclusivo';
   }
   const RARITY_BY_TIER = {
@@ -6725,9 +6867,9 @@ window.DAT = (function () {
   // objetos nuevos de estos tipos, además de editar los ya existentes.
   // Formas de sombrero con colores propios (js/entities.js) y dibujos de estela
   // (js/fx.js) que el panel puede elegir para un objeto nuevo o existente.
-  const SKIN_TRAITS = ['cape', 'orbit', 'crystals', 'flameCrest', 'finCrest', 'crownTuft', 'antlers', 'petals', 'scarf', 'leafTail', 'circuit', 'starry', 'wingsFeather', 'foxEars', 'horns', 'tentacles', 'rainbow', 'ghost', 'sparkle', 'blush'];
-  const HAT_TYPES = ['tiara', 'kabuto', 'cloud', 'laurel', 'flowers', 'jester', 'flame', 'tricorn', 'sunhat', 'topper', 'antlers', 'horned', 'pumpkin', 'ufo'];
-  const TRAIL_KINDS = ['streamer', 'leaf', 'bubble', 'dust', 'ember', 'flake', 'petal', 'heart', 'note', 'star5', 'coin', 'bolt', 'shard', 'plume', 'confetti'];
+  const SKIN_TRAITS = ['cape', 'orbit', 'crystals', 'flameCrest', 'finCrest', 'crownTuft', 'antlers', 'petals', 'scarf', 'leafTail', 'circuit', 'starry', 'wingsFeather', 'foxEars', 'horns', 'tentacles', 'rainbow', 'ghost', 'sparkle', 'blush', 'dragonWings', 'butterflyWings', 'peacockTail', 'cometTail', 'jetpack', 'unicorn', 'halo', 'bunnyEars', 'shades', 'visor', 'mohawk', 'armor', 'spots', 'mustache', 'necktie', 'antennae', 'tiger', 'raptorBeak'];
+  const HAT_TYPES = ['tiara', 'kabuto', 'cloud', 'laurel', 'flowers', 'jester', 'flame', 'tricorn', 'sunhat', 'topper', 'antlers', 'horned', 'pumpkin', 'ufo', 'chef', 'graduate', 'astro', 'crystal', 'cake', 'planet', 'dragon', 'sombrero', 'spartan', 'rocket', 'donut', 'castle', 'butterfly', 'tv'];
+  const TRAIL_KINDS = ['streamer', 'leaf', 'bubble', 'dust', 'ember', 'flake', 'petal', 'heart', 'note', 'star5', 'coin', 'bolt', 'shard', 'plume', 'confetti', 'clover', 'gem', 'moon', 'butterfly', 'paw', 'fish', 'ring', 'flame', 'pixel', 'skull', 'arrow', 'spiral'];
   const CREATABLE_CATALOG_TYPES = ['skins', 'hats', 'effects'];
   function buildNewCatalogItem(type, id, o) {
     const base = { id, name: String(o.name || id).slice(0, 64), price: 0 };
@@ -6766,6 +6908,9 @@ window.DAT = (function () {
   // Exclusivos de fábrica sin temporada propia: son los del Pase Prémium clásico.
   const FACTORY_PREMIUM = new Set(
     [].concat(SKINS, HATS, EFFECTS, MAPS, TOOLS).filter((o) => o.exclusive && !o.origin).map((o) => o.id),
+  );
+  const FACTORY_SPECIAL = new Set(
+    [].concat(SKINS, HATS, EFFECTS, MAPS, TOOLS).filter((o) => o.exclusive || o.theme).map((o) => o.id),
   );
   // Estelas que solo repetían el color de otra: cada una con su partícula.
   const TRAIL_LOOK = { 'fx-llama': 'ember', 'fx-menta2': 'leaf', 'fx-lavanda': 'petal', 'fx-cristal': 'shard', 'fx-ambar': 'bubble', 'fx-ascuas': 'ember', 'fx-magma2': 'streamer', 'fx-bronce': 'coin', 'fx-jade': 'shard', 'fx-relampago': 'bolt', 'fx-escarcha': 'flake', 'fx-supernova': 'star5' };
@@ -6984,6 +7129,8 @@ window.DAT = (function () {
   /* Álbum de hallazgos (v3.30): fauna, cielos, corrientes, mapas y aves.
    * Cada ítem se descubre jugando; cada colección da premio. */
   function albumSets() {
+    // Un reservado no se anuncia: nadie podría conseguirlo por su cuenta.
+    const birds = SKINS.filter((k) => !isReserved(k));
     return [
       {
         id: 'fauna',
@@ -7034,11 +7181,11 @@ window.DAT = (function () {
         id: 'aves',
         name: 'Plumas de colección',
         icon: '🐦',
-        items: SKINS.map((k) => ({ id: 'b_' + k.id, icon: '🐤', name: k.name, hint: 'Vuela con esta ave' })),
+        items: birds.map((k) => ({ id: 'b_' + k.id, icon: '🐤', name: k.name, hint: 'Vuela con esta ave' })),
         tiers: [
           { n: 4, coins: 100, parts: 0 },
           { n: 10, coins: 250, parts: 1 },
-          { n: SKINS.length, coins: 600, parts: 3 },
+          { n: birds.length, coins: 600, parts: 3 },
         ],
       },
     ];
@@ -7086,6 +7233,8 @@ window.DAT = (function () {
     getAch,
     getTool,
     isExclusive,
+    isSpecial,
+    isReserved,
     rarityOf,
     rarityKey,
     isNewThisWeek,

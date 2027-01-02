@@ -19,6 +19,8 @@ export function refreshMaster() {
       name: o.name,
       icon: (type === 'tool' && o.icon) || (type === 'hat' && o.emoji) || icon,
       exclusive: !!(o.exclusive || o.theme),
+      special: DAT.isSpecial(o), // exclusivo de origen, aunque ahora esté a la venta
+      reserved: DAT.isReserved(o),
       origin: DAT.originOf(o),
       season: o.origin || '',
       off: o.adminDisabled === true,

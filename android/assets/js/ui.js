@@ -5376,7 +5376,7 @@ const rw = rewardParts(t)[0];
     if (cat === 'tools') {
       sub = item
         ? item.desc + ' · 🎒 x' + SAVE.itemCount(item.key)
-        : DAT.TOOLS.map((tn) => tn.icon + ' x' + SAVE.itemCount(tn.key)).join('  ');
+        : DAT.TOOLS.filter((tn) => !DAT.isExclusive(tn) || SAVE.itemCount(tn.key)).map((tn) => tn.icon + ' x' + SAVE.itemCount(tn.key)).join('  ');
     } else if (item) {
       sub =
         cat === 'skins'
@@ -5497,7 +5497,7 @@ const rw = rewardParts(t)[0];
         rk +
         (isEquipped ? ' equipped' : '') +
         (locked ? ' locked-week' : '') +
-        (DAT.isExclusive(item) ? ' exclusive-item' : '') +
+        (DAT.isSpecial(item) ? ' exclusive-item' : '') +
         (DAT.isNewThisWeek && DAT.isNewThisWeek(item) ? ' new-item' : '') +
         (!SAVE.owns(ownedList, item.id) && s.coins < DAT.dealPrice(vt0, item) ? ' cant-afford' : '');
       div.style.animationDelay = Math.min(animIdx++, 14) * 0.035 + 's';
@@ -5541,8 +5541,8 @@ const rw = rewardParts(t)[0];
       div.appendChild(nm);
       if (bom && bom.id === item.id) nm.textContent += ' ⭐';
       const rar = document.createElement('div');
-      rar.className = 'i-rarity' + (DAT.isExclusive(item) ? ' excl' : '');
-      rar.textContent = DAT.rarityOf(item) + (item.theme || DAT.isExclusive(item) ? ' · ' + DAT.originOf(item) : '');
+      rar.className = 'i-rarity' + (DAT.isSpecial(item) ? ' excl' : '');
+      rar.textContent = DAT.rarityOf(item) + (DAT.isSpecial(item) ? ' · ' + DAT.originOf(item) : '');
       div.appendChild(rar);
       if (cat === 'skins') {
         const pk = DAT.skinPerk(item.id);
@@ -5599,8 +5599,12 @@ const rw = rewardParts(t)[0];
       group.forEach(addItem);
     }
 
-    if (owned.length) drawGroup(owned, '⭐ Colección', 'shop-sec-own');
-    drawGroup(avail, '🛒 Comprar');
+    // Lo exclusivo va siempre aparte de lo normal, se tenga o esté a la venta.
+    const normal = (i) => !DAT.isSpecial(i);
+    drawGroup(avail.filter(DAT.isSpecial), '💎 Exclusivos a la venta', 'shop-sec-excl');
+    drawGroup(owned.filter(DAT.isSpecial), '💎 Mis exclusivos', 'shop-sec-excl');
+    drawGroup(owned.filter(normal), '⭐ Colección', 'shop-sec-own');
+    drawGroup(avail.filter(normal), '🛒 Comprar');
     weekKeys.forEach((w) => drawGroup(lockedByWeek[w], '🔒 Semana ' + w, 'shop-sec-lock'));
 
     // Variantes doradas conseguidas (año de oro)
@@ -5675,9 +5679,9 @@ const rw = rewardParts(t)[0];
     const def = DAT.boxDef();
     const s = SAVE.get();
     const nGold = (s.skinsOwned || []).filter((e) => /-gold$/.test(e.id)).length;
-    const pool = DAT.SKINS.length + DAT.HATS.length + DAT.EFFECTS.length;
-    const owned = s.skinsOwned.length + s.hatsOwned.length + s.fxOwned.length;
-    const falta = Math.max(0, pool - owned);
+    // Solo cuenta lo que la caja puede dar: los exclusivos no salen aquí.
+    const left = (list, mine) => list.filter((i) => !DAT.isSpecial(i) && !SAVE.owns(mine, i.id)).length;
+    const falta = left(DAT.SKINS, s.skinsOwned) + left(DAT.HATS, s.hatsOwned) + left(DAT.EFFECTS, s.fxOwned);
     const dv = document.createElement('div');
     dv.className = 'item item-tool gold-item shop-box';
     const art = document.createElement('div');
@@ -5772,7 +5776,17 @@ const rw = rewardParts(t)[0];
     const s = SAVE.get();
     let animIdx = 0;
     // Las herramientas exclusivas del Pase no se venden: solo se ven en el inventario.
-    DAT.TOOLS.filter((t) => !t.adminDisabled && !DAT.isExclusive(t)).forEach((tool) => {
+    const onSale = DAT.TOOLS.filter((t) => !t.adminDisabled && !DAT.isExclusive(t));
+    const special = onSale.filter(DAT.isSpecial);
+    const header = (text, cls) => {
+      const h = document.createElement('div');
+      h.className = 'shop-sec ' + cls;
+      h.textContent = text;
+      grid.appendChild(h);
+    };
+    if (special.length) header('💎 Exclusivas a la venta · ' + special.length, 'shop-sec-excl');
+    special.concat(onSale.filter((t) => !DAT.isSpecial(t))).forEach((tool, i) => {
+      if (special.length && i === special.length) header('🎒 Herramientas', '');
       const div = document.createElement('div');
       div.className = 'item item-tool';
       div.style.animationDelay = Math.min(animIdx++, 14) * 0.035 + 's';
@@ -7672,13 +7686,31 @@ const rw = rewardParts(t)[0];
       return d;
     }
 
+    // Dentro de cada categoría, los exclusivos primero y con su propio título.
+    function split(list, name, cb) {
+      const special = list.filter(DAT.isSpecial);
+      const normal = list.filter((i) => !DAT.isSpecial(i));
+      [[special, '💎 ' + name + ' · exclusivos', ' excl'], [normal, name, '']].forEach((g) => {
+        if (!g[0].length) return;
+        const h = document.createElement('div');
+        h.className = 'shop-sec inv-sec' + (g[2] ? ' shop-sec-excl' : '');
+        h.textContent = g[1] + ' · ' + g[0].length;
+        grid.appendChild(h);
+        g[0].forEach((it) => {
+          const before = grid.lastChild;
+          cb(it);
+          if (g[2] && grid.lastChild !== before) grid.lastChild.classList.add('excl');
+        });
+      });
+    }
+
     function drawGrid() {
       grid.innerHTML = '';
       let shown = 0;
       drawLoadout();
       if (active === 'all' || active === 'skins') {
         const list = s.skinsOwned.map((o) => DAT.getSkin(o.id)).filter(Boolean);
-        list.forEach((it) => {
+        split(list, 'Aves', (it) => {
           shown++;
           grid.appendChild(
             card(
@@ -7708,7 +7740,7 @@ const rw = rewardParts(t)[0];
         const list = s.hatsOwned.map((o) => DAT.getHat(o.id)).filter(Boolean);
         if (!list.length)
           grid.appendChild(emptyNote('Aún no tienes sombreros. Se compran en la tienda.'));
-        list.forEach((it) => {
+        split(list, 'Sombreros', (it) => {
           shown++;
           grid.appendChild(
             card(
@@ -7744,7 +7776,7 @@ const rw = rewardParts(t)[0];
       }
       if (active === 'all' || active === 'fx') {
         const list = s.fxOwned.map((o) => DAT.getFx(o.id)).filter(Boolean);
-        list.forEach((it) => {
+        split(list, 'Estelas', (it) => {
           shown++;
           grid.appendChild(
             card(
@@ -7770,7 +7802,7 @@ const rw = rewardParts(t)[0];
       }
       if (active === 'all' || active === 'maps') {
         const list = s.mapsOwned.map((o) => DAT.getMap(o.id)).filter(Boolean);
-        list.forEach((it) => {
+        split(list, 'Mapas', (it) => {
           shown++;
           grid.appendChild(
             card(
@@ -7876,9 +7908,8 @@ const rw = rewardParts(t)[0];
           box.appendChild(allBtn);
           grid.appendChild(box);
         }
-        DAT.TOOLS.forEach((t) => {
+        split(DAT.TOOLS.filter((t) => SAVE.itemCount(t.key)), 'Herramientas', (t) => {
           const count = SAVE.itemCount(t.key);
-          if (!count) return;
           shown++;
           const d = SAVE.toolDurInfo(t.key);
           const lv = SAVE.toolLevel(t.key);
@@ -7923,7 +7954,7 @@ const rw = rewardParts(t)[0];
                 ),
             });
           }
-          if (t.exclusive) {
+          if (DAT.isSpecial(t)) {
             // La Reliquia no se vende en la tienda: su mejora se gestiona aquí.
             const tlv = SAVE.toolLevel(t.key);
             if (tlv < DAT.TOOL_MAX_LEVEL) {

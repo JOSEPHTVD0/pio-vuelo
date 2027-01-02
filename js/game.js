@@ -3385,6 +3385,7 @@ window.G = (function () {
 
   function applyToolEffect(key, curMode) {
     const lv = toolLv(key);
+    const tool = DAT.getTool(key);
     if (key === 'slow') {
       eff.slow = t + pw(5 + lv * 1.2);
       effDur.slow = 5 + lv * 1.2;
@@ -3627,6 +3628,8 @@ window.G = (function () {
       SAVE.addCoins(20);
       FX.text(bird.x, bird.y - bird.r - 60, '🏅 ¡Trofeo! +10 pts +1 🛡️ +20 🪙', 14, '#ffcc33');
       updateHUD();
+    } else if (tool && tool.power) {
+      applyToolPower(tool, lv);
     } else if (key === 'legend') {
       rt.legend = true;
       FX.text(
@@ -3638,6 +3641,28 @@ window.G = (function () {
       );
       updateHUD();
     }
+  }
+
+  // Herramientas descritas con datos (DAT.TOOLS[].power): varios efectos a la vez.
+  // Cada nivel alarga los efectos un 12 % y sube un 10 % las cantidades.
+  function applyToolPower(tool, lv) {
+    const p = tool.power;
+    const more = (v) => Math.round(v * (1 + lv * 0.1));
+    ['magnet', 'xc', 'slow', 'ghost', 'frenzy', 'aura', 'turbo', 'ferro', 'bomb'].forEach((k) => {
+      if (!p[k]) return;
+      const d = p[k] * (1 + lv * 0.12);
+      eff[k] = t + pw(d);
+      effDur[k] = d;
+    });
+    ['fenix', 'flot', 'doble', 'para'].forEach((k) => {
+      if (p[k]) rt[k] = true;
+    });
+    if (p.shield) SAVE.addShield(p.shield + Math.floor(lv / 4));
+    if (p.score) score += more(p.score);
+    if (p.coins) SAVE.addCoins(more(p.coins));
+    if (p.xp) SAVE.addXp(more(p.xp));
+    FX.text(bird.x, bird.y - bird.r - 60, tool.icon + ' ¡' + tool.name + '!', 14, '#ffd76a');
+    updateHUD();
   }
 
   const MANUAL_ORDER = [

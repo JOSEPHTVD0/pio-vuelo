@@ -3087,6 +3087,46 @@ section('v3.32: herramientas equipadas: máximo 3 tipos');
   ok(!SAVE.toolEquipList().includes(extra), 'sin existencias libera la casilla');
 }
 
+/* ---------------- Exclusivos reservados para el panel ---------------- */
+section('Exclusivos reservados: ocultos hasta habilitarlos en el panel');
+{
+  DAT.applyAdminCatalog({});
+  SAVE.reset();
+  const lists = { skin: DAT.SKINS, hat: DAT.HATS, fx: DAT.EFFECTS, tool: DAT.TOOLS };
+  const of = (t) => lists[t].filter(DAT.isReserved);
+  const all = Object.keys(lists).flatMap((t) => of(t).map((o) => [t, o]));
+  ok(of('skin').length === 40 && of('hat').length === 30 && of('fx').length === 30 && of('tool').length === 16, 'hay 40 aves, 30 sombreros, 30 estelas y 16 herramientas reservadas', Object.keys(lists).map((t) => of(t).length));
+  ok(new Set(all.map(([, o]) => o.id)).size === all.length, 'ningún id repetido');
+  ok(all.every(([, o]) => DAT.isExclusive(o) && DAT.isSpecial(o)), 'de fábrica todos son exclusivos');
+  SAVE.addCoins(9999999);
+  ok(all.every(([t, o]) => !(t === 'tool' ? SAVE.buyTool(o.id) : SAVE.buy(t, o.id)).ok), 'ninguno se puede comprar');
+  const ids = new Set(all.map(([, o]) => o.id));
+  const deal = (d) => d.deals.concat(d.flash || []).some((x) => ids.has(x.id));
+  ok(!Array.from({ length: 60 }, (_, i) => DAT.dailyDeals(new Date(2027, 0, 1 + i * 6, 13).getTime())).some(deal), 'no salen en las ofertas del día');
+
+  // Un premio del panel sí los entrega.
+  SAVE.applyCouponResult({ ok: true, rewards: [{ type: 'skin', id: 'vip-dragon-jade' }, { type: 'hat', id: of('hat')[0].id }, { type: 'fx', id: of('fx')[0].id }, { type: 'tool', id: of('tool')[0].key }] });
+  const s = SAVE.get();
+  ok(SAVE.owns(s.skinsOwned, 'vip-dragon-jade') && SAVE.owns(s.hatsOwned, of('hat')[0].id) && SAVE.owns(s.fxOwned, of('fx')[0].id) && SAVE.itemCount(of('tool')[0].key) > 0, 'como recompensa se entregan los cuatro tipos');
+
+  // En la tienda solo cuando el panel les pone precio, y siguen marcados aparte.
+  const t = of('tool')[1];
+  DAT.applyAdminCatalog({
+    skins: { 'vip-monarca': DAT.catalogEntry('skins', { excl: false, price: 1600, enabled: true }, 'vip-monarca') },
+    tools: { [t.id]: DAT.catalogEntry('tools', { excl: false, price: 300, enabled: true }, t.id) },
+  });
+  const m = DAT.getSkin('vip-monarca');
+  ok(!DAT.isExclusive(m) && m.basePrice === 1600 && m.price > 0 && DAT.isSpecial(m), 'puesto a la venta tiene precio y sigue contando como exclusivo');
+  ok(SAVE.buy('skin', 'vip-monarca').ok && SAVE.buyTool(t.id).ok, 'ya habilitados, se pueden comprar');
+  const before = new Set(SAVE.get().skinsOwned.map((o) => o.id));
+  DAT.applyAdminCatalog({ skins: Object.fromEntries(of('skin').map((o) => [o.id, DAT.catalogEntry('skins', { excl: false, price: 10, enabled: true }, o.id)])) });
+  for (let i = 0; i < 300; i++) SAVE.openBox();
+  ok(!SAVE.get().skinsOwned.some((o) => ids.has(o.id) && !before.has(o.id)), 'las cajas nunca sueltan un reservado, ni estando a la venta');
+  DAT.applyAdminCatalog({});
+  ok(DAT.isExclusive(DAT.getSkin('vip-monarca')) && !SAVE.buy('skin', 'vip-halcon').ok && SAVE.owns(SAVE.get().skinsOwned, 'vip-monarca'), 'al quitarlo de la tienda vuelve a esconderse y quien lo compró lo conserva');
+  SAVE.reset();
+}
+
 /* ---------------- Panel de administración ↔ juego ---------------- */
 section('Exclusivos: solo en pases y eventos');
 {

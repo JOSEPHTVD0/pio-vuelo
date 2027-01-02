@@ -1615,7 +1615,7 @@ window.SAVE = (function () {
     // skin cualquiera (el patrón rng de spawnMega). 5% por defecto.
     if (Math.random() * 100 < goldenChancePct) {
       // Las skins exclusivas del Pase no pueden salir en dorado ni en la caja.
-      const goldPool = DAT.SKINS.filter((s) => !DAT.isExclusive(s) && !s.theme);
+      const goldPool = DAT.SKINS.filter((s) => !DAT.isSpecial(s));
       const base = goldPool[Math.floor(Math.random() * goldPool.length)];
       const gold = DAT.getSkin(base.id + '-gold');
       if (!owns(data.skinsOwned, gold.id)) data.skinsOwned.push({ id: gold.id });
@@ -1625,13 +1625,13 @@ window.SAVE = (function () {
     }
     const pool = [];
     DAT.SKINS.forEach((s) => {
-      if (!DAT.isExclusive(s) && !s.theme && !owns(data.skinsOwned, s.id)) pool.push({ kind: 'skin', item: s });
+      if (!DAT.isSpecial(s) && !owns(data.skinsOwned, s.id)) pool.push({ kind: 'skin', item: s });
     });
     DAT.HATS.forEach((h) => {
-      if (!DAT.isExclusive(h) && !h.theme && !owns(data.hatsOwned, h.id)) pool.push({ kind: 'hat', item: h });
+      if (!DAT.isSpecial(h) && !owns(data.hatsOwned, h.id)) pool.push({ kind: 'hat', item: h });
     });
     DAT.EFFECTS.forEach((f) => {
-      if (!DAT.isExclusive(f) && !f.theme && !owns(data.fxOwned, f.id)) pool.push({ kind: 'fx', item: f });
+      if (!DAT.isSpecial(f) && !owns(data.fxOwned, f.id)) pool.push({ kind: 'fx', item: f });
     });
     if (pool.length === 0) {
       data.coins += 100; // consolación: ya lo tienes todo

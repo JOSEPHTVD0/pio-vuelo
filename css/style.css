@@ -1263,6 +1263,15 @@ canvas#game {
 .shop-sec-lock::after {
   background: rgba(138, 160, 204, 0.35);
 }
+.shop-sec-excl {
+  color: #d9b8ff;
+}
+.shop-sec-excl::after {
+  background: rgba(190, 140, 255, 0.5);
+}
+.inv-card.excl {
+  border-color: #a77bff;
+}
 .shop-sec-gold {
   color: #ffe082;
 }
@@ -5227,6 +5236,8 @@ details.help-sec .help-in .btn{margin-top:8px}
 .inv-grid { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .inv-grid > .panel-note, .inv-grid > .inv-sub, .inv-grid > .inv-repair-all, .inv-grid > .inv-card.wide { grid-column: 1 / -1; }
 .inv-card { flex-direction: column; align-items: stretch; text-align: center; gap: 6px; position: relative; }
+.inv-grid > .inv-card:not(.wide) { flex-wrap: nowrap; }
+.inv-card:not(.wide) .inv-actions { flex: 0 0 auto; width: 100%; margin-top: auto; }
 .inv-card.wide { flex-direction: row; text-align: left; align-items: center; }
 .inv-card.wide .inv-ico { font-size: 40px; width: 56px; }
 .inv-card.wide .inv-actions { flex-basis: 100%; }
