@@ -2406,12 +2406,7 @@ const rw = rewardParts(t)[0];
     }
   }
 
-  // Reactivado en v3.17.1: el lobby es una pantalla genérica (z-index 50) y
-  // la elección de modo queda por encima (55), así que hay que cerrarla o el
-  // botón parece no hacer nada.
   function openMultiplayer() {
-    modePickOpen = false;
-    $('screen-modepick').classList.add('hidden');
     openGeneric('pvp');
   }
 
@@ -4898,6 +4893,10 @@ const rw = rewardParts(t)[0];
       clanUn = null;
     }
     currentGeneric = kind;
+    // La elección de modo queda por encima (z-index 55 frente a 50): si no se
+    // cierra, tapa la pantalla recién abierta y el botón parece no hacer nada.
+    modePickOpen = false;
+    $('screen-modepick').classList.add('hidden');
     $('screen-generic').classList.remove('hidden');
     $('screen-generic').classList.toggle('is-shop', kind === 'shop');
     $('screen-generic').classList.toggle('is-pass', kind === 'pass');

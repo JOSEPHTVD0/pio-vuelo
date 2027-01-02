@@ -358,6 +358,21 @@ function makeClient(ws) {
       'abrir y cerrar el lobby no arranca ninguna partida',
     );
 
+    // Torneos desde la elección de modo: la pantalla debe quedar a la vista,
+    // no abierta por debajo de la lista de modos.
+    await evalJs('UI.showModePick()');
+    await sleep(250);
+    await evalJs("document.getElementById('mpTour').click()");
+    await sleep(400);
+    ok(
+      await evalJs(
+        "(function(){var e=document.elementFromPoint(innerWidth/2,innerHeight/2);return UI.current()==='tour' && !!e && !!e.closest('#screen-generic')})()",
+      ),
+      'el botón Torneos de la lista de modos muestra la pantalla de torneos',
+    );
+    await evalJs('UI.closeGeneric()');
+    await sleep(200);
+
     // Fantasma del rival en pantalla (v3.17.3): simula una carrera pvp con
     // __test (sin depender de Firebase real) y comprueba que dibujarlo con
     // distintas distancias/altitudes, incluida la muerte, no rompe el canvas.
